@@ -4,6 +4,10 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-29: An FP skip reason's `<` is always true (#210)
+
+`_fp_skip_reason` (`src/labeling/pipeline.py`) printed the probability to 3 decimals and the threshold unrounded, so a probability just below the threshold could round to or past it (`probability 0.530 < threshold 0.53` for p = 0.52989...). The probability is still printed to 3 decimals unless that makes the printed comparison false; then it is printed unrounded (`repr`, which keeps the order of floats). A non-finite probability or threshold is printed with no comparison (`probability nan, threshold 0.49`). The skip decision is unchanged, and rows already written keep their wording.
+
 ### 2026-11-28: #154 PR2's retrain, not promoted
 
 - **The keyword-sweep negatives are human rulings.** All 8 `rule` rows (`cleanup_false_positives.py`'s sweep: the animal, the Ford Puma, Puma Exploration, the Patagonia region) were ruled `false_positive` by the owner after the first retrain failed the Puma gate with 3 animal-puma negatives in its data. They are in `HUMAN_RULINGS`, applied with `fix_label.py update --manual` after the backup `esg_news_20261128_021134`.

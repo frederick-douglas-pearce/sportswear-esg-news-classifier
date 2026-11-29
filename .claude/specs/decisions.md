@@ -1936,7 +1936,9 @@ different: a random sample of all would-be-skips for measurement, not band-keyed
    `high` → "Below FP threshold (high risk)", anything else → "Below FP threshold (risk band unknown)",
    rendered as `<lead>: probability P < threshold T`. Rejected: "low confidence" (reads as low
    confidence in the skip, the inverse of the band's meaning) and "near threshold" (a distance claim
-   the band cannot support). The raw API string is never interpolated.
+   the band cannot support). The raw API string is never interpolated. *(Amended by #210: P is
+   printed to 3 decimals unless that makes the `<` false, then unrounded (`repr`); a non-finite pair
+   is rendered `<lead>: probability P, threshold T`, with no comparison.)*
 3. **`skip_reason` is human-readable text, never a filter key.** Consumers filter on `action_taken`,
    `risk_level`, `probability` and `threshold_used`. Historical rows keep the old wording; no backfill.
    This covers any value, including #142's planned `exploration_sample` tag: #142 identifies its

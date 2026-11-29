@@ -1,7 +1,9 @@
 """Pipeline orchestration for LLM-based article labeling."""
 
 import logging
+import math
 from dataclasses import dataclass, field
+from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -64,9 +66,23 @@ _FP_SKIP_LEAD_UNKNOWN = "Below FP threshold (risk band unknown)"
 
 
 def _fp_skip_reason(probability: float, threshold: float, confidence_level: str | None) -> str:
-    """Human-readable reason for an FP skip. Not a filter key - see D024."""
+    """Human-readable reason for an FP skip. Not a filter key - see D024.
+
+    The printed ``<`` is true for every pair that skips (#210). The probability is
+    printed to 3 decimals unless that rounds it to or past the printed threshold;
+    then it is printed unrounded. ``repr`` of a float is the shortest string that
+    reads back as the same float, so it keeps the floats' order: ``p < t`` prints a
+    true ``<``. A non-finite pair states both numbers and no comparison. Both are
+    converted to ``float`` first, so a numpy scalar prints as a plain number.
+    """
     lead = _FP_SKIP_LEADS.get(confidence_level, _FP_SKIP_LEAD_UNKNOWN)
-    return f"{lead}: probability {probability:.3f} < threshold {threshold}"
+    probability, threshold = float(probability), float(threshold)
+    if not (math.isfinite(probability) and math.isfinite(threshold)):
+        return f"{lead}: probability {probability:.3f}, threshold {threshold!r}"
+    printed = f"{probability:.3f}"
+    if not Decimal(printed) < Decimal(repr(threshold)):
+        printed = repr(probability)
+    return f"{lead}: probability {printed} < threshold {threshold!r}"
 
 
 def _billed(labeler: Any) -> tuple[int, int, int] | None:
