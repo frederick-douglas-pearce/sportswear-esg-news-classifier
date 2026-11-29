@@ -31,6 +31,7 @@ The FP export's query (``fp_export_query``) lives here, and so does the #192 bac
 (``select_backfill_cohort``, D039), which reads the same rows and sources, plus ``failed`` rows.
 So do the relabel strata a spot-check measured too often wrong to train on (``EXCLUDED_STRATA``,
 #289): an exclusion beside the source, not a source, since the LLM decided those rows.
+So do the articles a promotion gate scores (``FP_EVAL_HOLDOUTS``), which no export writes.
 """
 
 from collections import Counter
@@ -87,7 +88,8 @@ FAILED_STATUS = "failed"
 # (2026-11-04), #232's spot-check of the relabeled cohorts (2026-11-18), #238's eval-case
 # articles (2026-11-18), #275's eval-case articles (2026-11-20), and #248's review of its
 # targeted relabel (2026-11-22), #289's spot-check of that relabel (2026-11-23), and #154's
-# not-sportswear-reason skips (2026-11-26). #143 backfills these into its audit log and deletes this.
+# not-sportswear-reason skips (2026-11-26), and #154's keyword-sweep negatives (2026-11-28). #143
+# backfills these into its audit log and deletes this.
 HUMAN_RULINGS: dict[str, str] = {
     # 2026-10-09: corrected to false_positive
     "aabc7f6e-8fc5-4c02-9880-b9e404bd840a": "false_positive",
@@ -572,6 +574,26 @@ HUMAN_RULINGS: dict[str, str] = {
     "b5635bfe-9773-4d33-a3e4-950f54000d8d": "skipped",
     "b641157a-c728-4b1d-99a4-d98aadc4e0c6": "skipped",
     "d88212fe-f6d7-4001-9202-09dda79d76c7": "skipped",
+    # 2026-11-28, #154 PR2: every keyword-sweep negative (cleanup_false_positives.py, source
+    # `rule`), ruled one by one after the candidate failed the Puma gate: the animal (3), the Ford
+    # Puma (2), Puma Exploration, a mining company (1), and the Patagonia region (2)
+    "b014dc47-ffae-4247-9674-bf11c552a60e": "false_positive",
+    "c1726d96-b28e-4cc5-a807-024a13605b81": "false_positive",
+    "c1896fe1-ba8b-40eb-9052-6b570e24eb8d": "false_positive",
+    "a0f64868-22b8-4032-91f1-1f8c6e4c4e08": "false_positive",
+    "db2fe2fe-3a53-41d6-ac52-5380ce602392": "false_positive",
+    "c89940d3-fed7-4564-8d39-e6d8c003bbce": "false_positive",
+    "4decec9b-1811-49b9-9de3-56a5610019d4": "false_positive",
+    "e3dbafce-8688-4294-b03c-c20c622c7e93": "false_positive",
+}
+
+# Articles a promotion gate scores, which the FP export never writes, whatever their source or
+# include flag: a candidate trained on one would pass that gate by memory. Article id -> the gate.
+FP_EVAL_HOLDOUTS: dict[str, str] = {
+    # #154 PR2's Puma gate (held out by #182's AC3 decision, 2026-10-09)
+    "7dee38ea-74fc-4727-9a16-6c46da185b58": "#154 Puma gate",
+    "a2000abd-0d61-40b0-ad55-738ce57982e5": "#154 Puma gate",
+    "15415d1f-3dec-4e8d-b3a7-57802acc8519": "#154 Puma gate",
 }
 
 

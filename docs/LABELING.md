@@ -262,6 +262,11 @@ move, a hand move or a later relabel takes it out. Human rulings are kept. This 
 `label_source`, not a source: the rows stay `llm`. The export prints the count per stratum;
 `--include-spot-check-strata` keeps the rows, each with `spot_check_stratum`.
 
+**Promotion-gate holdouts (#154 PR2).** Articles a promotion gate scores (`FP_EVAL_HOLDOUTS` in
+`src/data_collection/provenance.py`) are never exported, whatever their source or include flags, so
+a candidate cannot pass a gate by having trained on it. Today that is #154's Puma gate: three
+wildlife-puma articles held out by #182's AC3 decision. The export prints the count per gate.
+
 **Owner-attested tier.** `--attested-before YYYY-MM-DD` also keeps classifier-only negatives whose
 FP skip (UTC) predates the date, on the owner's attestation that articles before it were reviewed.
 It is weaker than a per-article human ruling: those rows keep `label_source: fp_classifier` and gain

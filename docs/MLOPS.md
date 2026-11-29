@@ -311,7 +311,18 @@ it does not identify the bytes. v2.4.0's training data is kept beside it as
 `51edccb`, the last commit of the file before v2.4.0 was created (2026-01-16T02:15Z; the registry
 notes say 1,634 samples). It predates `label_source` and the #154 exclusions. On 2026-11-26 the
 fixed path was overwritten with #154 PR2's export (4,933 records); the export it replaced (2,318
-records, `55c3b87`) trained no registered model and stays in git history.
+records, `55c3b87`) trained no registered model and stays in git history. On 2026-11-28 it was
+exported again (4,951 records) after the keyword-sweep rulings and the Puma gate holdouts below.
+
+**#154 PR2's retrain was not promoted (2026-11-28).** fp1–fp3 were re-run on the 4,951-record export.
+The candidate (RandomForest, TF-IDF + LSA 120 + NER + proximity + brands) scored test F2 0.971, recall
+0.989, precision 0.906, and at its 99%-recall threshold (0.4925) recall 0.990 and precision 0.905. It
+passes #154's Puma gate (the synthetic fixture 0.461, the three held-out articles 0.217–0.426); the first
+run, before the rulings and holdouts, failed it. It is not promoted: it is no better than v2.4.0, whose
+test precision (0.977) was measured on data that still held the classifier-only negatives, so the two
+are not comparable, and its tuned settings differ from the first run's only within noise. The notebooks
+in git hold its outputs; `models/` keeps v2.4.0's bytes. What drives its false positives, and the
+precision a promotion needs, is #295.
 
 **EP has no production version while it is on hold** (#180, D029). v1.0.0's registered bytes are not
 recoverable (#175), so `ep.production` is `null`. The v1.0.0 record and its metrics stay in

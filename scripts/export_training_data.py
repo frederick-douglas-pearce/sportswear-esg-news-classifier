@@ -94,6 +94,7 @@ class FPExportReport:
     excluded_unjudged_by_reason: Counter = field(default_factory=Counter)
     excluded_rule: int = 0
     excluded_strata: Counter = field(default_factory=Counter)  # stratum name -> rows left out
+    excluded_holdouts: Counter = field(default_factory=Counter)  # gate -> rows left out
     strata_records: dict = field(default_factory=dict)  # stratum name -> where its spot-check is
     attested_included: int = 0
     attested_before: date | None = None
@@ -145,6 +146,9 @@ def build_fp_dataset(
     (``provenance.excluded_stratum_ids``). Such a row is left out and counted by stratum unless
     its source is ``human`` or ``include_spot_check_strata`` is set, which keeps it with a
     ``spot_check_stratum`` field. A row a source exclusion already left out is counted there only.
+
+    An article a promotion gate scores (``provenance.FP_EVAL_HOLDOUTS``) is left out before any
+    other test, whatever its source or flags, and counted by gate.
     """
     strata = strata or {}
     report = FPExportReport(
@@ -162,6 +166,10 @@ def build_fp_dataset(
     }
 
     for c in candidates:
+        gate = provenance.FP_EVAL_HOLDOUTS.get(c.article_id)
+        if gate is not None:
+            report.excluded_holdouts[gate] += 1
+            continue
         source = derive_label_source(
             c.labeling_status,
             c.labeling_error,
@@ -438,6 +446,9 @@ def print_fp_report(report: FPExportReport) -> None:
     for name, count in sorted(report.excluded_strata.items()):
         record = report.strata_records.get(name)
         print(f"  {name}{f' ({record})' if record else ''}: {count}")
+    print(f"Excluded promotion-gate holdouts: {sum(report.excluded_holdouts.values())}")
+    for gate, count in sorted(report.excluded_holdouts.items()):
+        print(f"  {gate}: {count}")
     if report.attested_before is not None:
         print(
             f"Owner-attested tier (classifier-only negatives skipped before "

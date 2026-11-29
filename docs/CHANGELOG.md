@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-28: #154 PR2's retrain, not promoted
+
+- **The keyword-sweep negatives are human rulings.** All 8 `rule` rows (`cleanup_false_positives.py`'s sweep: the animal, the Ford Puma, Puma Exploration, the Patagonia region) were ruled `false_positive` by the owner after the first retrain failed the Puma gate with 3 animal-puma negatives in its data. They are in `HUMAN_RULINGS`, applied with `fix_label.py update --manual` after the backup `esg_news_20261128_021134`.
+- **Promotion-gate holdouts.** `FP_EVAL_HOLDOUTS` (`src/data_collection/provenance.py`) names the articles a promotion gate scores; the FP export leaves them out before any other test, whatever their source or flags, and prints the count per gate. Today: #154's three wildlife-puma articles, which until now stayed out only because they were classifier-only negatives, so `--include-classifier-labels` would have trained on them.
+- **The export** (`data/fp_training_data.jsonl`) has 4,951 records (3,587 positive, 1,364 negative): the 8 rulings and 10 rows labeled since 2026-11-26.
+- **The retrain is not promoted.** fp1–fp3 were re-run headless on it (fp2's RandomForest now runs with `n_jobs=1` inside its grid search, which parallelizes, instead of nesting a second pool). The candidate passes the Puma gate, with test F2 0.971, recall 0.989 and precision 0.906 (0.905 at its 99%-recall threshold), and is no better than v2.4.0's model; `models/` keeps v2.4.0's bytes (`docs/MLOPS.md`). Its false positives and the bar for a promotion are #295.
+
 ### 2026-11-26: #154 PR2's training data
 
 - **The training data file.** `data/fp_training_data.jsonl`, the path the notebooks and scripts read, now holds #154 PR2's export: 4,933 records (3,579 positive, 1,354 negative). v2.4.0's training data is kept as `data/fp_training_data_v2_4_0_ref.jsonl` (with a `.gitignore` exception): 1,634 records from `51edccb`, the last version of the file before v2.4.0 was created. The file it replaced (2,318 records, `55c3b87`) trained no registered model. See `docs/MLOPS.md`.
