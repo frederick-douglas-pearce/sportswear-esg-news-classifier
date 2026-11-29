@@ -650,6 +650,25 @@ class TestFPSkipReasonComparisonIsTrue:
         )
 
     @pytest.mark.parametrize(
+        "probability,threshold,printed",
+        [
+            # The rounded probability equals the threshold rounded to 3 decimals, and is
+            # still below the threshold as printed, so the 3-decimal wording stays.
+            (0.49104, 0.4911488614341085, "0.491"),
+            (0.000009, 1e-05, "0.000"),
+        ],
+    )
+    def test_rounded_wording_kept_against_a_finer_threshold(
+        self, probability, threshold, printed
+    ):
+        """The check is against the threshold as printed, not the threshold rounded."""
+        from src.labeling.pipeline import _fp_skip_reason
+
+        assert _fp_skip_reason(probability, threshold, "low") == (
+            f"Likely false positive (low risk): probability {printed} < threshold {threshold!r}"
+        )
+
+    @pytest.mark.parametrize(
         "threshold", [0.53, 0.5356, 0.4911488614341085, 0.5, 1e-05, 0.9995, 1.0]
     )
     def test_every_probability_just_below_reads_true(self, threshold):
