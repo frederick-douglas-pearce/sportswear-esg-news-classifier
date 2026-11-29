@@ -584,18 +584,20 @@ class TestFPSkipReasonWording:
         from src.labeling.pipeline import _FP_SKIP_LEAD_UNKNOWN, _FP_SKIP_LEADS, _fp_skip_reason
 
         limit = ClassifierPrediction.__table__.c.skip_reason.type.length
-        longest_pairs = [
-            # Rounds past the threshold, so the probability prints unrounded (17 digits).
-            (math.nextafter(0.4911488614341085, 0.0), 0.4911488614341085),
-            # Exponent forms of both numbers.
-            (5e-324, 1e-05),
-            (-math.inf, 0.123456789012345),
-            (math.nan, math.nan),
+        # Pairs that take the unrounded branch: 17 + 17 significant digits, and an
+        # exponent-form probability. Each is checked to print the probability unrounded.
+        unrounded_pairs = [
+            (0.0016197018298172992, 0.0016197018298172994),
+            (-5e-324, 0.0),
         ]
+        other_pairs = [(-math.inf, 0.123456789012345), (math.nan, math.nan)]
         for band in [*_FP_SKIP_LEADS, None]:
-            for probability, threshold in longest_pairs:
+            for probability, threshold in unrounded_pairs:
                 reason = _fp_skip_reason(probability, threshold, band)
+                assert f"probability {probability!r} < threshold {threshold!r}" in reason
                 assert len(reason) <= limit
+            for probability, threshold in other_pairs:
+                assert len(_fp_skip_reason(probability, threshold, band)) <= limit
         assert len(_FP_SKIP_LEAD_UNKNOWN) < limit
 
 
@@ -631,8 +633,8 @@ class TestFPSkipReasonComparisonIsTrue:
         assert reason == "Uncertain skip (medium risk): probability 0.53559 < threshold 0.5356"
         assert _printed_comparison_holds(reason)
 
-    def test_stored_false_row_case(self):
-        """The stored row that read `probability 0.530 < threshold 0.53`."""
+    def test_just_below_a_two_decimal_threshold(self):
+        """A probability just below 0.53 that rounds to `0.530`."""
         from src.labeling.pipeline import _fp_skip_reason
 
         reason = _fp_skip_reason(0.5298905764530765, 0.53, "medium")
@@ -672,6 +674,18 @@ class TestFPSkipReasonComparisonIsTrue:
         reason = _fp_skip_reason(probability, threshold, None)
         assert reason == f"Below FP threshold (risk band unknown): {expected}"
         assert "<" not in reason
+
+    def test_numpy_scalars_print_as_plain_numbers(self):
+        """numpy 2 reprs a float64 as `np.float64(...)`, which Decimal cannot read."""
+        np = pytest.importorskip("numpy")
+        from src.labeling.pipeline import _fp_skip_reason
+
+        assert _fp_skip_reason(np.float64(0.5298905764530765), np.float64(0.53), "low") == (
+            "Likely false positive (low risk): probability 0.5298905764530765 < threshold 0.53"
+        )
+        assert _fp_skip_reason(np.float64(0.2), np.float64(0.53), "low") == (
+            "Likely false positive (low risk): probability 0.200 < threshold 0.53"
+        )
 
 
 class TestFPSkipDecisionUnchanged:
