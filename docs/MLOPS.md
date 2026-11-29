@@ -311,7 +311,35 @@ it does not identify the bytes. v2.4.0's training data is kept beside it as
 `51edccb`, the last commit of the file before v2.4.0 was created (2026-01-16T02:15Z; the registry
 notes say 1,634 samples). It predates `label_source` and the #154 exclusions. On 2026-11-26 the
 fixed path was overwritten with #154 PR2's export (4,933 records); the export it replaced (2,318
-records, `55c3b87`) trained no registered model and stays in git history.
+records, `55c3b87`) trained no registered model and stays in git history. On 2026-11-28 it was
+exported again (4,951 records) after the keyword-sweep rulings and the Puma gate holdouts below.
+
+**#154 PR2's retrain was not promoted (2026-11-28).** fp1–fp3 were re-run on the 4,951-record export.
+The candidate (RandomForest, TF-IDF + LSA 120 + NER + proximity + brands) scored test F2 0.971, recall
+0.989, precision 0.906, and at its 99%-recall threshold (0.4925) recall 0.990 and precision 0.905. It
+passes #154's Puma gate (the synthetic fixture 0.461, the three held-out articles 0.217–0.426); the first
+run, before the rulings and holdouts, failed it. It is not promoted: it is no better than v2.4.0, whose
+test precision (0.977) was measured on data that still held the classifier-only negatives, so the two
+are not comparable, and its tuned settings differ from the first run's only within noise. The notebooks
+in git hold its outputs; `models/` keeps v2.4.0's bytes.
+
+**The FP classifier's precision ceiling (#295, D048).** At 99% recall, about 1 in 10 articles the
+classifier passes to the LLM is not sportswear. #295 found why, and the owner decided not to pursue
+it further:
+
+| Finding | Evidence |
+|---|---|
+| False positives sit where the label depends on the brand's role: finance pieces, incidental mentions, sale listings | 75 test false positives: ~26 finance, ~25 incidental mention, ~16 sale or deal, ~8 another entity. Error rate by content type: `retail_only` 40%, `mention_only` 32%, `other_entity` 12% |
+| Confidently wrong, not marginal | Median false positive 0.725 against a 0.4925 threshold |
+| More data helps about 1 point per doubling | Precision at 99% recall: 0.880, 0.888, 0.897, 0.899 at 990, 1,980, 2,970, 3,960 rows |
+| Length and brand-mention features do not move the operating point | Precision at 99% recall unchanged; PR-AUC 0.980 → 0.986 |
+| Seed noise is about 1 point | 0.893–0.905 across three RandomForest seeds at 3,960 rows |
+
+The LLM downstream filters what the classifier passes, so the cost is an LLM call per false
+positive. A future FP model is promoted only if it holds 99% recall with precision several points
+above 0.905, as a mean over several seeds or splits on the same export and split (D048). fp2's grid
+search refits its best model on train+val, so the served model sees 3,960 rows, not the train split's
+2,970; a learning curve or comparison has to train on the same rows.
 
 **EP has no production version while it is on hold** (#180, D029). v1.0.0's registered bytes are not
 recoverable (#175), so `ep.production` is `null`. The v1.0.0 record and its metrics stay in

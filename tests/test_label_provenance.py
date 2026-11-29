@@ -464,6 +464,69 @@ class TestSpotCheckStrata:
         assert workflow_count_lines("\n".join(lines)) == []
 
 
+PUMA_GATE = "7dee38ea-74fc-4727-9a16-6c46da185b58"
+RULE_RULINGS_154 = {
+    "b014dc47-ffae-4247-9674-bf11c552a60e",
+    "c1726d96-b28e-4cc5-a807-024a13605b81",
+    "c1896fe1-ba8b-40eb-9052-6b570e24eb8d",
+    "a0f64868-22b8-4032-91f1-1f8c6e4c4e08",
+    "db2fe2fe-3a53-41d6-ac52-5380ce602392",
+    "c89940d3-fed7-4564-8d39-e6d8c003bbce",
+    "4decec9b-1811-49b9-9de3-56a5610019d4",
+    "e3dbafce-8688-4294-b03c-c20c622c7e93",
+}
+
+
+class TestEvalHoldouts:
+    """#154 PR2: an article a promotion gate scores is never exported, whatever its source."""
+
+    def test_the_puma_gate_articles_are_held_out(self):
+        assert set(provenance.FP_EVAL_HOLDOUTS) == {
+            "7dee38ea-74fc-4727-9a16-6c46da185b58",
+            "a2000abd-0d61-40b0-ad55-738ce57982e5",
+            "15415d1f-3dec-4e8d-b3a7-57802acc8519",
+        }
+
+    def test_a_holdout_is_left_out_with_every_flag_set(self):
+        rows = mixed_candidates() + [
+            cand("false_positive", FP_SKIP, "skipped_llm", JAN, article_id=PUMA_GATE)
+        ]
+        records, report = build_fp_dataset(
+            rows, True, True, True, attested_before=date(2026, 2, 1), include_spot_check_strata=True
+        )
+        assert PUMA_GATE not in ids(records)
+        assert report.excluded_holdouts == {"#154 Puma gate": 1}
+        # counted as a holdout only, not also as a classifier-only negative
+        assert report.excluded_classifier_only == 0
+
+    def test_a_holdout_is_left_out_even_when_a_human_ruled_it(self):
+        row = cand("false_positive", provenance.FP_REASON_MANUAL, article_id=PUMA_GATE)
+        records, report = build_fp_dataset([row])
+        assert records == [] and report.excluded_holdouts == {"#154 Puma gate": 1}
+
+    def test_no_holdout_changes_nothing_else(self):
+        records, report = build_fp_dataset(mixed_candidates())
+        assert ids(records) == DEFAULT_IDS and report.excluded_holdouts == {}
+
+    def test_report_prints_each_gate(self, capsys):
+        _, report = build_fp_dataset([cand("labeled", article_id=PUMA_GATE)])
+        print_fp_report(report)
+        lines = capsys.readouterr().out.splitlines()
+        assert "Excluded promotion-gate holdouts: 1" in lines
+        assert "  #154 Puma gate: 1" in lines
+        assert workflow_count_lines("\n".join(lines)) == []
+
+    def test_the_keyword_sweep_rulings_train_as_human(self):
+        """The 8 rule rows ruled on 2026-11-28 are human false_positive rulings, not holdouts."""
+        assert {i: HUMAN_RULINGS.get(i) for i in RULE_RULINGS_154} == dict.fromkeys(
+            RULE_RULINGS_154, "false_positive"
+        )
+        assert not RULE_RULINGS_154 & set(provenance.FP_EVAL_HOLDOUTS)
+        row = cand("false_positive", AUTO, article_id=next(iter(RULE_RULINGS_154)))
+        records, _ = build_fp_dataset([row])
+        assert [r["label_source"] for r in records] == [HUMAN]
+
+
 class TestStratumMembers:
     PASS = {"run-a", "run-b"}
 
