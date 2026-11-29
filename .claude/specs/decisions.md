@@ -3516,3 +3516,50 @@ the notice at scrape time.
   cohort ("fails the same test") follows by reference.
 - Notices in other wording ("We and our partners use cookies") pass as before; a missed notice costs
   one LLM call. A new marker is added if a spot-check finds one.
+
+## D048: The FP Classifier Is at Its Precision Ceiling for This Approach, and No Further Resources Go Into Raising It (#295)
+
+**Date:** 2026-11-29. **Status:** decided by the owner, after #295's error analysis and learning
+curve. **Relates to:** #154 PR2 (not promoted), D030.
+
+**Context.** #154 PR2 retrained the FP classifier on the provenance-filtered export (4,951 records).
+The candidate (RandomForest on TF-IDF + LSA 120 + NER + proximity + brand features) holds 99%
+recall at precision 0.905 on its test split, no better than the model served, and was not promoted.
+#295 asked what drives its false positives and whether more data or new features would raise
+precision at 99% recall by several points.
+
+**Findings.**
+1. **The errors are where the label depends on the brand's role in the article.** Of 75 test false
+   positives at the deployment threshold: ~26 market and finance pieces (wraps, price moves,
+   previews), ~25 sportswear stories where the brand is incidental (celebrity outfits, executive
+   hires, athlete events, thefts), ~16 sale and deal listings, ~8 another entity. By stored content
+   type, negatives err at 40% (`retail_only`), 32% (`mention_only`) and 88% (`financial` rows the
+   owner ruled `false_positive`), against 12% for `other_entity`, the case the features were built
+   for. TF-IDF and LSA capture what an article is about, not what role the brand plays in it.
+2. **The model is confidently wrong.** The median false positive scores 0.725 against a 0.4925
+   threshold; no threshold move fixes it.
+3. **More data helps too slowly to matter.** With the transformer fixed and the RandomForest trained
+   on subsamples of train+val: 0.880 (990 rows), 0.888 (1,980), 0.897 (2,970), 0.899 (3,960). About
+   1 point per doubling, the last step within noise; several points would take roughly 30,000–125,000
+   labeled rows. A curve refitting the whole transformer at each size has the same shape.
+4. **Cheap features do not move the operating point.** Article length (log characters and words):
+   within noise. Length plus brand mentions (count, density, brand in the title, first-mention
+   position): PR-AUC 0.980 → 0.986 on every seed, precision at 99% recall unchanged.
+5. **Seed noise is about 1 point.** At 3,960 rows the RandomForest seed alone moves precision at 99%
+   recall from 0.893 to 0.905; the candidate's 0.905 was the best of three seeds (mean 0.899).
+6. **The 7 false negatives are mostly label noise:** old skips with no recorded reason (#293's
+   cohort), some of them sale pages that are `retail_only` under today's policy.
+
+**Decision.**
+1. No further resources go into raising the FP classifier's precision: no contextual embeddings, no
+   fine-tuned transformer, no data collection for it. The LLM downstream catches the false positives
+   the classifier passes, which costs one LLM call each. The owner's earlier transformer attempts
+   gave inferior results, and articles naming several brands add parameters a contextual model must
+   handle; the possible gain does not warrant the work.
+2. v2.4.0 stays served. The classifier's job is recall at low cost, and it does that.
+3. If a future model is evaluated anyway, it is promoted only if it holds at least 99% recall at its
+   deployment threshold with precision several points above 0.905, measured on the same export and
+   split, as a mean over several seeds or splits (a single fit is within ~1 point of noise).
+
+**Consequences.** #295 closes with these findings. Label noise in the old unattributed skips stays
+#293's. A rising LLM cost from FP pass-through would reopen this; nothing measures it today.

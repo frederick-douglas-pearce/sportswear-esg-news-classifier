@@ -321,8 +321,25 @@ passes #154's Puma gate (the synthetic fixture 0.461, the three held-out article
 run, before the rulings and holdouts, failed it. It is not promoted: it is no better than v2.4.0, whose
 test precision (0.977) was measured on data that still held the classifier-only negatives, so the two
 are not comparable, and its tuned settings differ from the first run's only within noise. The notebooks
-in git hold its outputs; `models/` keeps v2.4.0's bytes. What drives its false positives, and the
-precision a promotion needs, is #295.
+in git hold its outputs; `models/` keeps v2.4.0's bytes.
+
+**The FP classifier's precision ceiling (#295, D048).** At 99% recall, about 1 in 10 articles the
+classifier passes to the LLM is not sportswear. #295 found why, and the owner decided not to pursue
+it further:
+
+| Finding | Evidence |
+|---|---|
+| False positives sit where the label depends on the brand's role: finance pieces, incidental mentions, sale listings | 75 test false positives: ~26 finance, ~25 incidental mention, ~16 sale or deal, ~8 another entity. Error rate by content type: `retail_only` 40%, `mention_only` 32%, `other_entity` 12% |
+| Confidently wrong, not marginal | Median false positive 0.725 against a 0.4925 threshold |
+| More data helps about 1 point per doubling | Precision at 99% recall: 0.880, 0.888, 0.897, 0.899 at 990, 1,980, 2,970, 3,960 rows |
+| Length and brand-mention features do not move the operating point | Precision at 99% recall unchanged; PR-AUC 0.980 → 0.986 |
+| Seed noise is about 1 point | 0.893–0.905 across three RandomForest seeds at 3,960 rows |
+
+The LLM downstream filters what the classifier passes, so the cost is an LLM call per false
+positive. A future FP model is promoted only if it holds 99% recall with precision several points
+above 0.905, as a mean over several seeds or splits on the same export and split (D048). fp2's grid
+search refits its best model on train+val, so the served model sees 3,960 rows, not the train split's
+2,970; a learning curve or comparison has to train on the same rows.
 
 **EP has no production version while it is on hold** (#180, D029). v1.0.0's registered bytes are not
 recoverable (#175), so `ep.production` is `null`. The v1.0.0 record and its metrics stay in
