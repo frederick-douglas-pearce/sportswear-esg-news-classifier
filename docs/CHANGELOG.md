@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-29: Relabel the old-era unattributed skips (#293)
+
+`scripts/backfill_relabel.py --mode 293-relabel` relabels `skipped` rows whose stored reason no pipeline writes and that no relabel has judged, under the production prompt, with its own run tag, `--max-cost` spend and `--report` (`relabel_293_arm` in `src/data_collection/provenance.py`).
+
+- **Selected:** rows skipped before 2026-02-01 (`OLD_ERA_END`) with no reason (`relabel_293_no_reason`, 209 on 2026-11-29) or with the 2026-01-11 batch reclassification's reason (`relabel_293_reclassified`, 187), and no `brand_judgments` row.
+- **Left out:** human rulings (10); as possible hand moves (113), the free-text corrections (which may be human rulings; the owner decides whether they join `HUMAN_RULINGS`), a no-reason skip written from 2026-02-01 on (one, 2026-09-12), and a row with a judgment. The dry run lists them by reason.
+- **The pass ends without a bound:** a reply writes a pipeline reason or another status, which takes the row out; a transient failure keeps the row in. A reply that is not `labeled` deletes the old pipeline's labels (185 of the no-reason rows carry them).
+- Dry-run worst case $2.62 for 396 rows. The owner runs it; a seeded spot-check of the relabeled rows follows, before they reach a retrain.
+
 ### 2026-11-29: An FP skip reason's `<` is always true (#210)
 
 `_fp_skip_reason` (`src/labeling/pipeline.py`) printed the probability to 3 decimals and the threshold unrounded, so a probability just below the threshold could round to or past it (`probability 0.530 < threshold 0.53` for p = 0.52989...). The probability is still printed to 3 decimals unless that makes the printed comparison false; then it is printed unrounded (`repr`, which keeps the order of floats). A non-finite probability or threshold is printed with no comparison (`probability nan, threshold 0.49`). The skip decision is unchanged, and rows already written keep their wording.

@@ -181,6 +181,25 @@ uv run python scripts/backfill_relabel.py --mode 248-relabel --report
 
 Start the paid run after at least one daily run under v1.14.0, so the check of observed cost per call against the worst case has a finished run to read. A seeded spot-check of the relabeled rows follows, before #154 PR2.
 
+### Old-era unattributed skips (#293)
+
+`--mode 293-relabel` relabels `skipped` rows the Sonnet-era pipeline stored and that were later moved to `skipped` without a reason any pipeline writes (`unattributed` in the FP export). None has a `brand_judgments` row, so the earlier modes left them out as possible hand moves. It has its own run tag (`293-relabel`), `--max-cost` spend and `--report`.
+
+| Arm | Rows (dry run, 2026-11-29) |
+|---|---|
+| `relabel_293_no_reason` (first) | skipped with no reason (209; 185 still carry the old pipeline's brand labels, which a reply that is not `labeled` deletes) |
+| `relabel_293_reclassified` | skipped with the 2026-01-11 batch reclassification's reason, "Article is about the sportswear brand but contains no ESG content (all categories False). Reclassified from labeled to skipped on 2026-01-11." (187) |
+
+Both arms take only rows skipped before 2026-02-01 (`OLD_ERA_END`; the old era's skips were written 2026-01-04 to 2026-01-11). Left out, fail-closed: human rulings (10), and as possible hand moves (113) every other unattributed reason (the free-text corrections, such as "Product article (sale/review/release) - not ESG news content", which may be human rulings), a no-reason skip written from 2026-02-01 on (`fix_label.py update --clear-reason`), and a row with a judgment. The dry run lists the possible hand moves by reason. The pass needs no bound: a reply writes a reason a pipeline writes, or another status, so the row leaves the cohort; a row whose status was kept (a transient failure) is selected again.
+
+```bash
+uv run python scripts/backfill_relabel.py --mode 293-relabel --dry-run
+uv run python scripts/backfill_relabel.py --mode 293-relabel --max-cost 5
+uv run python scripts/backfill_relabel.py --mode 293-relabel --report
+```
+
+The dry run's worst case is $2.62 for 396 rows (about $0.95 at the observed cost per call). A seeded spot-check of the relabeled rows follows, before they reach a retrain.
+
 ## Exporting Training Data
 
 Export labeled data for ML classifier training:
