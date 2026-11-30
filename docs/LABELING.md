@@ -212,7 +212,11 @@ uv run python scripts/backfill_relabel.py --mode 300-relabel --max-cost 2
 uv run python scripts/backfill_relabel.py --mode 300-relabel --report
 ```
 
-The dry run's worst case is $0.75 for 112 rows.
+The dry run's worst case is $0.75 for 112 rows. Back up the database before the paid run.
+
+**Why it writes in place (architect review on #301).** The owner ruled these decisions were made against a superseded policy (#300), and they are not in `HUMAN_RULINGS`, so rewriting them follows the owner's ruling rather than overriding a human. A read-only second opinion would leave every unreviewed row at its free-text reason, still `unattributed` and still held to the old policy. Each row's prior status and free-text reason stay in its run's recorded `prior` (`first_prior`), and `--report` lists every row whose status changed. A reply that is not `labeled` deletes the old pipeline's brand labels on a row. Those are Sonnet-era LLM output the human had already overruled.
+
+**Gate:** record #300's review (every row whose status changed, plus the seeded sample of agreements) in `HUMAN_RULINGS` before any relabel under a later production prompt (#290). Until then, no mode selects these rows again: each now has a judgment under the production version. Unsampled agreements stay `llm`-sourced. They are decided under the current policy, and they are not attested as human. If the agreement sample's error rate reaches #289's exclude band, add a `300-relabel` stratum to `EXCLUDED_STRATA`. Rows that come back `labeled` reach the feed on its next export, so review those first.
 
 ## Exporting Training Data
 
