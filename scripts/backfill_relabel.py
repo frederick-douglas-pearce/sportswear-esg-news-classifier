@@ -41,6 +41,10 @@ batch reclassification's reason. Free-text corrections, and no-reason skips writ
 left out as possible hand moves and listed by reason for the owner. A reply that is not ``labeled``
 deletes the old pipeline's labels, as in ``245-relabel``.
 
+``--mode 300-relabel`` selects the early free-text skip corrections ``293-relabel`` leaves out
+(#300; ``relabel_300_arm``): unattributed skips at any other reason, written before 2026-03-01 or
+with no ``skipped_at``. The owner reviews the rows whose new verdict disagrees with ``skipped``.
+
 Run one invocation at a time: nothing locks the cohort, so a second one would pay again for the
 same articles (the cap still holds, since it counts the other's unfinished runs).
 
@@ -234,6 +238,9 @@ def print_cohort(cohort: provenance.BackfillCohort, ids: list[str], per_call: di
     elif cohort.mode == provenance.MODE_RELABEL_293:
         print("Ends at: a reply's status write (a reason a pipeline writes, or another status)")
         print(f"Skipped before: {provenance.OLD_ERA_END}")
+    elif cohort.mode == provenance.MODE_RELABEL_300:
+        print("Ends at: a reply's status write (a reason a pipeline writes, or another status)")
+        print(f"Skipped before: {provenance.FREE_TEXT_END}, or with no skipped_at")
     else:
         print(f"Arm J cutoff (first production-version run): {cohort.judged_skip_cutoff}")
         print(f"U/J skipped_at bound: {cohort.bound}")
@@ -389,7 +396,7 @@ def backfill_report(session, tag: str = RUN_TAG) -> dict:
             else:
                 report["failed_by_arm"][arm] += 1
         # A 293 row whose status was kept (a transient failure) is still unattributed: retried
-        if arm in provenance.RELABEL_293_ARMS and source == provenance.UNATTRIBUTED:
+        if arm in (*provenance.RELABEL_293_ARMS, *provenance.RELABEL_300_ARMS) and source == provenance.UNATTRIBUTED:
             report["unjudged_retried"].append(str(article_id))
         elif source == provenance.UNJUDGED:
             retried = skipped_at is None or provenance.as_utc(skipped_at) < provenance.as_utc(bound)
@@ -449,7 +456,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         f"{provenance.MODE_RELABEL_248} (negatives typed retail_only/mention_only and skips with a "
         "financial judgment and no business/product one, stored under an earlier prompt, #248, D046) or "
         f"{provenance.MODE_RELABEL_293} (old-era skips with no reason or the 2026-01-11 batch "
-        "reclassification's, #293)",
+        "reclassification's, #293) or "
+        f"{provenance.MODE_RELABEL_300} (the early free-text skip corrections #293 left out, #300)",
     )
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)

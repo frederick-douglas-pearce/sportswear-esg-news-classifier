@@ -4,6 +4,12 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-30: Relabel the early free-text skip corrections (#300)
+
+`scripts/backfill_relabel.py --mode 300-relabel` relabels the unattributed skips `293-relabel` leaves out: the free-text corrections from the early review sessions (112, written 2025-12-28 to 2026-02-19, one with no `skipped_at`), which were held to the earliest labeling prompts (`relabel_300_arm`). Human rulings are left out, and a later write, a reply-form reason or a judgment is a possible hand move. `unattributed_skip_reason` is the candidate test the two modes share, and they split the unattributed skips. Dry-run worst case $0.75. The owner reviews the rows whose verdict disagrees with `skipped`.
+
+#293's run (2026-11-30): 396 rows under v1.14.0, no failures, $0.90; 62 moved to `false_positive`, 10 to `labeled`, 324 stayed `skipped`. The seeded spot-check sample of the 62 is on #293.
+
 ### 2026-11-29: Relabel the old-era unattributed skips (#293)
 
 `scripts/backfill_relabel.py --mode 293-relabel` relabels `skipped` rows whose stored reason no pipeline writes and that no relabel has judged, under the production prompt, with its own run tag, `--max-cost` spend and `--report` (`relabel_293_arm` in `src/data_collection/provenance.py`).
