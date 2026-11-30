@@ -35,6 +35,8 @@ RULING_PHRASES = {
     "framing": "is a substantial part of the piece, however the piece is framed (a deal, a celebrity sighting, a gift guide):",
     "repairable": "(durable, repairable, quality, sustainable)",
     "guidance_alone": "Results or guidance reported on their own (against consensus or not)",
+    "price_trigger": "a price move with only the event that triggered it (results, guidance)",
+    "drop_explained": "a stock drop the article explains by tariffs or demand",
     "preview_teaser": "a short preview or teaser that asks a question about the stock without judging the brand",
     "exec_quote": "an executive's quote that only restates the figures or the guidance is not",
 }
@@ -92,8 +94,7 @@ EXPECTED = {
 # D049's corrections: rows v1.14.0 decided and the owner corrected, plus #282's boundary cases
 CORRECTIONS = {
     "v115_correction_financial": {
-        "20262ea9", "7bd9b616", "deca91df",
-        "0f8d488c", "14ff9195", "817009ec", "8803d7f5", "a68fdab7", "afe77d4c",
+        "20262ea9", "7bd9b616", "deca91df", "0f8d488c", "8803d7f5", "a68fdab7",
     },
     "v115_correction_passing": {"6cd61de9", "20cbcd27"},
     "v115_correction_sponsor": {"a4f1323c", "cc2393f9"},
@@ -110,7 +111,8 @@ GUARDS = {
 }
 
 # Read, not barred (D049): the two edges of #282's criterion, and #290's guard comment rows
-READ_ONLY = {"aa37cad0", "0956d655", "05b0ed9e", "8b0719e4"}
+# and #289 short-skip rows whose shape matches text or guards the owner kept (#307 review, Q-A, Q-B)
+READ_ONLY = {"aa37cad0", "0956d655", "05b0ed9e", "8b0719e4", "afe77d4c", "14ff9195", "817009ec"}
 
 
 @pytest.fixture(scope="module")
@@ -195,8 +197,9 @@ class TestCandidate:
         line that sends a summary of reported figures to mention_only."""
         prompt = v1_15_0.system_prompt
         financial = _section(prompt, "**`financial`", "**Key test")
-        for key in ("results_depth", "guidance_alone", "preview_teaser"):
+        for key in ("results_depth", "guidance_alone", "preview_teaser", "price_trigger"):
             assert RULING_PHRASES[key] in financial, key
+        assert RULING_PHRASES["drop_explained"] in prompt
         assert RULING_PHRASES["exec_quote"] in _section(prompt, "**Key test for financial articles:**", "\n")
         assert "A reported results story that breaks the results down and gives the company's reasons is analysis;" in _section(
             prompt, "**Key test for financial articles:**", "\n"

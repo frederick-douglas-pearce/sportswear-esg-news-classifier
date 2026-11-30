@@ -1,5 +1,5 @@
 {
-  "description": "Named cases for #290 (D049): candidate v1.15.0's rulings from the owner's #289 spot-check (2026-11-22 to 2026-11-23), including its short-skip review, #282's whole-article sale-listing criterion (2026-11-30) and #300's five sale-piece corrections and one agreement (2026-11-30), one case per source row, with the owner's ruling as 'expected'. Strata say whether v1.14.0 got the row wrong: 'v115_correction_*' rows are ones v1.14.0 decided and the owner corrected, plus #282's four boundary cases (3bb19314, 6c12f566, 4068c564, 94a563b7, barred under D049; under v1.14.0 only 3bb19314 falls short of D049's per-case bar, and 6c12f566 missed D046's every-reply rule at 4 of 5); 'v115_guard_*' rows are confirmations v1.15.0 must not break. 'v115_read_*' rows are in no D049 family and are read, not barred: aa37cad0 and 0956d655 (the two edges of #282's criterion) and 05b0ed9e and 8b0719e4 (#290's guard comment; no v1.15.0 text addresses them, D049 Q3). Every case repeats five times; under D049 a correction passes with at least four answered replies on the expected side (a case with fewer than four answered replies is read, not counted), as the roll-up's per-case bar reports. A case repeated from another case file copies that file's expectation exactly, so the comparison merges them. On a multi-brand row the note names the scored brand; the others are read by hand. 'title' is the stored title, kept so the prompt-example check runs without the database. 'owner_ruled' (#275, D045): every case here is true.",
+  "description": "Named cases for #290 (D049): candidate v1.15.0's rulings from the owner's #289 spot-check (2026-11-22 to 2026-11-23), including its short-skip review, #282's whole-article sale-listing criterion (2026-11-30) and #300's five sale-piece corrections and one agreement (2026-11-30), one case per source row, with the owner's ruling as 'expected'. Strata say whether v1.14.0 got the row wrong: 'v115_correction_*' rows are ones v1.14.0 decided and the owner corrected, plus #282's four boundary cases (3bb19314, 6c12f566, 4068c564, 94a563b7, barred under D049; under v1.14.0 only 3bb19314 falls short of D049's per-case bar, and 6c12f566 missed D046's every-reply rule at 4 of 5); 'v115_guard_*' rows are confirmations v1.15.0 must not break. 'v115_read_*' rows are in no D049 family and are read, not barred: aa37cad0 and 0956d655 (the two edges of #282's criterion) and 05b0ed9e and 8b0719e4 (#290's guard comment; no v1.15.0 text addresses them, D049 Q3), and afe77d4c, 14ff9195 and 817009ec (#289 short-skip rows whose shape matches text or guards the owner kept, #307 review). Every case repeats five times; under D049 a correction passes with at least four answered replies on the expected side (a case with fewer than four answered replies is read, not counted), as the roll-up's per-case bar reports. A case repeated from another case file copies that file's expectation exactly, so the comparison merges them. On a multi-brand row the note names the scored brand; the others are read by hand. 'title' is the stored title, kept so the prompt-example check runs without the database. 'owner_ruled' (#275, D045): every case here is true.",
   "cases": [
     {
       "article_id": "20262ea9-058f-497e-a606-56b8e9d7451c",
@@ -51,7 +51,7 @@
         "v115_correction_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): a price move with its trigger (Seeking Alpha, Nike -15% on guidance) is mention_only; v1.14.0 typed it financial, corrected to false_positive",
       "owner_ruled": true,
       "expected": {
         "brand": "Nike",
@@ -62,10 +62,10 @@
       "article_id": "14ff9195-1cde-4820-b1cc-290053b71c66",
       "title": "Nike bets on a millennial Arnault heir after bleeding $200 billion and being ousted from the S&P 100",
       "strata": [
-        "v115_correction_financial"
+        "v115_read_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): a teaser (Fortune, 'turnaround has proved harder than expected') is mention_only; v1.14.0 typed it financial, corrected to false_positive; read, not barred (owner, #307 review, Q-B (ii)): its shape matches D046 R3's teaser guards, ruled financial",
       "owner_ruled": true,
       "expected": {
         "brand": "Nike",
@@ -76,10 +76,10 @@
       "article_id": "817009ec-b8ff-433e-a72b-59338a2e2ffe",
       "title": "Nike Faces 2 Major Tests This Week. Earnings Isn't the One To Watch",
       "strata": [
-        "v115_correction_financial"
+        "v115_read_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): an earnings-preview teaser is mention_only; v1.14.0 typed it financial, corrected to false_positive; read, not barred (owner, #307 review, Q-B (ii)): its shape matches D046 R3's teaser guards, ruled financial",
       "owner_ruled": true,
       "expected": {
         "brand": "Nike",
@@ -93,7 +93,7 @@
         "v115_correction_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): results figures, cut off, with no judgment about the brand are mention_only; v1.14.0 typed it financial, corrected to false_positive",
       "owner_ruled": true,
       "expected": {
         "brand": "Columbia Sportswear",
@@ -107,7 +107,7 @@
         "v115_correction_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): revenue against consensus with no judgment about the brand (StockStory) is mention_only; v1.14.0 typed it financial, corrected to false_positive",
       "owner_ruled": true,
       "expected": {
         "brand": "Columbia Sportswear",
@@ -118,10 +118,10 @@
       "article_id": "afe77d4c-b315-4ca3-be7e-a32e5302fdd3",
       "title": "Adidas reports first-quarter operating profit above expectations",
       "strata": [
-        "v115_correction_financial"
+        "v115_read_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "note": "#290 ruling 1, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): a results beat with one stated driver (Reuters) is mention_only; v1.14.0 typed it financial, corrected to false_positive; read, not barred (owner, #307 review, Q-A (ii)): the prompt's financial example of a beat with one driver stands",
       "owner_ruled": true,
       "expected": {
         "brand": "Adidas",
@@ -308,7 +308,7 @@
         "v115_guard_financial"
       ],
       "repeats": 5,
-      "note": "#290 ruling 1's other side (owner, #289 short-skip review): a short piece that gives a judgment about the brand stays financial; v1.14.0's financial confirmed, skipped",
+      "note": "#290 ruling 1's other side, #289 short-skip review (owner, 2026-11-23; class wording 'with no judgment about the brand' is the owner's): Puma's loss with its restructuring and new Chinese shareholder is financial; v1.14.0's financial confirmed, skipped",
       "owner_ruled": true,
       "expected": {
         "brand": "Puma",

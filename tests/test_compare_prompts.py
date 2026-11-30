@@ -1832,6 +1832,23 @@ class TestOwnerRulingScoring:
         assert "    - read, not counted: " in section and "Hoka, 3 of 3 answered replies passed" in section
         assert "    - missed: " in section and "Hoka, 3 of 5 answered replies passed" in section
 
+    def test_a_bar_with_every_baseline_case_unread_says_so(self):
+        """Cases with one to three answered replies were answered; the bar just counts none."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right = _reply([_no_esg("Hoka")])
+        runs = [_run(_article("1", strata=("v115_correction_sale",), expected=Expectation("Hoka", True, ())),
+                     [right, right, fail, fail, fail], [right] * 5)]
+        config = {
+            "baseline": "v1.14.0", "candidate": "v1.15.0",
+            "baseline_model": HAIKU_55, "candidate_model": HAIKU_55,
+            "baseline_max_tokens": 8000, "candidate_max_tokens": 8000,
+            "effort": {"baseline": "medium", "candidate": "medium"},
+            "baseline_hashes": "a/b", "candidate_hashes": "c/d", "stopped_early": False,
+        }
+        md = render_markdown(summarize(runs, **SIDES), config)
+        assert "- Falsifier: baseline bar rate n/a (no case counted by the per-case bar)" in md
+        assert "(no answered case)" not in md
+
     @pytest.mark.parametrize("passed,verdict", [(17, "meets the threshold"), (16, "is below the threshold")])
     def test_report_states_the_falsifier_against_the_baseline_rate(self, passed, verdict):
         runs = [

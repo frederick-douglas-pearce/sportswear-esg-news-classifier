@@ -349,7 +349,7 @@ def _ruling_family(family: RulingFamily, block: dict, config: dict) -> list[str]
     if falsifier_applies:
         lines.append(
             f"- Falsifier: baseline {'' if bar is None else 'bar rate '}{_pct(rate)} "
-            + ("(no answered case)" if rate is None else
+            + (("(no answered case)" if bar is None else "(no case counted by the per-case bar)") if rate is None else
                ("meets the threshold" if rate >= RULING_FALSIFIER_RATE else "is below the threshold"))
         )
     elif pair is None:

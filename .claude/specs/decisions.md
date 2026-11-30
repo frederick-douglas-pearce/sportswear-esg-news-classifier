@@ -3570,7 +3570,8 @@ precision at 99% recall by several points.
 
 **Date:** 2026-11-30 · **Status:** proposed (architect review 2026-11-30: approve with changes, all
 applied; the owner approved the plan on 2026-11-30, with the two guard-comment cases read, not
-barred; code review's scope ruling and the owner's answers on #307, 2026-11-30, are applied below)
+barred; code review's two scope rulings and the owner's answers on #307, 2026-11-30, are applied
+below)
 · **Issues:** #290, #282, #289, #300, #248, #281
 
 **Context.** #289's spot-check of #248's relabel, #282's ruling on the sale-listing boundary and
@@ -3600,8 +3601,8 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
    - **A reported results story that breaks the results down and gives the company's reasons is
      `financial`** with no separately stated judgment (#290 ruling 1). **Refines D046 R3.** Results or
      guidance reported on their own, against consensus or not, a one-line teaser of results, a short
-     preview that asks a question about the stock without judging the brand, or a template page stays
-     `mention_only`; an executive's quote that only restates the figures or the guidance is not
+     preview that asks a question about the stock without judging the brand, a price move with only
+     the event that triggered it (results, guidance), or a template page stays `mention_only`; an executive's quote that only restates the figures or the guidance is not
      analysis (owner, Q3).
    - **A product named in passing in a story about something else is `mention_only`** (#290 ruling
      2), stated in the Product-article rule's scope and under tangential mentions, with the owner's
@@ -3620,7 +3621,11 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
    the falsifier toward the baseline. `1fe66929` is a guard: #289 confirmed v1.14.0's move from the
    stored `false_positive`, so the earlier status, not v1.14.0, was wrong. **Read, not barred**, in
    no family: `aa37cad0` and `0956d655` (#282's two edges), and `05b0ed9e` and `8b0719e4` (#290's
-   guard comment; no v1.15.0 text addresses them; predicted transition `labeled` → `skipped`).
+   guard comment; no v1.15.0 text addresses them; predicted transition `labeled` → `skipped`), and
+   three of #289's short-skip rows (owner, #307 review): `afe77d4c`, a results beat with one stated
+   driver, which the prompt's `financial` example of a beat with one driver still decides the other
+   way (Q-A), and the teasers `14ff9195` and `817009ec`, whose shape matches D046 R3's teaser guards
+   ruled `financial` (Q-B). A general teaser boundary is left to a later version with its own cases.
    **Supersedes D046 §4's "`aa37cad0` and `94a563b7` … are read, not counted as new misses" for
    `94a563b7`**: it is now a barred correction, with its ruled categories (none) in both case files.
    A case repeated from another case file copies that file's expectation, so the comparison merges
