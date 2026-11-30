@@ -88,7 +88,7 @@ FAILED_STATUS = "failed"
 # (2026-11-04), #232's spot-check of the relabeled cohorts (2026-11-18), #238's eval-case
 # articles (2026-11-18), #275's eval-case articles (2026-11-20), and #248's review of its
 # targeted relabel (2026-11-22), #289's spot-check of that relabel (2026-11-23), and #154's
-# not-sportswear-reason skips (2026-11-26), #154's keyword-sweep negatives (2026-11-28), #293's spot-check (2026-11-30), and #300's review (2026-11-30). #143
+# not-sportswear-reason skips (2026-11-26), #154's keyword-sweep negatives (2026-11-28), #293's spot-check (2026-11-30), #300's review (2026-11-30), and #282's re-ruling of cf7846a7 (2026-11-30). #143
 # backfills these into its audit log and deletes this.
 HUMAN_RULINGS: dict[str, str] = {
     # 2026-10-09: corrected to false_positive
@@ -469,7 +469,9 @@ HUMAN_RULINGS: dict[str, str] = {
     "becdd916-8e1d-48bc-a27b-e1d77a89989c": "skipped",
     "c701282e-d62f-4a4a-9e6b-55453acea2c6": "skipped",
     "cc2393f9-5ce4-4449-b452-c84120d64bd2": "false_positive",
-    "cf7846a7-3390-47dd-867c-265ad863ac9c": "skipped",
+    # Re-ruled 2026-11-30 on #282: general durability praise is not a description of how the
+    # products are built, so this sale guide is retail_only (it was skipped under #289)
+    "cf7846a7-3390-47dd-867c-265ad863ac9c": "false_positive",
     # sample, kept false_positive
     "087bcb43-f889-449a-86b6-c788e117ba5a": "false_positive",
     "0956d655-01e5-42e4-8cea-8805f9711831": "skipped",
