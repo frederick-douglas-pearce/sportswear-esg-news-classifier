@@ -35,6 +35,12 @@ excluded. Each run's config also records the content types each row had (``prior
 and the report breaks the transitions down by them and lists every relabeled row whose status is
 now ``labeled``.
 
+``--mode 293-relabel`` selects the old-era unattributed skips (#293; ``relabel_293_arm``):
+``skipped`` rows with no judgment, stored before 2026-02-01 with no reason or with the 2026-01-11
+batch reclassification's reason. Free-text corrections, and no-reason skips written later, are
+left out as possible hand moves and listed by reason for the owner. A reply that is not ``labeled``
+deletes the old pipeline's labels, as in ``245-relabel``.
+
 Run one invocation at a time: nothing locks the cohort, so a second one would pay again for the
 same articles (the cap still holds, since it counts the other's unfinished runs).
 
@@ -225,6 +231,9 @@ def print_cohort(cohort: provenance.BackfillCohort, ids: list[str], per_call: di
     print(f"\n{'=' * 60}\nBACKFILL COHORT ({cohort.mode})\n{'=' * 60}")
     if cohort.mode in provenance.RELABEL_MODES:
         print(f"Ends at: a brand_judgments row under {cohort.production_version}")
+    elif cohort.mode == provenance.MODE_RELABEL_293:
+        print("Ends at: a reply's status write (a reason a pipeline writes, or another status)")
+        print(f"Skipped before: {provenance.OLD_ERA_END}")
     else:
         print(f"Arm J cutoff (first production-version run): {cohort.judged_skip_cutoff}")
         print(f"U/J skipped_at bound: {cohort.bound}")
@@ -379,7 +388,10 @@ def backfill_report(session, tag: str = RUN_TAG) -> dict:
                 report["failed_retried"].append(str(article_id))
             else:
                 report["failed_by_arm"][arm] += 1
-        if source == provenance.UNJUDGED:
+        # A 293 row whose status was kept (a transient failure) is still unattributed: retried
+        if arm in provenance.RELABEL_293_ARMS and source == provenance.UNATTRIBUTED:
+            report["unjudged_retried"].append(str(article_id))
+        elif source == provenance.UNJUDGED:
             retried = skipped_at is None or provenance.as_utc(skipped_at) < provenance.as_utc(bound)
             report["unjudged_retried" if retried else "unjudged_left_out"].append(str(article_id))
     run_ids = [run.id for run in runs]
@@ -435,7 +447,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Which cohort, and the tag its runs record: {provenance.MODE_BACKFILL} (#192, D039), "
         f"{provenance.MODE_RELABEL} (rows stored under an earlier prompt, #245) or "
         f"{provenance.MODE_RELABEL_248} (negatives typed retail_only/mention_only and skips with a "
-        "financial judgment and no business/product one, stored under an earlier prompt, #248, D046)",
+        "financial judgment and no business/product one, stored under an earlier prompt, #248, D046) or "
+        f"{provenance.MODE_RELABEL_293} (old-era skips with no reason or the 2026-01-11 batch "
+        "reclassification's, #293)",
     )
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)

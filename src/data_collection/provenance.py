@@ -780,15 +780,42 @@ TARGET_NEGATIVE_TYPES = frozenset({"retail_only", "mention_only"})
 TARGET_SKIP_TYPE = "financial"
 SKIP_TYPES_NOT_TARGETED = frozenset({"business", "product"})
 
+# --- The #293 relabel cohort ----------------------------------------------------------------
+# Old-era unattributed skips: ``skipped`` rows the Sonnet-era pipeline stored, then moved to
+# ``skipped`` with no reason or by the 2026-01-11 batch reclassification from ``labeled``. None has
+# a judgment, so #192, #245 and #248 left them out as possible hand moves. Every other unattributed
+# reason is a free-text correction that may be a human ruling, and a no-reason skip written from
+# OLD_ERA_END on may be a hand move (``fix_label.py update --clear-reason``); both are left out as
+# possible hand moves for the owner to rule. The pass needs no bound: every reply writes a reason
+# a pipeline writes, or another status, which takes the row out of the cohort.
+
+ARM_293_NO_REASON = "relabel_293_no_reason"  # skipped with no reason
+ARM_293_RECLASSIFIED = "relabel_293_reclassified"  # the 2026-01-11 batch reclassification
+RELABEL_293_ARMS = (ARM_293_NO_REASON, ARM_293_RECLASSIFIED)
+RELABEL_293_STATUSES = ("skipped",)
+RECLASSIFIED_2026_01_11_REASON = (
+    "Article is about the sportswear brand but contains no ESG content (all categories False). "
+    "Reclassified from labeled to skipped on 2026-01-11."
+)
+# The old era's skips were written 2026-01-04 to 2026-01-11; later no-reason skips are human moves
+OLD_ERA_END = datetime(2026, 2, 1, tzinfo=timezone.utc)
+
 # The selections, by the run tag each invocation records
 MODE_BACKFILL = "192-backfill"
 MODE_RELABEL = "245-relabel"
 MODE_RELABEL_248 = "248-relabel"
-MODE_ARMS = {MODE_BACKFILL: BACKFILL_ARMS, MODE_RELABEL: RELABEL_ARMS, MODE_RELABEL_248: RELABEL_248_ARMS}
+MODE_RELABEL_293 = "293-relabel"
+MODE_ARMS = {
+    MODE_BACKFILL: BACKFILL_ARMS,
+    MODE_RELABEL: RELABEL_ARMS,
+    MODE_RELABEL_248: RELABEL_248_ARMS,
+    MODE_RELABEL_293: RELABEL_293_ARMS,
+}
 MODE_STATUSES = {
     MODE_BACKFILL: BACKFILL_STATUSES,
     MODE_RELABEL: RELABEL_STATUSES,
     MODE_RELABEL_248: RELABEL_248_STATUSES,
+    MODE_RELABEL_293: RELABEL_293_STATUSES,
 }
 # Modes that end at a judgment under the production version, decided by relabel_arm
 RELABEL_MODES = frozenset({MODE_RELABEL, MODE_RELABEL_248})
@@ -1034,6 +1061,47 @@ def relabel_248_arm(*, content_types: set[str], **relabel_args) -> BackfillDecis
     return BackfillDecision(_ARM_248[decision.arm])
 
 
+def relabel_293_arm(
+    *,
+    article_id: str,
+    labeling_status: str,
+    labeling_error: str | None,
+    source: str,
+    skipped_at: datetime | None,
+    brands: Sequence[str],
+    sufficient_content: bool,
+    has_judgments: bool,
+    human_labels: bool,
+) -> BackfillDecision:
+    """The #293 relabel arm of one row, or why it is left out.
+
+    A candidate is a ``skipped`` row at a reason no pipeline and no human marker writes: the rows
+    ``derive_label_source`` reads as unattributed, whether or not a human ruled them, so every ruled
+    row at such a reason is counted as left out (``human``) and none is dropped silently.
+    Fail-closed, as in ``backfill_arm``: a row at any reason but the old era's two (a free-text
+    correction), one skipped from ``OLD_ERA_END`` on or with no ``skipped_at``, and one with a
+    judgment (a reply's reason since replaced by hand) are possible hand moves.
+    """
+    if labeling_status not in RELABEL_293_STATUSES:
+        return NOT_A_CANDIDATE
+    if labeling_error in UNJUDGED_SKIP_REASONS | JUDGED_SKIP_REASONS | {MANUAL_SKIP_REASON}:
+        return NOT_A_CANDIDATE
+    if source == HUMAN or article_id in HUMAN_RULINGS:
+        return BackfillDecision(None, EXCLUDED_HUMAN)
+    no_reason = not labeling_error
+    if not (no_reason or labeling_error == RECLASSIFIED_2026_01_11_REASON):
+        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    if skipped_at is None or as_utc(skipped_at) >= OLD_ERA_END or has_judgments:
+        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    if human_labels:
+        return BackfillDecision(None, EXCLUDED_HUMAN_LABELS)
+    if not brands:
+        return BackfillDecision(None, EXCLUDED_NO_BRANDS)
+    if not sufficient_content:
+        return BackfillDecision(None, EXCLUDED_INSUFFICIENT_CONTENT)
+    return BackfillDecision(ARM_293_NO_REASON if no_reason else ARM_293_RECLASSIFIED)
+
+
 @dataclass
 class BackfillRow:
     """One row of the FP export query, as the backfill reads it."""
@@ -1115,7 +1183,8 @@ def build_backfill_cohort(
     content_types: dict[str, set[str]] | None = None,
 ) -> BackfillCohort:
     """The cohort over rows in id order; ``backfill_arm`` decides each row, ``relabel_arm`` in
-    MODE_RELABEL, or ``relabel_248_arm`` in MODE_RELABEL_248. ``tried`` is ``tried_reasons`` over
+    MODE_RELABEL, ``relabel_248_arm`` in MODE_RELABEL_248, or ``relabel_293_arm`` in
+    MODE_RELABEL_293. ``tried`` is ``tried_reasons`` over
     the tagged runs so far. ``judgment_versions`` and ``content_types`` map an article id to the
     prompt versions and the content types of its ``brand_judgments`` rows (RELABEL_MODES, and
     MODE_RELABEL_248, only)."""
@@ -1164,6 +1233,18 @@ def build_backfill_cohort(
                 human_labels=r.article_id in human_label_ids,
                 production_version=production_version,
             )
+        elif mode == MODE_RELABEL_293:
+            decision = relabel_293_arm(
+                article_id=r.article_id,
+                labeling_status=r.labeling_status,
+                labeling_error=r.labeling_error,
+                source=source,
+                skipped_at=r.skipped_at,
+                brands=r.brands,
+                sufficient_content=r.sufficient_content,
+                has_judgments=r.article_id in judged_ids,
+                human_labels=r.article_id in human_label_ids,
+            )
         else:
             decision = backfill_arm(
                 article_id=r.article_id,
@@ -1197,6 +1278,9 @@ def build_backfill_cohort(
                 types = sorted(content_types.get(r.article_id, set()))
                 cohort.prior_content_types[r.article_id] = types
                 reason_key = f"{source}, typed {'/'.join(types)}, judged under {', '.join(sorted(versions or ()))}"
+        elif mode == MODE_RELABEL_293:
+            # the arm names the reason; the old pipeline's labels are what the owner reads next
+            reason_key = "with old brand labels" if r.article_id in label_ids else "no brand labels"
         elif arm == ARM_FALSE_POSITIVE:
             reason_key = source
         elif arm == ARM_FAILED:
@@ -1330,7 +1414,8 @@ def select_backfill_cohort(
     """The #192 backfill cohort from the database (D039): the FP export's rows and the
     ``failed`` rows (#86), decided by ``backfill_arm``, plus a count of rows at a cohort status
     outside the export's scrape filter. In MODE_RELABEL, the #245 relabel cohort, decided by
-    ``relabel_arm``; in MODE_RELABEL_248, #248's targeted cohort, decided by ``relabel_248_arm``.
+    ``relabel_arm``; in MODE_RELABEL_248, #248's targeted cohort, decided by ``relabel_248_arm``;
+    in MODE_RELABEL_293, the old-era unattributed skips, decided by ``relabel_293_arm``.
     """
     cohort = _cohort_from_db(
         session,
@@ -1363,6 +1448,29 @@ def select_backfill_cohort(
             1
             for i, status in statuses.items()
             if production_version not in versions[i] and targeted_248(status, types[i])
+        )
+    elif mode == MODE_RELABEL_293:
+        # Rows relabel_293_arm would select if scraped: at the old era's reasons, skipped before
+        # its end, not ruled, with no judgment and no human label
+        not_scraped = (
+            session.query(func.count(Article.id))
+            .filter(Article.labeling_status.in_(MODE_STATUSES[mode]))
+            .filter(unscraped)
+            .filter(Article.id.notin_([UUID(i) for i in HUMAN_RULINGS]))
+            .filter(~select(BrandJudgment.article_id).where(BrandJudgment.article_id == Article.id).exists())
+            .filter(
+                ~select(BrandLabel.article_id)
+                .where(BrandLabel.article_id == Article.id, human_label_criterion())
+                .exists()
+            )
+            .filter(
+                or_(
+                    Article.labeling_error.is_(None),
+                    Article.labeling_error.in_(("", RECLASSIFIED_2026_01_11_REASON)),
+                )
+            )
+            .filter(Article.skipped_at < OLD_ERA_END)
+            .scalar()
         )
     else:
         not_scraped = (
