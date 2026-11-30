@@ -88,7 +88,7 @@ FAILED_STATUS = "failed"
 # (2026-11-04), #232's spot-check of the relabeled cohorts (2026-11-18), #238's eval-case
 # articles (2026-11-18), #275's eval-case articles (2026-11-20), and #248's review of its
 # targeted relabel (2026-11-22), #289's spot-check of that relabel (2026-11-23), and #154's
-# not-sportswear-reason skips (2026-11-26), and #154's keyword-sweep negatives (2026-11-28). #143
+# not-sportswear-reason skips (2026-11-26), #154's keyword-sweep negatives (2026-11-28), and #293's spot-check (2026-11-30). #143
 # backfills these into its audit log and deletes this.
 HUMAN_RULINGS: dict[str, str] = {
     # 2026-10-09: corrected to false_positive
@@ -585,6 +585,34 @@ HUMAN_RULINGS: dict[str, str] = {
     "c89940d3-fed7-4564-8d39-e6d8c003bbce": "false_positive",
     "4decec9b-1811-49b9-9de3-56a5610019d4": "false_positive",
     "e3dbafce-8688-4294-b03c-c20c622c7e93": "false_positive",
+    # 2026-11-30, #293: the owner's spot-check of #293's relabel (record on #293). A seeded sample
+    # (seed 293) of the 62 rows moved skipped -> false_positive, stratified by arm: 8 of 24
+    # no-reason, 12 of 38 reclassified. 17 confirmed; 589c9967 (a sale piece describing the shoe's
+    # build) corrected to skipped; 2d5ff799 (scraped text unlike its title) ruled unlabelable and
+    # left out, as no export reads that status. Also 98183e96, one of the 10 rows moved to labeled:
+    # an ESG initiative reported in substance is labeled whatever the article's genre or the brand's
+    # commercial motive (a Decathlon bike trade-in feeding its Second Life resale scheme, in a deals
+    # blog; Environmental +1). Policy point: #290
+    "6c913f74-0114-4b9e-a9e9-26c0f506c58c": "false_positive",
+    "ff846416-cdd2-4b70-93a3-233cd781e89f": "false_positive",
+    "18d4986a-d226-4664-b5ab-00b20b654784": "false_positive",
+    "7497f034-d8e0-48de-bac2-8270ee7ef258": "false_positive",
+    "c836e81a-c94c-4f0a-bd5c-10bb768b9851": "false_positive",
+    "6145e9f8-f0c5-4cc5-8916-d7cd0e7b080b": "false_positive",
+    "de5da1be-e1ca-42b3-878b-f4ff6e9244ca": "false_positive",
+    "bee106c5-9285-4a7e-b3de-8e9bd906b91e": "false_positive",
+    "89058c7c-033f-4d67-89e9-b347dc295c7d": "false_positive",
+    "2ab1670c-ef31-47bd-835f-2a48d67e8490": "false_positive",
+    "5d598e56-11c7-4780-83f2-1f2c8ef2e3bc": "false_positive",
+    "ce45e319-f881-4195-9492-670d12d72be1": "false_positive",
+    "e0b4275b-772f-4f8f-ae04-147b643b9004": "false_positive",
+    "f5f91d14-025f-44fe-a4a4-27541e056aa6": "false_positive",
+    "0540097e-1500-47c9-8efd-67d15b2cf5d7": "false_positive",
+    "a06ca44d-ffa3-4252-b318-1fcba3b147a1": "false_positive",
+    "68f9fc9b-9232-4b97-a3f5-44e72086a5f7": "false_positive",
+    "b2e294a5-3259-4949-b739-50e305ce19ec": "false_positive",
+    "589c9967-c457-491d-ad0b-a5da5d985d7e": "skipped",
+    "98183e96-1b07-4a1e-a61e-db311eec158c": "labeled",
 }
 
 # Articles a promotion gate scores, which the FP export never writes, whatever their source or

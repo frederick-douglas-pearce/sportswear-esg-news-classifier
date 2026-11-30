@@ -10,6 +10,17 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 #293's run (2026-11-30): 396 rows under v1.14.0, no failures, $0.90; 62 moved to `false_positive`, 10 to `labeled`, 324 stayed `skipped`. The seeded spot-check sample of the 62 is on #293.
 
+### 2026-11-30: The owner's spot-check of #293's relabel (#293)
+
+`HUMAN_RULINGS` adds 20 rulings (record on #293). They come from a seeded sample (seed 293) of the 62 rows the relabel moved `skipped` → `false_positive`, stratified by arm (8 of 24 no-reason, 12 of 38 reclassified), plus one of the 10 rows moved to `labeled`:
+
+- **17 confirmed** `false_positive`.
+- **`589c9967` corrected to `skipped`:** a Hoka sale piece that describes the shoe's build (D046 R1, #290 ruling 5, the #282 boundary).
+- **`98183e96` ruled `labeled`, Environmental +1:** a Decathlon bike trade-in that feeds its Second Life resale scheme, in a deals blog. Policy: an ESG initiative reported in substance is labeled, whatever the article's genre or the brand's commercial motive. The test is the depth of the reporting, not its share of the article. A point for #290.
+- **`2d5ff799` (scraped text unlike its title) ruled `unlabelable`** and left out, since no export reads that status.
+
+The sample is 1 wrong of 19 judgeable rows. Applied with `fix_label.py update --manual` after the backup `esg_news_20261129_214715`.
+
 ### 2026-11-29: Relabel the old-era unattributed skips (#293)
 
 `scripts/backfill_relabel.py --mode 293-relabel` relabels `skipped` rows whose stored reason no pipeline writes and that no relabel has judged, under the production prompt, with its own run tag, `--max-cost` spend and `--report` (`relabel_293_arm` in `src/data_collection/provenance.py`).
