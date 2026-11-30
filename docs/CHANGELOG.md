@@ -4,6 +4,14 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-30: Candidate prompt v1.15.0 states #289's rulings and #282's whole-article criterion (#290, D049)
+
+`prompts/labeling/v1.15.0/` is v1.14.0 with the owner's rulings from #289's spot-check, #282's whole-article sale-listing criterion and #300's review stated in the system prompt; the user prompt and reply schema are unchanged. Sale, deal and shopping pieces are judged on the whole article (v1.14.0's one-sentence threshold is withdrawn); a released special or commemorative edition is `product` with a line each; licensed team merch is `retail_only`; a reported results story with a breakdown and the company's reasons is `financial`; a product named in passing and an event named after its title sponsor are `mention_only`. Production stays v1.14.0.
+
+- **Cases:** `prompts/labeling/eval_cases/owner_rulings_289.json`, every case owner-ruled and repeated five times; `RULING_FAMILIES` adds D049's corrections (falsifier for v1.15.0 against v1.14.0) and guards. `aa37cad0`, `0956d655`, `05b0ed9e` and `8b0719e4` are read, not barred.
+- **Roll-up:** each listed case carries `answered` and `passed_replies`, and the report prints them for a failed case. D049's bar reads four of five answered replies per correction case, and its falsifier applies the same rule to v1.14.0; the family rate is unchanged.
+- **Next:** the owner-gated paid eval from the PR head before the promotional credits expire (2026-12-02); promotion is #290's second PR.
+
 ### 2026-11-30: The sale-listing boundary is judged on the whole article (#282)
 
 The owner ruled #282's question (record on #282): whether a sale, deal or shopping piece is `product` or `retail_only` is judged on the whole article. A sentence-level test can't separate the ruled cases. It is `product` when describing or evaluating the brand's products is a substantial part of the piece (named items or a category), or when it presents a distinct release (special, commemorative, seasonal or collaboration edition). It is `retail_only` when the piece mainly gives where to buy and prices, with stock features or general brand praise; ordinary licensed team merch is `retail_only`. The next prompt version states it (#290).

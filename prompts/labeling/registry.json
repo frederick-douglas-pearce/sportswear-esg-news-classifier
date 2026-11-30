@@ -212,6 +212,20 @@
         "author": "system",
         "status": "production"
       }
+    },
+    "v1.15.0": {
+      "created_at": "2026-11-30T00:00:00Z",
+      "commit_message": "State the owner's #289 rulings and #282's whole-article sale-listing criterion (#290, D049)",
+      "description": "v1.14.0 with the owner's rulings from #289's spot-check and #282's whole-article criterion stated in the system prompt (#290, D049); user prompt and reply schema unchanged. Sale, deal and shopping pieces are judged on the whole article: product when describing the brand's products (build, materials, fit, feel, performance, tests, reviews; named items or a category of them) is a substantial part of the piece, retail_only when it mainly gives retail details and its description is stock features or general praise of the brand; licensed team merch is retail_only; v1.14.0's one-sentence threshold is withdrawn. A distinct product the brand released (special, limited, commemorative or seasonal edition, collaboration) is product even with one line each. A reported results story that breaks the results down and gives the company's reasons is financial (refines D046 R3). A product named in passing in a story about something else is mention_only. An event named after its title sponsor is mention_only unless the story reports what the brand does in it (narrows D046 R2). Candidate until its contrastive eval against v1.14.0 meets D049's bar.",
+      "model_recommendations": {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 8000,
+        "effort": "medium"
+      },
+      "tags": {
+        "author": "system",
+        "status": "candidate"
+      }
     }
   }
 }

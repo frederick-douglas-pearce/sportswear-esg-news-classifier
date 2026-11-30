@@ -1,0 +1,368 @@
+{
+  "description": "Named cases for #290 (D049): candidate v1.15.0's rulings from the owner's #289 spot-check (2026-11-22 to 2026-11-23), #282's whole-article sale-listing criterion (2026-11-30) and #300's review (2026-11-30), one case per source row, with the owner's ruling as 'expected'. Strata say whether v1.14.0 got the row wrong: 'v115_correction_*' rows are ones v1.14.0 decided and the owner corrected, plus #282's four boundary cases (3bb19314, 6c12f566, 4068c564, 94a563b7, barred under D049 although only 3bb19314 was shown wrong under v1.14.0); 'v115_guard_*' rows are confirmations v1.15.0 must not break. 'v115_read_*' rows are in no D049 family and are read, not barred: aa37cad0 and 0956d655 (the two edges of #282's criterion) and 05b0ed9e and 8b0719e4 (#290's guard comment; no v1.15.0 text addresses them, D049 Q3). Every case repeats five times; under D049 a correction passes with at least four of five answered replies on the expected side, counted from the roll-up's 'passed_replies'. A case repeated from another case file copies that file's expectation exactly, so the comparison merges them. On a multi-brand row the note names the scored brand; the others are read by hand. 'title' is the stored title, kept so the prompt-example check runs without the database. 'owner_ruled' (#275, D045): every case here is true.",
+  "cases": [
+    {
+      "article_id": "20262ea9-058f-497e-a606-56b8e9d7451c",
+      "title": "Hoka and Ugg Drive Deckers in Strong Q4",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289, 2026-11-23): an original results story that breaks the brand's results down and gives the company's reasons is financial, without a separately stated judgment; v1.14.0 typed it mention_only, corrected to skipped; Deckers scored, Hoka read by hand",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Deckers",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "7bd9b616-646b-433f-81c4-6bc5797b6e7e",
+      "title": "Nike Stock Is Down 12 % This Year . Will Earnings Break The Retreat ? ",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289): a short piece with no judgment about the brand stays mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "deca91df-4b8c-413f-8386-913f00a33ff6",
+      "title": "Adidas expects operating profit to rise to 2.3 billion euros in 2026",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289): guidance alone, with no breakdown or reasons, stays mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Adidas",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "6cd61de9-fbc3-453e-a5eb-c324ad95eb2a",
+      "title": "Kourtney Kardashian , Travis Barker Son Rocky Christmas Present Vans Shoes",
+      "strata": [
+        "v115_correction_passing"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 2 (owner, #289): a product named in passing in a story about something else is mention_only; v1.14.0 typed it product, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Vans",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "20cbcd27-e7d9-48f8-83be-9b76fa34b8a9",
+      "title": "PHOTOS: B.C.’s Science World fully transforms into FIFA World Cup match ball",
+      "strata": [
+        "v115_correction_passing"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 2 (owner, #289): the brand's ball recreated as a building installation is a product named in passing, mention_only; v1.14.0 typed it product, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Adidas",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "a4f1323c-d0ed-468b-9718-947a4c4f4bfd",
+      "title": "How to Stream the Final Vans Warped Tour of 2026 from Orlando",
+      "strata": [
+        "v115_correction_sponsor"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 3 (owner, #289): an event named after its title sponsor is not a story about the sponsorship, mention_only; v1.14.0 typed it business, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Vans",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "cc2393f9-5ce4-4449-b452-c84120d64bd2",
+      "title": "Vans Warped Tour announces 2027 pit stops and presale reminder",
+      "strata": [
+        "v115_correction_sponsor"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 3 (owner, #289): tour dates of an event named after its sponsor are mention_only; v1.14.0 typed it business, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Vans",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "cf7846a7-3390-47dd-867c-265ad863ac9c",
+      "title": "Where to find Patagonia winter sale deals ? ",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#282's whole-article criterion (owner, 2026-11-30, re-ruled from #289's product): only general durability and repairability praise, which is praise of the brand, not build description: retail_only; v1.14.0 typed it product, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Patagonia",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "faffdc87-48b0-49d3-be75-0828e07014c5",
+      "title": "Shoppers Love This Skechers Slip - On Currently On Sale for 40 % Off",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's review (owner, 2026-11-30): a sale piece that describes how the products are built is product (#282's boundary); v1.14.0 typed it retail_only, corrected to skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Skechers",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "d0e5c227-145a-45db-a3ac-a749a1987272",
+      "title": "Athleta Holiday Sale 2025 : Save 30 % Off Leggings , Sports Bras , Tops",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's review (owner, 2026-11-30): a sale piece that describes how the products are built is product (#282's boundary); v1.14.0 typed it retail_only, corrected to skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Athleta",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "f4399042-f7ba-404a-8f86-6d59d8565bc8",
+      "title": "Timberland , Columbia and Ugg boots are on sale from $39 here 11 fall deals Id shop now",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's review (owner, 2026-11-30): a sale piece that describes how the products are built is product (#282's boundary); v1.14.0 typed it retail_only, while 887dc4d1 in the same format was typed product; corrected to skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Timberland",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "85609112-528a-44ac-a729-b0f8cff98204",
+      "title": "15 Best Fall Shoe Sales on New Balance Sneakers",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's review (owner, 2026-11-30): a sale piece that describes how the products are built is product (#282's boundary); v1.14.0 typed it retail_only, corrected to skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "New Balance",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "67d3e7db-e3e7-434e-b27f-97951b9ccabe",
+      "title": "42 Best Vuori After - Christmas Sale Deals 2025",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's review (owner, 2026-11-30): a sale piece that describes how the products are built is product (#282's boundary); v1.14.0 typed it retail_only, corrected to skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Vuori",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "08698912-e3cc-401a-a838-1d7db38de1ce",
+      "title": "Stocks to Watch : Nike , RH , NCino | MarketScreener",
+      "strata": [
+        "v115_guard_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1's other side (owner, #289): a price move or results against consensus alone stays mention_only; v1.14.0's mention_only confirmed",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "d9ba94c6-f01d-49ff-a759-c85ab398a641",
+      "title": "Adidas posts 14th straight quarter of sales growth in China",
+      "strata": [
+        "v115_guard_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1's other side (owner, #289): results with no breakdown or reasons stay mention_only; v1.14.0's mention_only confirmed",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Adidas",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "1fe66929-a227-4ce3-a7fb-78df8661c7c9",
+      "title": "Honor Jackie Robinson with Brooklyn Dodgers, UCLA gear + stream '42' today",
+      "strata": [
+        "v115_guard_sale"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 4 / #282's second bullet (owner): commemorative products the brand released, listed in a roundup, are product even with a line each; v1.14.0 typed it product (the owner corrected the stored pre-relabel status), confirmed skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "887dc4d1-6642-4ae4-a629-54f5d0607d5d",
+      "title": "Fall sneaker sales are live shop 21 deals from Asics , Hoka , Skechers and more",
+      "strata": [
+        "v115_guard_sale"
+      ],
+      "repeats": 5,
+      "note": "#300's agreement sample (owner, 2026-11-30): same format as f4399042, typed product by v1.14.0 and confirmed skipped; ASICS scored, Skechers read by hand",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "ASICS",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "0956d655-01e5-42e4-8cea-8805f9711831",
+      "title": "Patagonia winter jackets are up to 50 % off at REI for a limited time",
+      "strata": [
+        "v115_read_sale"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 5 / #282 (owner): build details for a category of the brand's products (insulated mid-layers, waterproof breathable fabrics) is product, at the edge; v1.14.0 typed it retail_only; read, not barred (#282's suggested bar)",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Patagonia",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "05b0ed9e-00e7-40b4-8c14-748c7ceb84c5",
+      "title": "Tsinghua University and ANTA Group Launch Joint Research Institute for Sports Fashion",
+      "strata": [
+        "v115_read_guard"
+      ],
+      "repeats": 5,
+      "note": "#290's guard comment (owner, 2026-11-23): a research partnership whose only concrete element is equipment is not the quantified donation D040 requires for Social; sportswear, no category; v1.14.0 labeled it Social in #248's eval; read, not barred (D049, Q3 (a)); predicted labeled -> skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Anta",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "8b0719e4-faec-49f2-ae25-8d6d3de74706",
+      "title": "Nike shakes up leadership , scraps tech and commercial chiefs in reset",
+      "strata": [
+        "v115_read_guard"
+      ],
+      "repeats": 5,
+      "note": "#290's guard comment (owner, 2026-11-23): two abolished roles and one departure with no headcount are not a reported workforce reduction (D040); sportswear, no category; v1.14.0 labeled it Social in #248's eval; read, not barred (D049, Q3 (a)); predicted labeled -> skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "3bb19314-ab3a-4a52-977f-09eb2c5df027",
+      "title": "HOKA has a rare deal on Clifton 10 & Bondi 9 sneakers already in 2026",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#282 (owner, 2026-11-30): build (midsole, cushioning, jacquard upper) is product under the whole-article criterion; v1.14.0 on the expected side in 2 of 5 repeats (D046 §6); expectation as owner_rulings_232.json",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Hoka",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "6c12f566-f74d-45f3-b83d-254190b88b7a",
+      "title": "The Adidas Dakota Johnson Wears Are 50 % off Today",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#282 (owner, 2026-11-30): evaluation (lab test, comfort) is product; v1.14.0 on the expected side in 4 of 5 repeats (D046 §6), not shown wrong under v1.14.0; expectation as owner_rulings_232.json",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Adidas",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "4068c564-5de9-4174-9f5e-45c7b9ea691c",
+      "title": "Skechers trainers reduced from £69 to £39 are  super comfy even after 15 hours  ",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#282 (owner, 2026-11-30): build plus comfort reviews is product; not shown wrong under v1.14.0; expectation as owner_rulings_232.json",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Skechers",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
+      "article_id": "94a563b7-2c67-4c74-9884-66f7a4f35ee8",
+      "strata": [
+        "v115_correction_sale"
+      ],
+      "repeats": 5,
+      "note": "#282 (owner, 2026-11-30): build on a seasonal edition is product; barred under D049 (D046 read it, not counted); not shown wrong under v1.14.0; expectation as product_and_stability.json",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Converse",
+        "is_sportswear_brand": true
+      }
+    },
+    {
+      "article_id": "aa37cad0-25ac-49a1-9aa4-db23b0187e28",
+      "title": "Detroit Lions Nike women hoodie sale : $55 . 99 at Fanatics",
+      "strata": [
+        "v115_read_sale"
+      ],
+      "repeats": 5,
+      "note": "#282 (owner, 2026-11-30): stock features on licensed team merch are retail_only; read, not barred (#282's suggested bar); expectation as owner_rulings_232.json",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    }
+  ]
+}

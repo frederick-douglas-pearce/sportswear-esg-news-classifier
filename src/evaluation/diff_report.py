@@ -319,7 +319,7 @@ def _ruling_family(family: RulingFamily, block: dict, config: dict) -> list[str]
         for item in side_block["failed_cases"]:
             lines.append(
                 f"  - failed: {item['title']} (`{item['article_id']}`) [{', '.join(item['rulings'])}], "
-                f"{item['brand']}"
+                f"{item['brand']}, {item['passed_replies']} of {item['answered']} answered replies passed"
             )
         for item in side_block["unanswered_cases"]:
             lines.append(f"  - unanswered: {item['title']} (`{item['article_id']}`), {item['brand']}")

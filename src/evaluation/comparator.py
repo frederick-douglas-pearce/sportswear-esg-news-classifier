@@ -67,6 +67,8 @@ RULING_FALSIFIER_RATE = 0.85
 # carry the falsifier; guards are rows it got right, with no falsifier (D046 §4 compares the
 # candidate's failures with the baseline's). A stratum in no family, such as #249's Digital case
 # (r249_digital) or the sale-listing boundary row aa37cad0 (r232_gray_r1), is left out of the roll-up.
+# D049's v1.15.0 cases (#290) split the same way against v1.14.0; its read-only rows (v115_read_*)
+# are in no family.
 RULING_FAMILIES: tuple[RulingFamily, ...] = (
     RulingFamily("D040", "D040", tuple(f"ruling_{n}" for n in range(1, 9)), ("v1.12.0", "v1.13.0")),
     RulingFamily(
@@ -86,6 +88,18 @@ RULING_FAMILIES: tuple[RulingFamily, ...] = (
         ("v114_guard_r3", "v114_guard_r4", "v114_guard_r5", "v114_guard_r6"),
         None,
     ),
+    RulingFamily(
+        "D049 corrections",
+        "D049",
+        (
+            "v115_correction_financial",
+            "v115_correction_passing",
+            "v115_correction_sponsor",
+            "v115_correction_sale",
+        ),
+        ("v1.14.0", "v1.15.0"),
+    ),
+    RulingFamily("D049 guards", "D049", ("v115_guard_financial", "v115_guard_sale"), None),
 )
 
 # Shortest quoted prompt text treated as an example an article could be the source of
@@ -639,7 +653,8 @@ def summarize(runs: list[ArticleRun], *, baseline: SideSettings, candidate: Side
         prompt-example cases excluded). A case passes if it has an answered reply and every
         answered reply judges the expected brand on the expected side, gives it exactly the ruled
         categories (where ruled) and each ruled sentiment (where ruled). A case whose replies all
-        failed is unanswered, counted apart and outside the rate."""
+        failed is unanswered, counted apart and outside the rate. Each listed case also carries
+        `answered` and `passed_replies`, the replies a bar counted per case reads (D049, #290)."""
         by_ruling: dict[str, dict[str, int]] = {}
         passed, failed, unanswered = [], [], []
         for r in paired:
@@ -658,10 +673,17 @@ def summarize(runs: list[ArticleRun], *, baseline: SideSettings, candidate: Side
                 kept = x.sentiments.get(key, {})
                 return all(kept.get(c) == want for c, want in exp.sentiments or ())
 
-            entry = {**_brief(r), "brand": exp.brand, "rulings": ruled}
+            passed_replies = sum(1 for x in answered if passes(x))
+            entry = {
+                **_brief(r),
+                "brand": exp.brand,
+                "rulings": ruled,
+                "answered": len(answered),
+                "passed_replies": passed_replies,
+            }
             if not answered:
                 outcome, bucket = "unanswered", unanswered
-            elif all(passes(x) for x in answered):
+            elif passed_replies == len(answered):
                 outcome, bucket = "passed", passed
             else:
                 outcome, bucket = "failed", failed

@@ -1771,6 +1771,39 @@ class TestOwnerRulingScoring:
         assert (c["passed"], c["failed"], c["rate"]) == (4, 1, 4 / 5)
         assert [x["article_id"] for x in c["failed_cases"]] == ["4"]
 
+    def test_each_listed_case_counts_its_answered_and_passing_replies(self):
+        """D049's bar reads replies per case (four of five), so a case the every-reply rule fails
+        still says how many of its answered replies passed (#290)."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right, wrong = _reply([_no_esg("Hoka")]), _reply([_not_sportswear("Hoka")])
+        exp = Expectation("Hoka", True, ())
+        runs = [
+            _run(_article("1", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, wrong, right, fail], [right] * 5),
+            _run(_article("2", strata=("v115_correction_sale",), expected=exp),
+                 [wrong, wrong, right, fail, fail], [fail] * 5),
+        ]
+        s = summarize(runs, **SIDES)["rulings"]["D049 corrections"]
+        b, c = s["baseline"], s["candidate"]
+        assert [(x["article_id"], x["answered"], x["passed_replies"]) for x in b["failed_cases"]] == [
+            ("1", 5, 4), ("2", 3, 1),
+        ]
+        assert (b["passed"], b["failed"]) == (0, 2)
+        assert (c["passed"], c["unanswered"]) == (1, 1)
+        assert [(x["answered"], x["passed_replies"]) for x in c["unanswered_cases"]] == [(0, 0)]
+        config = {
+            "baseline": "v1.14.0", "candidate": "v1.15.0",
+            "baseline_model": HAIKU_55, "candidate_model": HAIKU_55,
+            "baseline_max_tokens": 8000, "candidate_max_tokens": 8000,
+            "effort": {"baseline": "medium", "candidate": "medium"},
+            "baseline_hashes": "a/b", "candidate_hashes": "c/d", "stopped_early": False,
+        }
+        md = render_markdown(summarize(runs, **SIDES), config)
+        section = md[md.index("## Owner rulings (D049 corrections)"):]
+        assert "Hoka, 4 of 5 answered replies passed" in section
+        assert "Hoka, 1 of 3 answered replies passed" in section
+        assert "D049's falsifier: a baseline rate of 85.0% or more" in section
+
     @pytest.mark.parametrize("passed,verdict", [(17, "meets the threshold"), (16, "is below the threshold")])
     def test_report_states_the_falsifier_against_the_baseline_rate(self, passed, verdict):
         runs = [
