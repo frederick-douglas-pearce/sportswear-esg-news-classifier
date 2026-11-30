@@ -362,6 +362,8 @@ def backfill_report(session, tag: str = RUN_TAG) -> dict:
         "transitions_by_prior_type": Counter(),
         # relabeled rows now labeled, with their prior status and content types (248-relabel)
         "now_labeled": [],
+        # (id, prior status, status, reason) for each 293/300 row whose status changed: the review queue
+        "status_changed": [],
     }
     if not prior:
         return report
@@ -395,8 +397,12 @@ def backfill_report(session, tag: str = RUN_TAG) -> dict:
                 report["failed_retried"].append(str(article_id))
             else:
                 report["failed_by_arm"][arm] += 1
-        # A 293 row whose status was kept (a transient failure) is still unattributed: retried
-        if arm in (*provenance.RELABEL_293_ARMS, *provenance.RELABEL_300_ARMS) and source == provenance.UNATTRIBUTED:
+        unattributed_arms = (*provenance.RELABEL_293_ARMS, *provenance.RELABEL_300_ARMS)
+        if arm in unattributed_arms and status != old_status:
+            report["status_changed"].append((str(article_id), old_status, status, reason))
+        # A 293/300 row whose status was kept (a transient failure) is still unattributed: retried
+        # (unless a later hand move took it out of the cohort; the next dry run says which)
+        if arm in unattributed_arms and source == provenance.UNATTRIBUTED:
             report["unjudged_retried"].append(str(article_id))
         elif source == provenance.UNJUDGED:
             retried = skipped_at is None or provenance.as_utc(skipped_at) < provenance.as_utc(bound)
@@ -425,6 +431,10 @@ def print_report(report: dict, tag: str = RUN_TAG) -> None:
         print(f"Now labeled: {len(report['now_labeled'])}")
         for article_id, old, types in sorted(report["now_labeled"]):
             print(f"  {article_id} (was {old}, typed {types})")
+    if report.get("status_changed"):
+        print(f"Status changed (the review queue): {len(report['status_changed'])}")
+        for article_id, old, new, reason in sorted(report["status_changed"], key=lambda r: (r[2], r[0])):
+            print(f"  {article_id}: {old} -> {new}: {(reason or '')[:100]}")
     print("Brand judgments by content type:")
     for content_type, n in sorted(report["content_types"].items()):
         print(f"  {content_type}: {n}")

@@ -1106,17 +1106,19 @@ def relabel_293_arm(
     A candidate is a ``skipped`` row at a reason no pipeline and no human marker writes: the rows
     ``derive_label_source`` reads as unattributed, whether or not a human ruled them, so every ruled
     row at such a reason is counted as left out (``human``) and none is dropped silently.
-    Fail-closed, as in ``backfill_arm``: a row at any reason but the old era's two (a free-text
-    correction), one skipped from ``OLD_ERA_END`` on or with no ``skipped_at``, and one with a
-    judgment (a reply's reason since replaced by hand) are possible hand moves.
+    A row at any reason but the old era's two (``OLD_ERA_REASONS``) is a free-text correction,
+    ``relabel_300_arm``'s, and not a candidate here. Fail-closed, as in ``backfill_arm``: one skipped
+    from ``OLD_ERA_END`` on or with no ``skipped_at``, and one with a judgment (a reply's reason
+    since replaced by hand), are possible hand moves.
     """
     if not unattributed_skip_reason(labeling_status, labeling_error):
+        return NOT_A_CANDIDATE
+    if labeling_error not in OLD_ERA_REASONS:
+        # a free-text correction: relabel_300_arm's to decide
         return NOT_A_CANDIDATE
     if source == HUMAN or article_id in HUMAN_RULINGS:
         return BackfillDecision(None, EXCLUDED_HUMAN)
     no_reason = not labeling_error
-    if not (no_reason or labeling_error == RECLASSIFIED_2026_01_11_REASON):
-        return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
     if skipped_at is None or as_utc(skipped_at) >= OLD_ERA_END or has_judgments:
         return BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
     if human_labels:
@@ -1146,7 +1148,9 @@ def relabel_300_arm(
     of #293's (``OLD_ERA_REASONS``). A human ruling is left out (``human``). Fail-closed: a row
     skipped from ``FREE_TEXT_END`` on, one in a reply's ``"<brand>: <reason>"`` form (a negative
     moved to skipped by hand), and one with a judgment are possible hand moves. A row with no
-    ``skipped_at`` is selected: one of the 112 has none.
+    ``skipped_at`` is selected: one of the 112 has none. The reply-form test is
+    ``possible_hand_move``'s: a free-text reason that happens to start ``"<brand>: "`` for a brand
+    the article names is left out with it (none of the 112 did on 2026-11-30).
     """
     if not unattributed_skip_reason(labeling_status, labeling_error):
         return NOT_A_CANDIDATE
@@ -1536,14 +1540,14 @@ def select_backfill_cohort(
             query = query.filter(
                 or_(
                     Article.labeling_error.is_(None),
-                    Article.labeling_error.in_(("", RECLASSIFIED_2026_01_11_REASON)),
+                    Article.labeling_error.in_(OLD_ERA_REASONS - {None}),
                 )
             ).filter(Article.skipped_at < OLD_ERA_END)
             not_scraped = query.count()
         else:
             query = (
                 query.filter(Article.labeling_error.isnot(None))
-                .filter(Article.labeling_error.notin_(ATTRIBUTED_SKIP_REASONS | {"", RECLASSIFIED_2026_01_11_REASON}))
+                .filter(Article.labeling_error.notin_(ATTRIBUTED_SKIP_REASONS | (OLD_ERA_REASONS - {None})))
                 .filter(or_(Article.skipped_at.is_(None), Article.skipped_at < FREE_TEXT_END))
             )
             # the reply-form test is Python's, as the arm's

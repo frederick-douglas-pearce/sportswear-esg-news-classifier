@@ -1627,8 +1627,8 @@ class TestRelabel293Arm:
         assert derive_label_source("skipped", RECLASSIFIED, None) == UNATTRIBUTED
         assert derive_label_source("skipped", None, models.FP_ACTION_CONTINUED_TO_LLM) == UNATTRIBUTED
 
-    def test_a_free_text_correction_is_a_possible_hand_move(self):
-        assert relabel_293(labeling_error=FREE_TEXT) == BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    def test_a_free_text_correction_is_300s_not_this(self):
+        assert relabel_293(labeling_error=FREE_TEXT) == NOT_A_CANDIDATE
 
     @pytest.mark.parametrize("skipped_at", [provenance.OLD_ERA_END, datetime(2026, 9, 12, tzinfo=UTC), None])
     def test_a_skip_from_the_eras_end_or_with_no_time_is_a_possible_hand_move(self, skipped_at):
@@ -1645,9 +1645,6 @@ class TestRelabel293Arm:
         {"article_id": RULED_SKIPPED, "source": HUMAN},
         {"article_id": RULED_SKIPPED, "labeling_error": RECLASSIFIED, "source": HUMAN},
         {"article_id": RULED_FP},  # a ruling at another status still keeps the row out
-        # a free-text reason: counted whether or not the ruling matches the stored status
-        {"article_id": RULED_SKIPPED, "labeling_error": FREE_TEXT, "source": HUMAN},
-        {"article_id": RULED_FP, "labeling_error": FREE_TEXT},
     ])
     def test_a_human_ruling_at_an_old_era_reason_is_left_out(self, overrides):
         assert relabel_293(**overrides) == BackfillDecision(None, EXCLUDED_HUMAN)
@@ -1684,9 +1681,10 @@ class TestRelabel293Cohort:
         }
         assert cohort.ids == [none_.article_id, recl.article_id]
         assert cohort.prior[recl.article_id] == ["skipped", RECLASSIFIED, provenance.ARM_293_RECLASSIFIED]
-        assert cohort.excluded == {EXCLUDED_POSSIBLE_HAND_MOVE: 2}
-        assert cohort.hand_move_reasons == {FREE_TEXT[: provenance.HAND_MOVE_REASON_CHARS]: 1, "": 1}
-        assert pipeline_skip.article_id not in cohort.left_out
+        # the free-text row is 300-relabel's: not counted here
+        assert cohort.excluded == {EXCLUDED_POSSIBLE_HAND_MOVE: 1}
+        assert cohort.hand_move_reasons == {"": 1}
+        assert pipeline_skip.article_id not in cohort.left_out and free.article_id not in cohort.left_out
         assert cohort.by_reason == {
             (provenance.ARM_293_NO_REASON, "with old brand labels"): 1,
             (provenance.ARM_293_RECLASSIFIED, "no brand labels"): 1,
@@ -1776,7 +1774,7 @@ class TestRelabel293AgainstPostgres(TestAgainstPostgres):
             ours = {str(i) for i in created.articles}
             selected = {arm: [i for i in ids if i in ours] for arm, ids in cohort.selected.items()}
             assert selected == {provenance.ARM_293_NO_REASON: [none_id], provenance.ARM_293_RECLASSIFIED: [recl_id]}
-            assert cohort.left_out[str(free.id)] == EXCLUDED_POSSIBLE_HAND_MOVE
+            assert str(free.id) not in cohort.left_out  # 300-relabel's
             assert cohort.left_out[str(judged.id)] == EXCLUDED_POSSIBLE_HAND_MOVE
             # only the unscraped skip at an old-era reason before the era's end is counted
             assert cohort.excluded[provenance.EXCLUDED_NOT_SCRAPED] == before + 1
@@ -1855,6 +1853,7 @@ class TestRelabel300Arm:
         assert relabel_300(labeling_error=reason, source=LLM) == NOT_A_CANDIDATE
 
     def test_a_human_ruling_is_left_out(self):
+        """Counted whether or not the ruling matches the stored status."""
         assert relabel_300(article_id=RULED_SKIPPED, source=HUMAN).excluded == EXCLUDED_HUMAN
         assert relabel_300(article_id=RULED_FP).excluded == EXCLUDED_HUMAN
 
@@ -1946,6 +1945,7 @@ class TestRelabel300AgainstPostgres(TestAgainstPostgres):
             runs = [r for r in script.tagged_runs(session, "300-relabel") if r.id in created.runs]
             with patch.object(script, "tagged_runs", return_value=runs):
                 report = script.backfill_report(session, "300-relabel")
-            no_time_id = str(no_time.id)
+            no_time_id, free_id = str(no_time.id), str(free.id)
         assert report["unjudged_retried"] == [no_time_id]
+        assert [r[:3] for r in report["status_changed"]] == [(free_id, "skipped", "false_positive")]
         assert report["transitions"][(provenance.ARM_300_FREE_TEXT, "skipped", "false_positive", PRE_CLASSIFIER)] == 1
