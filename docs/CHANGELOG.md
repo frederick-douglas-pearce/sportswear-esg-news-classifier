@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-30: The sale-listing boundary is judged on the whole article (#282)
+
+The owner ruled #282's question (record on #282): whether a sale, deal or shopping piece is `product` or `retail_only` is judged on the whole article. A sentence-level test can't separate the ruled cases. It is `product` when describing or evaluating the brand's products is a substantial part of the piece (named items or a category), or when it presents a distinct release (special, commemorative, seasonal or collaboration edition). It is `retail_only` when the piece mainly gives where to buy and prices, with stock features or general brand praise; ordinary licensed team merch is `retail_only`. The next prompt version states it (#290).
+
+- **`cf7846a7` re-ruled `skipped` → `false_positive`:** a Patagonia sale guide whose only product content is general durability and repairability praise. Its `HUMAN_RULINGS` entry changes; the owner applies it with `fix_label.py update --manual` after a backup.
+- **`0956d655` stays `product`**, at the edge: category build details (insulated mid-layers, waterproof breathable shells). It is likely to stay hard to classify.
+
 ### 2026-11-30: The owner's review of #300's relabel (#300)
 
 `HUMAN_RULINGS` adds 41 rulings (record on #300): every row the relabel changed (26) and a seeded sample (seed 300) of 15 of the 86 that stayed `skipped`. #300's gate is met: every changed row is human-ruled before any relabel under a later prompt.
