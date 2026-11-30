@@ -1,5 +1,5 @@
 {
-  "description": "Named cases for #290 (D049): candidate v1.15.0's rulings from the owner's #289 spot-check (2026-11-22 to 2026-11-23), #282's whole-article sale-listing criterion (2026-11-30) and #300's review (2026-11-30), one case per source row, with the owner's ruling as 'expected'. Strata say whether v1.14.0 got the row wrong: 'v115_correction_*' rows are ones v1.14.0 decided and the owner corrected, plus #282's four boundary cases (3bb19314, 6c12f566, 4068c564, 94a563b7, barred under D049 although only 3bb19314 was shown wrong under v1.14.0); 'v115_guard_*' rows are confirmations v1.15.0 must not break. 'v115_read_*' rows are in no D049 family and are read, not barred: aa37cad0 and 0956d655 (the two edges of #282's criterion) and 05b0ed9e and 8b0719e4 (#290's guard comment; no v1.15.0 text addresses them, D049 Q3). Every case repeats five times; under D049 a correction passes with at least four of five answered replies on the expected side, counted from the roll-up's 'passed_replies'. A case repeated from another case file copies that file's expectation exactly, so the comparison merges them. On a multi-brand row the note names the scored brand; the others are read by hand. 'title' is the stored title, kept so the prompt-example check runs without the database. 'owner_ruled' (#275, D045): every case here is true.",
+  "description": "Named cases for #290 (D049): candidate v1.15.0's rulings from the owner's #289 spot-check (2026-11-22 to 2026-11-23), including its short-skip review, #282's whole-article sale-listing criterion (2026-11-30) and #300's five sale-piece corrections and one agreement (2026-11-30), one case per source row, with the owner's ruling as 'expected'. Strata say whether v1.14.0 got the row wrong: 'v115_correction_*' rows are ones v1.14.0 decided and the owner corrected, plus #282's four boundary cases (3bb19314, 6c12f566, 4068c564, 94a563b7, barred under D049; under v1.14.0 only 3bb19314 falls short of D049's per-case bar, and 6c12f566 missed D046's every-reply rule at 4 of 5); 'v115_guard_*' rows are confirmations v1.15.0 must not break. 'v115_read_*' rows are in no D049 family and are read, not barred: aa37cad0 and 0956d655 (the two edges of #282's criterion) and 05b0ed9e and 8b0719e4 (#290's guard comment; no v1.15.0 text addresses them, D049 Q3). Every case repeats five times; under D049 a correction passes with at least four answered replies on the expected side (a case with fewer than four answered replies is read, not counted), as the roll-up's per-case bar reports. A case repeated from another case file copies that file's expectation exactly, so the comparison merges them. On a multi-brand row the note names the scored brand; the others are read by hand. 'title' is the stored title, kept so the prompt-example check runs without the database. 'owner_ruled' (#275, D045): every case here is true.",
   "cases": [
     {
       "article_id": "20262ea9-058f-497e-a606-56b8e9d7451c",
@@ -38,6 +38,90 @@
       ],
       "repeats": 5,
       "note": "#290 ruling 1 (owner, #289): guidance alone, with no breakdown or reasons, stays mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Adidas",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "0f8d488c-44eb-4815-ac20-714b562f650c",
+      "title": "What next for Nike after a 15 % post - earnings drop ? ( NKE : NYSE ) ",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "14ff9195-1cde-4820-b1cc-290053b71c66",
+      "title": "Nike bets on a millennial Arnault heir after bleeding $200 billion and being ousted from the S&P 100",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "817009ec-b8ff-433e-a72b-59338a2e2ffe",
+      "title": "Nike Faces 2 Major Tests This Week. Earnings Isn't the One To Watch",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Nike",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "8803d7f5-f5af-4d59-8033-b9ffa664ac04",
+      "title": "Columbia Sportswear Stock Earnings Beat Raises Full Year Outlook",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Columbia Sportswear",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "a68fdab7-0f54-4213-9f58-09fafee246ed",
+      "title": "COLM Q2 Deep Dive: International Growth, U.S. Caution, and Supply Chain Risks",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Columbia Sportswear",
+        "is_sportswear_brand": false
+      }
+    },
+    {
+      "article_id": "afe77d4c-b315-4ca3-be7e-a32e5302fdd3",
+      "title": "Adidas reports first-quarter operating profit above expectations",
+      "strata": [
+        "v115_correction_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1 (owner, #289 short-skip review of rows under 1,000 characters): a short piece with no judgment about the brand is mention_only; v1.14.0 typed it financial, corrected to false_positive",
       "owner_ruled": true,
       "expected": {
         "brand": "Adidas",
@@ -218,13 +302,28 @@
       }
     },
     {
+      "article_id": "91031fcc-c40b-4add-bed8-3ce2bafc9e43",
+      "title": "Puma turns red : pins hopes on China after losses",
+      "strata": [
+        "v115_guard_financial"
+      ],
+      "repeats": 5,
+      "note": "#290 ruling 1's other side (owner, #289 short-skip review): a short piece that gives a judgment about the brand stays financial; v1.14.0's financial confirmed, skipped",
+      "owner_ruled": true,
+      "expected": {
+        "brand": "Puma",
+        "is_sportswear_brand": true,
+        "categories": []
+      }
+    },
+    {
       "article_id": "1fe66929-a227-4ce3-a7fb-78df8661c7c9",
       "title": "Honor Jackie Robinson with Brooklyn Dodgers, UCLA gear + stream '42' today",
       "strata": [
         "v115_guard_sale"
       ],
       "repeats": 5,
-      "note": "#290 ruling 4 / #282's second bullet (owner): commemorative products the brand released, listed in a roundup, are product even with a line each; v1.14.0 typed it product (the owner corrected the stored pre-relabel status), confirmed skipped",
+      "note": "#290 ruling 4 / #282's second bullet (owner): commemorative products the brand released, listed in a roundup, are product even with a line each; #289 confirmed v1.14.0's move from the stored false_positive (the earlier status, not v1.14.0, was wrong); v1.14.0 typed it product",
       "owner_ruled": true,
       "expected": {
         "brand": "Nike",
@@ -314,7 +413,7 @@
         "v115_correction_sale"
       ],
       "repeats": 5,
-      "note": "#282 (owner, 2026-11-30): evaluation (lab test, comfort) is product; v1.14.0 on the expected side in 4 of 5 repeats (D046 §6), not shown wrong under v1.14.0; expectation as owner_rulings_232.json",
+      "note": "#282 (owner, 2026-11-30): evaluation (lab test, comfort) is product; under v1.14.0 on the expected side in 4 of 5 repeats (D046 §6): a miss under D046's every-reply rule, a pass under D049's per-case bar; expectation as owner_rulings_232.json",
       "owner_ruled": true,
       "expected": {
         "brand": "Adidas",
@@ -347,7 +446,8 @@
       "owner_ruled": true,
       "expected": {
         "brand": "Converse",
-        "is_sportswear_brand": true
+        "is_sportswear_brand": true,
+        "categories": []
       }
     },
     {

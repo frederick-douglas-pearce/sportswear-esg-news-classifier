@@ -303,10 +303,19 @@ def _ruling_family(family: RulingFamily, block: dict, config: dict) -> list[str]
         "outside the rate.",
         "",
     ]
-    if falsifier_applies:
+    need = family.min_passed_replies
+    if need is not None:
         lines[-1:-1] = [
             "",
-            f"{family.decision}'s falsifier: a baseline rate of {_pct(RULING_FALSIFIER_RATE)} or more "
+            f"{family.decision}'s per-case bar: a case meets it with at least {need} answered replies "
+            f"passing; a case with fewer than {need} answered replies is read, not counted. The "
+            "every-reply rate above is not the bar.",
+        ]
+    if falsifier_applies:
+        basis = "rate" if need is None else "bar rate (cases meeting the per-case bar)"
+        lines[-1:-1] = [
+            "",
+            f"{family.decision}'s falsifier: a baseline {basis} of {_pct(RULING_FALSIFIER_RATE)} or more "
             "means the rulings are not needed in the prompt, and promotion is reconsidered.",
         ]
     for side in ("baseline", "candidate"):
@@ -323,10 +332,23 @@ def _ruling_family(family: RulingFamily, block: dict, config: dict) -> list[str]
             )
         for item in side_block["unanswered_cases"]:
             lines.append(f"  - unanswered: {item['title']} (`{item['article_id']}`), {item['brand']}")
-    rate = block["baseline"]["rate"]
+        bar = side_block.get("bar")
+        if bar is not None:
+            lines.append(
+                f"  - per-case bar (at least {bar['min_passed_replies']} passing): {bar['met']} met, "
+                f"{bar['missed']} missed, {bar['unread']} read, not counted ({_pct(bar['rate'])} of counted)"
+            )
+            for label, key in (("missed", "missed_cases"), ("read, not counted", "unread_cases"), ("met", "met_cases")):
+                for item in bar[key]:
+                    lines.append(
+                        f"    - {label}: {item['title']} (`{item['article_id']}`), {item['brand']}, "
+                        f"{item['passed_replies']} of {item['answered']} answered replies passed"
+                    )
+    bar = block["baseline"].get("bar")
+    rate = block["baseline"]["rate"] if bar is None else bar["rate"]
     if falsifier_applies:
         lines.append(
-            f"- Falsifier: baseline {_pct(rate)} "
+            f"- Falsifier: baseline {'' if bar is None else 'bar rate '}{_pct(rate)} "
             + ("(no answered case)" if rate is None else
                ("meets the threshold" if rate >= RULING_FALSIFIER_RATE else "is below the threshold"))
         )

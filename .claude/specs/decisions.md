@@ -3570,7 +3570,8 @@ precision at 99% recall by several points.
 
 **Date:** 2026-11-30 · **Status:** proposed (architect review 2026-11-30: approve with changes, all
 applied; the owner approved the plan on 2026-11-30, with the two guard-comment cases read, not
-barred) · **Issues:** #290, #282, #289, #300, #248, #281
+barred; code review's scope ruling and the owner's answers on #307, 2026-11-30, are applied below)
+· **Issues:** #290, #282, #289, #300, #248, #281
 
 **Context.** #289's spot-check of #248's relabel, #282's ruling on the sale-listing boundary and
 #300's review found classes v1.14.0 decides against the owner: short results items typed
@@ -3581,60 +3582,76 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
 
 **Decision.**
 1. **Rulings stated in v1.15.0** (user prompt and reply schema unchanged):
-   - **Sale, deal and shopping pieces are judged on the whole article** (#282). `product` when
-     describing or evaluating the brand's products (build, materials, fit, feel, performance, tests,
-     reviews; named items or a category of them) is a substantial part of the piece, however framed;
-     `retail_only` when the piece mainly gives retail details and its description is stock features
-     any similar item has or praise of the brand in general. Licensed team or fan merchandise is
-     `retail_only`. **Supersedes D046 §1 R1's statement that v1.13.0's one-sentence rule stands**:
-     the one-sentence threshold is withdrawn. The `product` definition admits a category of the
-     brand's products, and the check-your-reasoning line no longer counts stock features or brand
-     praise.
+   - **Sale, deal and shopping pieces are judged on the whole article** (#282, in the owner's
+     words). `product` when describing or evaluating the brand's products (build, materials, fit,
+     feel, performance, tests, reviews; named items or a category of them) is a substantial part of
+     the piece, however it is framed; `retail_only` when the piece mainly gives retail details and
+     its description is stock features any similar item has or praise of the brand in general
+     (durable, repairable, quality, sustainable). Licensed team or fan merchandise is `retail_only`.
+     **Supersedes D046 §1 R1's statement that v1.13.0's one-sentence rule stands**: the one-sentence
+     threshold is withdrawn, and no sentence names a single kind of detail as substantial on its own
+     (owner, #307 review, Q2). The `retail_only` definition no longer lists "a feature list"; the
+     genre prior "sale listings … gift guides are usually `retail_only`" is deleted (owner, Q5); the
+     `product` definition admits a category of the brand's products; the check-your-reasoning line no
+     longer counts stock features or brand praise.
    - **A distinct product the brand released** (special, limited, commemorative or seasonal edition,
      collaboration) in a roundup is `product` even with a line each (#290 ruling 4, #282's second
      bullet).
    - **A reported results story that breaks the results down and gives the company's reasons is
-     `financial`** with no separately stated judgment (#290 ruling 1). **Refines D046 R3.** Results
-     or guidance against consensus alone, a one-line teaser or a template page stays `mention_only`.
+     `financial`** with no separately stated judgment (#290 ruling 1). **Refines D046 R3.** Results or
+     guidance reported on their own, against consensus or not, a one-line teaser of results, a short
+     preview that asks a question about the stock without judging the brand, or a template page stays
+     `mention_only`; an executive's quote that only restates the figures or the guidance is not
+     analysis (owner, Q3).
    - **A product named in passing in a story about something else is `mention_only`** (#290 ruling
-     2), stated in the Product-article rule's scope and under tangential mentions.
-   - **An event named after its title sponsor is `mention_only`** unless the story reports what the
-     brand does in it (#290 ruling 3). **Narrows D046 R2**; the `business` definition's
-     "sponsorships" now reads as a story about the brand's own sponsorship, and the Social table's
-     Warped Tour example is removed.
+     2), stated in the Product-article rule's scope and under tangential mentions, with the owner's
+     examples.
+   - **An event named after its title sponsor is `mention_only`** unless the story is about the
+     brand's role in the event (#290 ruling 3, in the owner's words). **Narrows D046 R2**; the
+     `business` definition's "sponsorships" now reads as a story about the brand's own sponsorship,
+     and the Social table's Warped Tour example is removed. Whether an event the brand itself hosts
+     differs is not ruled; D040's `ruling_4` guard shows a regression if there is one.
 2. **Cases** in `prompts/labeling/eval_cases/owner_rulings_289.json`, every case owner-ruled and
    repeated five times. Families in `RULING_FAMILIES`: **D049 corrections** (rows v1.14.0 decided
-   and the owner corrected, plus #282's boundary cases `3bb19314`, `6c12f566`, `4068c564`,
-   `94a563b7`; only `3bb19314` was shown wrong under v1.14.0, which biases the falsifier toward the
-   baseline) and **D049 guards** (confirmations). `1fe66929` is a guard: v1.14.0 typed it `product`,
-   and the owner's correction was to the stored status before the relabel. **Read, not barred**, in
+   and the owner corrected, including #289's short-skip review rows, plus #282's boundary cases
+   `3bb19314`, `6c12f566`, `4068c564`, `94a563b7`) and **D049 guards** (confirmations). Of the
+   boundary cases, under v1.14.0 only `3bb19314` falls short of the per-case bar below, and
+   `6c12f566` (4 of 5, D046 §6) missed D046's every-reply rule; counting them as corrections biases
+   the falsifier toward the baseline. `1fe66929` is a guard: #289 confirmed v1.14.0's move from the
+   stored `false_positive`, so the earlier status, not v1.14.0, was wrong. **Read, not barred**, in
    no family: `aa37cad0` and `0956d655` (#282's two edges), and `05b0ed9e` and `8b0719e4` (#290's
    guard comment; no v1.15.0 text addresses them; predicted transition `labeled` → `skipped`).
-   **Supersedes D046 §2 and §4's "`94a563b7` is read, not counted"**: it is now a barred correction.
+   **Supersedes D046 §4's "`aa37cad0` and `94a563b7` … are read, not counted as new misses" for
+   `94a563b7`**: it is now a barred correction, with its ruled categories (none) in both case files.
    A case repeated from another case file copies that file's expectation, so the comparison merges
    them; the merged case runs five times, which also changes how D046's families score the shared
    cases in this run.
-3. **Per-case reply counts.** The roll-up passes a case only when every answered reply passes; each
-   listed case now also carries `answered` and `passed_replies`, and the report prints them for a
-   failed case. The family `rate` is unchanged and is **not** D049's bar.
+3. **A per-case bar in the roll-up.** A family may carry `min_passed_replies`; both D049 families
+   carry 4. The roll-up keeps its every-reply pass and `rate` unchanged, and for such a family also
+   lists every case with its `answered` and `passed_replies` and its bar outcome: met (at least four
+   answered replies passing), missed, or read, not counted (fewer than four answered replies, from
+   failed calls or a spend-cap stop; owner, Q1). The report gives the falsifier verdict from the
+   bar's rate (met over met plus missed), not from the every-reply rate. D040's and D046's families
+   are unchanged.
 4. **The bar, fixed before the run.** v1.15.0 is evaluated against v1.14.0 on Haiku 5.5 at effort
    medium, from a committed PR head (#239), over the four case files, the random and most-brands
    samples and the human rulings, in one paid stage. It is promoted only if:
-   - D036 §2's criteria hold, **amended**: a D049 case with at least four of five answered replies
-     passing counts as explained for D036 §2's stability criterion, and its off-side reply is read;
-   - each correction case has at least four of five answered replies passing (`passed_replies`);
+   - D036 §2's criteria hold, **amended**: a D049 case that meets the per-case bar counts as
+     explained for D036 §2's stability criterion, and its off-side reply is read;
+   - each correction case meets the per-case bar (at least four answered replies passing); a case
+     read, not counted, is listed and read;
    - no guard case, and no case of the other three files, fails under v1.15.0 that passes under
-     v1.14.0 in the same run, compared side by side as in D046 §4 (a brand not judged is a miss,
-     D032; a case whose replies all failed is listed and read, not counted; a computed list is #281);
-   - the transitions run the predicted way: `skipped` → `false_positive` for short results items,
-     passing product mentions, sponsor-named events and sale pieces with only stock features or
-     brand praise; `false_positive` → `skipped` for results stories with depth, sale pieces that
-     describe how the products are built, and released special editions; any other transition is
-     read.
+     v1.14.0 in the same run (for the D049 guards, by the per-case bar), compared side by side as in
+     D046 §4 (a brand not judged is a miss, D032; a case whose replies all failed is listed and read,
+     not counted; a computed list is #281);
+   - the transitions run the predicted way: `skipped` → `false_positive` for short results items and
+     previews, passing product mentions, sponsor-named events and sale pieces with only stock
+     features or brand praise; `false_positive` → `skipped` for results stories with depth, sale
+     pieces that describe how the products are built, and released special editions; any other
+     transition is read.
 
-   **Falsifier:** if v1.14.0 has at least four of five answered replies passing on 85% or more of
-   the answered correction cases (the same per-case rule), the edits are not needed and promotion is
-   reconsidered.
+   **Falsifier:** if v1.14.0 meets the per-case bar on 85% or more of the correction cases it is
+   counted on, the edits are not needed and promotion is reconsidered.
 5. **Promotion is a second PR** on #290, on a run that meets point 4 and the owner's approval; it
    pins v1.15.0's hashes. Relabeling under v1.15.0 is decided after the eval, as for #248.
 

@@ -1,6 +1,6 @@
 """Tests for candidate prompt v1.15.0 and its case file (#290, D049): the owner's rulings from
-#289's spot-check, #282's whole-article sale-listing criterion and #300's review, stated in the
-prompt and scored by owner_rulings_289.json."""
+#289's spot-check and #282's whole-article sale-listing criterion, stated in the prompt, and scored
+by owner_rulings_289.json with #300's sale corrections as cases."""
 
 import json
 from pathlib import Path
@@ -27,16 +27,42 @@ RULING_PHRASES = {
     "team_merch": "Ordinary licensed team or fan merchandise",
     "category": "describes or evaluates a specific product or a category of the brand's products",
     "results_depth": "An original, reported results story that breaks the brand's results down (by brand, channel or region) and gives the company's reasons for them is `financial`",
-    "passing_scope": "A product named in passing in a story about something else (who wore it, what it inspired) is `mention_only`, not `product` or `retail_only`.",
+    "passing_scope": "A product named in passing in a story about something else (a celebrity's family member photographed in the brand's shoes, a building modeled on its product) is `mention_only`, not `product` or `retail_only`.",
     "passing_bullet": "**A product named in passing in a story about something else**",
     "sponsor_event": "An event named after its title sponsor (a festival, tour, race or invitational that carries the brand's name) is not a story about the sponsorship",
     "sponsor_bullet": "**An event named after its title sponsor**",
+    "sponsor_exception": "unless the story is about the brand's role in the event.",
+    "framing": "is a substantial part of the piece, however the piece is framed (a deal, a celebrity sighting, a gift guide):",
+    "repairable": "(durable, repairable, quality, sustainable)",
+    "guidance_alone": "Results or guidance reported on their own (against consensus or not)",
+    "preview_teaser": "a short preview or teaser that asks a question about the stock without judging the brand",
+    "exec_quote": "an executive's quote that only restates the figures or the guidance is not",
 }
+
+# Text the owner's answers on #307's review withdrew (2026-11-30); none may return
+WITHDRAWN = (
+    "One sentence is enough when it says how the product is built",
+    "A sale listing or deal piece that also describes the product is `product`",
+    "A sale listing that gives only the name, the price and a one-line blurb",
+    "Build or performance detail for the products the piece lists is substantial",
+    "a feature list",
+    "however many features the piece lists",
+    "deals roundups and gift guides are usually `retail_only`",
+    "who wore it, what it inspired",
+    "reports what the brand does in the event or decided about it",
+)
 
 # The owner's ruling per case: brand, sportswear, categories. One changes only with this table
 # (#289's record, #282's ruling of 2026-11-30, #300's review, #290's guard comment).
 EXPECTED = {
     "20262ea9-058f-497e-a606-56b8e9d7451c": ("Deckers", True, ()),
+    "0f8d488c-44eb-4815-ac20-714b562f650c": ("Nike", False, None),
+    "14ff9195-1cde-4820-b1cc-290053b71c66": ("Nike", False, None),
+    "817009ec-b8ff-433e-a72b-59338a2e2ffe": ("Nike", False, None),
+    "8803d7f5-f5af-4d59-8033-b9ffa664ac04": ("Columbia Sportswear", False, None),
+    "a68fdab7-0f54-4213-9f58-09fafee246ed": ("Columbia Sportswear", False, None),
+    "afe77d4c-b315-4ca3-be7e-a32e5302fdd3": ("Adidas", False, None),
+    "91031fcc-c40b-4add-bed8-3ce2bafc9e43": ("Puma", True, ()),
     "7bd9b616-646b-433f-81c4-6bc5797b6e7e": ("Nike", False, None),
     "deca91df-4b8c-413f-8386-913f00a33ff6": ("Adidas", False, None),
     "6cd61de9-fbc3-453e-a5eb-c324ad95eb2a": ("Vans", False, None),
@@ -59,13 +85,16 @@ EXPECTED = {
     "3bb19314-ab3a-4a52-977f-09eb2c5df027": ("Hoka", True, ()),
     "6c12f566-f74d-45f3-b83d-254190b88b7a": ("Adidas", True, ()),
     "4068c564-5de9-4174-9f5e-45c7b9ea691c": ("Skechers", True, ()),
-    "94a563b7-2c67-4c74-9884-66f7a4f35ee8": ("Converse", True, None),
+    "94a563b7-2c67-4c74-9884-66f7a4f35ee8": ("Converse", True, ()),
     "aa37cad0-25ac-49a1-9aa4-db23b0187e28": ("Nike", False, None),
 }
 
 # D049's corrections: rows v1.14.0 decided and the owner corrected, plus #282's boundary cases
 CORRECTIONS = {
-    "v115_correction_financial": {"20262ea9", "7bd9b616", "deca91df"},
+    "v115_correction_financial": {
+        "20262ea9", "7bd9b616", "deca91df",
+        "0f8d488c", "14ff9195", "817009ec", "8803d7f5", "a68fdab7", "afe77d4c",
+    },
     "v115_correction_passing": {"6cd61de9", "20cbcd27"},
     "v115_correction_sponsor": {"a4f1323c", "cc2393f9"},
     "v115_correction_sale": {
@@ -76,7 +105,7 @@ CORRECTIONS = {
 
 # D049's guards: confirmations v1.15.0 must not break
 GUARDS = {
-    "v115_guard_financial": {"08698912", "d9ba94c6"},
+    "v115_guard_financial": {"08698912", "d9ba94c6", "91031fcc"},
     "v115_guard_sale": {"1fe66929", "887dc4d1"},
 }
 
@@ -134,10 +163,15 @@ class TestCandidate:
     def test_each_ruling_is_stated(self, v1_15_0, key):
         assert RULING_PHRASES[key] in v1_15_0.system_prompt
 
-    def test_the_one_sentence_threshold_is_withdrawn(self, v1_14_0, v1_15_0):
-        """#282: the line is a property of the whole article, not of one sentence."""
-        withdrawn = "One sentence is enough when it says how the product is built"
-        assert withdrawn in v1_14_0.system_prompt and withdrawn not in v1_15_0.system_prompt
+    @pytest.mark.parametrize("text", WITHDRAWN)
+    def test_withdrawn_text_is_gone(self, v1_15_0, text):
+        """#282: the line is a property of the whole article, not of one sentence; v1.14.0's two
+        sale bullets, the genre prior and the wider wordings review found are gone."""
+        assert text not in v1_15_0.system_prompt
+
+    def test_the_v1_14_0_sale_bullets_were_there_to_withdraw(self, v1_14_0):
+        for text in WITHDRAWN[:3]:
+            assert text in v1_14_0.system_prompt
 
     def test_the_sponsor_named_festival_example_is_gone(self, v1_15_0):
         """Ruling 3's cases are Warped Tour stories; the Social table no longer calls one a
@@ -145,8 +179,11 @@ class TestCandidate:
         assert "Warped Tour" not in v1_15_0.system_prompt
 
     def test_the_criterion_sits_in_the_product_article_rule(self, v1_15_0):
-        rule = _section(v1_15_0.system_prompt, "**Product-article rule**", "**`financial`")
-        for key in ("whole_article", "substantial", "retail_side", "edition", "team_merch", "category", "passing_scope"):
+        prompt = v1_15_0.system_prompt
+        start = "**Product-article rule** (the one rule"
+        assert prompt.count(start) == 1 and prompt.index(start) > prompt.index("**`mention_only`")
+        rule = _section(prompt, start, "**`financial`")
+        for key in ("whole_article", "substantial", "retail_side", "edition", "team_merch", "category", "passing_scope", "framing"):
             assert RULING_PHRASES[key] in rule, key
 
     def test_the_check_line_exempts_stock_features(self, v1_15_0):
@@ -157,8 +194,11 @@ class TestCandidate:
         """Ruling 1 sits in the financial definition and key test, and qualifies the filing-notice
         line that sends a summary of reported figures to mention_only."""
         prompt = v1_15_0.system_prompt
-        assert RULING_PHRASES["results_depth"] in _section(prompt, "**`financial`", "**Key test")
-        assert "A reported results story that breaks the results down and gives the company's reasons is analysis." in _section(
+        financial = _section(prompt, "**`financial`", "**Key test")
+        for key in ("results_depth", "guidance_alone", "preview_teaser"):
+            assert RULING_PHRASES[key] in financial, key
+        assert RULING_PHRASES["exec_quote"] in _section(prompt, "**Key test for financial articles:**", "\n")
+        assert "A reported results story that breaks the results down and gives the company's reasons is analysis;" in _section(
             prompt, "**Key test for financial articles:**", "\n"
         )
         assert "only restates reported figures (a reported results story that breaks the brand's results down" in _section(
@@ -169,7 +209,9 @@ class TestCandidate:
         """Ruling 3 narrows D046 R2 at the mention_only paragraph, in tangential mentions, and in
         the business definition's sponsorships."""
         prompt = v1_15_0.system_prompt
-        assert RULING_PHRASES["sponsor_event"] in _section(prompt, "**`mention_only`", "1. **Template")
+        mention_only = _section(prompt, "**`mention_only`", "1. **Template")
+        assert RULING_PHRASES["sponsor_event"] in mention_only
+        assert RULING_PHRASES["sponsor_exception"] in mention_only
         assert RULING_PHRASES["sponsor_bullet"] in _section(prompt, "2. **Tangential mentions", "3. **Brand")
         assert RULING_PHRASES["passing_bullet"] in _section(prompt, "2. **Tangential mentions", "3. **Brand")
         business = _section(prompt, "**`business`", "\n")
@@ -213,13 +255,18 @@ class TestCaseFile:
                     others.setdefault(k, s)
         shared = {k for k in specs if k in others}
         assert {k[:8] for k in shared} == {"3bb19314", "6c12f566", "4068c564", "94a563b7", "aa37cad0"}
+        assert all(specs[k].expected.categories == () for k in shared if specs[k].expected.is_sportswear_brand)
         for k in shared:
             assert specs[k].expected == others[k].expected, k
 
-    def test_corrections_guards_and_read_rows(self, specs):
+    def test_corrections_guards_and_read_rows(self):
+        """Over the specs the run scores, merged from every case file (strata are joined)."""
+        merged = compare_prompts.read_case_files(ALL_CASE_FILES)
+        specs = {k: merged[k] for k in EXPECTED}
         families = {f.name: f for f in RULING_FAMILIES}
         corrections, guards = families["D049 corrections"], families["D049 guards"]
         assert corrections.falsifier_pair == ("v1.14.0", "v1.15.0") and guards.falsifier_pair is None
+        assert corrections.min_passed_replies == guards.min_passed_replies == 4
         in_family = set(corrections.strata) | set(guards.strata)
         by_stratum: dict[str, set[str]] = {}
         read = set()
