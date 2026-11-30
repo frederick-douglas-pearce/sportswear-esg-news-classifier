@@ -1959,3 +1959,12 @@ def test_human_rulings_hold_the_293_spot_check():
     confirmed = ["6c913f74-0114-4b9e-a9e9-26c0f506c58c", "89058c7c-033f-4d67-89e9-b347dc295c7d",
                  "b2e294a5-3259-4949-b739-50e305ce19ec"]
     assert {HUMAN_RULINGS[i] for i in confirmed} == {"false_positive"}
+
+
+def test_human_rulings_hold_the_300_review():
+    """#300's review (2026-11-30): every changed row is ruled (the gate before a relabel under a
+    later prompt), with its corrections."""
+    assert HUMAN_RULINGS["500cc028-056a-4ff5-a0bb-1fe3f8085b4d"] == "skipped"  # casting call
+    assert HUMAN_RULINGS["faffdc87-48b0-49d3-be75-0828e07014c5"] == "skipped"  # sale piece, build
+    assert HUMAN_RULINGS["9906ef73-2842-46b4-aaaa-85d31412f92e"] == "labeled"  # concentrating stake
+    assert HUMAN_RULINGS["7e499565-a780-4869-a389-b2b1e8d8b3d1"] == "false_positive"  # sponsor-named event

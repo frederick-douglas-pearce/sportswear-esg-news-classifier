@@ -88,7 +88,7 @@ FAILED_STATUS = "failed"
 # (2026-11-04), #232's spot-check of the relabeled cohorts (2026-11-18), #238's eval-case
 # articles (2026-11-18), #275's eval-case articles (2026-11-20), and #248's review of its
 # targeted relabel (2026-11-22), #289's spot-check of that relabel (2026-11-23), and #154's
-# not-sportswear-reason skips (2026-11-26), #154's keyword-sweep negatives (2026-11-28), and #293's spot-check (2026-11-30). #143
+# not-sportswear-reason skips (2026-11-26), #154's keyword-sweep negatives (2026-11-28), #293's spot-check (2026-11-30), and #300's review (2026-11-30). #143
 # backfills these into its audit log and deletes this.
 HUMAN_RULINGS: dict[str, str] = {
     # 2026-10-09: corrected to false_positive
@@ -613,6 +613,53 @@ HUMAN_RULINGS: dict[str, str] = {
     "b2e294a5-3259-4949-b739-50e305ce19ec": "false_positive",
     "589c9967-c457-491d-ad0b-a5da5d985d7e": "skipped",
     "98183e96-1b07-4a1e-a61e-db311eec158c": "labeled",
+    # 2026-11-30, #300: the owner's review of #300's relabel of the early free-text skip corrections
+    # (record on #300). Every row whose status changed (26) and a seeded sample (seed 300) of 15 of
+    # the 86 that stayed skipped. Corrections: sale pieces that describe how the products are built
+    # are product, so skipped (5, #282's boundary, which v1.14.0 decides inconsistently); a story
+    # whose subject is the brand's popularity is not mention_only (7985c231); a paid casting call
+    # is not Social (500cc028). Events named after their sponsor are false_positive (#290 ruling 3)
+    "0190f9ca-fcdd-4358-8291-70be1bcdd87e": "false_positive",
+    "01de61e1-e1e7-467f-8889-8f0456f5a7ff": "false_positive",
+    "1a44c9a2-7c67-4299-acc3-fa637bfe0a2b": "false_positive",
+    "1bb5f204-628e-4c9f-bd7a-e150c7a42822": "false_positive",
+    "3280ff62-d8cf-48bc-8bce-87aa489f17b6": "false_positive",
+    "32d8f70d-496c-4c5e-ab41-59d08cf2d3d6": "false_positive",
+    "480add24-f551-40f7-bfb2-41b3fad3a066": "false_positive",
+    "4eeda888-dede-47ab-a056-fe2954f09269": "false_positive",
+    "4f27c10d-d50f-435a-a9f9-d24bd5646e93": "false_positive",
+    "4f90a464-7776-48cd-8d45-8fca72d4c64e": "false_positive",
+    "580c764b-cfa3-4b30-9e43-b54bed89a272": "false_positive",
+    "7e499565-a780-4869-a389-b2b1e8d8b3d1": "false_positive",
+    "8d0f1c93-c849-4b02-ab76-eb4d950b35e2": "false_positive",
+    "927ab969-5d92-42b5-b1e2-ffeac94320ee": "false_positive",
+    "9b552dba-dec7-4833-be7b-5e4cdab79cb5": "false_positive",
+    "f6d89855-c90e-4c30-9398-d2d1fe81e33e": "false_positive",
+    "fb9bd8d0-0ef0-4931-b7d6-85bebac62e9c": "false_positive",
+    "4ce9cb94-bf5d-47fe-8555-cebc6c051e41": "labeled",
+    "9906ef73-2842-46b4-aaaa-85d31412f92e": "labeled",
+    "006252c1-b010-4452-8998-cd4448e639cb": "skipped",
+    "2fa017ee-55c3-42a6-b985-0025e02a8037": "skipped",
+    "330667d2-c99d-4edf-9db1-044193af735d": "skipped",
+    "3d6811db-21e4-487a-915b-c0243e73b0ff": "skipped",
+    "40ec0f21-fb81-4723-8faa-61acac39d99c": "skipped",
+    "500cc028-056a-4ff5-a0bb-1fe3f8085b4d": "skipped",
+    "67d3e7db-e3e7-434e-b27f-97951b9ccabe": "skipped",
+    "7985c231-997e-4db0-99ef-fd97ff356529": "skipped",
+    "85609112-528a-44ac-a729-b0f8cff98204": "skipped",
+    "887dc4d1-6642-4ae4-a629-54f5d0607d5d": "skipped",
+    "91410eda-15dc-4e09-9c3a-49ab3fd9c4cd": "skipped",
+    "96adb90b-17f6-446b-b722-6fd225db1a4f": "skipped",
+    "a01e1c91-673a-4a70-b5b9-85d67b6d7a9d": "skipped",
+    "b9e7ca45-62c2-4afd-a3b2-e38dd83ba30e": "skipped",
+    "cfd2c711-a8a6-4d8b-ab77-ecceb85b4237": "skipped",
+    "d0e5c227-145a-45db-a3ac-a749a1987272": "skipped",
+    "dd6fb6da-67f9-4999-91a0-345f9a051a86": "skipped",
+    "e7694654-3608-434a-b93f-661005058758": "skipped",
+    "e9e9b794-e763-4fe7-ae96-d4f476ef61d6": "skipped",
+    "ecaab4e5-7a84-4e4c-baa8-30629b7367d1": "skipped",
+    "f4399042-f7ba-404a-8f86-6d59d8565bc8": "skipped",
+    "faffdc87-48b0-49d3-be75-0828e07014c5": "skipped",
 }
 
 # Articles a promotion gate scores, which the FP export never writes, whatever their source or
