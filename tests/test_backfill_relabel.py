@@ -1627,8 +1627,8 @@ class TestRelabel293Arm:
         assert derive_label_source("skipped", RECLASSIFIED, None) == UNATTRIBUTED
         assert derive_label_source("skipped", None, models.FP_ACTION_CONTINUED_TO_LLM) == UNATTRIBUTED
 
-    def test_a_free_text_correction_is_a_possible_hand_move(self):
-        assert relabel_293(labeling_error=FREE_TEXT) == BackfillDecision(None, EXCLUDED_POSSIBLE_HAND_MOVE)
+    def test_a_free_text_correction_is_300s_not_this(self):
+        assert relabel_293(labeling_error=FREE_TEXT) == NOT_A_CANDIDATE
 
     @pytest.mark.parametrize("skipped_at", [provenance.OLD_ERA_END, datetime(2026, 9, 12, tzinfo=UTC), None])
     def test_a_skip_from_the_eras_end_or_with_no_time_is_a_possible_hand_move(self, skipped_at):
@@ -1645,9 +1645,6 @@ class TestRelabel293Arm:
         {"article_id": RULED_SKIPPED, "source": HUMAN},
         {"article_id": RULED_SKIPPED, "labeling_error": RECLASSIFIED, "source": HUMAN},
         {"article_id": RULED_FP},  # a ruling at another status still keeps the row out
-        # a free-text reason: counted whether or not the ruling matches the stored status
-        {"article_id": RULED_SKIPPED, "labeling_error": FREE_TEXT, "source": HUMAN},
-        {"article_id": RULED_FP, "labeling_error": FREE_TEXT},
     ])
     def test_a_human_ruling_at_an_old_era_reason_is_left_out(self, overrides):
         assert relabel_293(**overrides) == BackfillDecision(None, EXCLUDED_HUMAN)
@@ -1684,9 +1681,10 @@ class TestRelabel293Cohort:
         }
         assert cohort.ids == [none_.article_id, recl.article_id]
         assert cohort.prior[recl.article_id] == ["skipped", RECLASSIFIED, provenance.ARM_293_RECLASSIFIED]
-        assert cohort.excluded == {EXCLUDED_POSSIBLE_HAND_MOVE: 2}
-        assert cohort.hand_move_reasons == {FREE_TEXT[: provenance.HAND_MOVE_REASON_CHARS]: 1, "": 1}
-        assert pipeline_skip.article_id not in cohort.left_out
+        # the free-text row is 300-relabel's: not counted here
+        assert cohort.excluded == {EXCLUDED_POSSIBLE_HAND_MOVE: 1}
+        assert cohort.hand_move_reasons == {"": 1}
+        assert pipeline_skip.article_id not in cohort.left_out and free.article_id not in cohort.left_out
         assert cohort.by_reason == {
             (provenance.ARM_293_NO_REASON, "with old brand labels"): 1,
             (provenance.ARM_293_RECLASSIFIED, "no brand labels"): 1,
@@ -1776,7 +1774,7 @@ class TestRelabel293AgainstPostgres(TestAgainstPostgres):
             ours = {str(i) for i in created.articles}
             selected = {arm: [i for i in ids if i in ours] for arm, ids in cohort.selected.items()}
             assert selected == {provenance.ARM_293_NO_REASON: [none_id], provenance.ARM_293_RECLASSIFIED: [recl_id]}
-            assert cohort.left_out[str(free.id)] == EXCLUDED_POSSIBLE_HAND_MOVE
+            assert str(free.id) not in cohort.left_out  # 300-relabel's
             assert cohort.left_out[str(judged.id)] == EXCLUDED_POSSIBLE_HAND_MOVE
             # only the unscraped skip at an old-era reason before the era's end is counted
             assert cohort.excluded[provenance.EXCLUDED_NOT_SCRAPED] == before + 1
@@ -1807,3 +1805,147 @@ class TestRelabel293AgainstPostgres(TestAgainstPostgres):
             (provenance.ARM_293_NO_REASON, "skipped", "skipped", UNATTRIBUTED): 1,
             (provenance.ARM_293_RECLASSIFIED, "skipped", "skipped", PRE_CLASSIFIER): 1,  # no FP prediction
         }
+
+
+# --- #300: the early free-text skip corrections --------------------------------------------------
+
+
+def relabel_300(**overrides) -> BackfillDecision:
+    """relabel_300_arm on an early free-text correction that every check passes, with overrides."""
+    kwargs = dict(
+        article_id=str(uuid4()),
+        labeling_status="skipped",
+        labeling_error=FREE_TEXT,
+        source=UNATTRIBUTED,
+        skipped_at=datetime(2025, 12, 28, 2, 8, tzinfo=UTC),
+        brands=["Puma"],
+        sufficient_content=True,
+        has_judgments=False,
+        human_labels=False,
+    )
+    kwargs.update(overrides)
+    return provenance.relabel_300_arm(**kwargs)
+
+
+def cohort_300_of(rows, judged=(), labeled=()):
+    return build_backfill_cohort(
+        sorted(rows, key=lambda r: r.article_id),
+        judged_ids=set(judged),
+        human_label_ids=set(),
+        label_ids=set(labeled),
+        judged_skip_cutoff=CUTOFF,
+        bound=BOUND,
+        mode=provenance.MODE_RELABEL_300,
+    )
+
+
+class TestRelabel300Arm:
+    @pytest.mark.parametrize("skipped_at", [datetime(2025, 12, 28, tzinfo=UTC), datetime(2026, 2, 19, tzinfo=UTC), None])
+    def test_a_free_text_correction_before_the_end_or_with_no_time(self, skipped_at):
+        assert relabel_300(skipped_at=skipped_at) == BackfillDecision(provenance.ARM_300_FREE_TEXT)
+
+    @pytest.mark.parametrize("reason", [None, "", RECLASSIFIED])
+    def test_293s_reasons_are_not_candidates(self, reason):
+        assert relabel_300(labeling_error=reason) == NOT_A_CANDIDATE
+
+    @pytest.mark.parametrize("reason", [models.SKIP_NO_ESG_CATEGORIES, models.SKIP_NO_ESG_CONTENT, models.MANUAL_SKIP_REASON])
+    def test_a_reason_a_pipeline_or_human_marker_writes_is_not_a_candidate(self, reason):
+        assert relabel_300(labeling_error=reason, source=LLM) == NOT_A_CANDIDATE
+
+    def test_a_human_ruling_is_left_out(self):
+        """Counted whether or not the ruling matches the stored status."""
+        assert relabel_300(article_id=RULED_SKIPPED, source=HUMAN).excluded == EXCLUDED_HUMAN
+        assert relabel_300(article_id=RULED_FP).excluded == EXCLUDED_HUMAN
+
+    @pytest.mark.parametrize("overrides", [
+        {"skipped_at": provenance.FREE_TEXT_END},
+        {"has_judgments": True},
+        {"labeling_error": LLM_FP_REASON},  # a negative moved to skipped by hand kept its reply reason
+    ])
+    def test_a_possible_hand_move(self, overrides):
+        assert relabel_300(**overrides).excluded == EXCLUDED_POSSIBLE_HAND_MOVE
+
+    @pytest.mark.parametrize("status", ["labeled", "false_positive", "failed"])
+    def test_other_statuses_are_not_candidates(self, status):
+        assert relabel_300(labeling_status=status) == NOT_A_CANDIDATE
+
+    def test_human_labels_brands_and_content(self):
+        assert relabel_300(human_labels=True).excluded == EXCLUDED_HUMAN_LABELS
+        assert relabel_300(brands=[]).excluded == EXCLUDED_NO_BRANDS
+        assert relabel_300(sufficient_content=False).excluded == EXCLUDED_INSUFFICIENT_CONTENT
+
+
+class TestRelabel300Cohort:
+    def test_the_two_modes_split_the_unattributed_skips(self):
+        """Every old-era unattributed skip is in exactly one of the two cohorts."""
+        rows = [row("skipped", reason, skipped_at=OLD_ERA) for reason in (None, RECLASSIFIED, FREE_TEXT, "Fixed: x")]
+        in_293, in_300 = set(cohort_293_of(rows).ids), set(cohort_300_of(rows).ids)
+        assert not in_293 & in_300 and len(in_293 | in_300) == 4
+        assert set(cohort_300_of(rows).ids) == {rows[2].article_id, rows[3].article_id}
+
+    def test_prior_report_key_and_pass_end(self):
+        r = row("skipped", FREE_TEXT, skipped_at=OLD_ERA)
+        cohort = cohort_300_of([r])
+        assert cohort.prior[r.article_id] == ["skipped", FREE_TEXT, provenance.ARM_300_FREE_TEXT]
+        assert cohort.by_reason == {(provenance.ARM_300_FREE_TEXT, FREE_TEXT[: provenance.HAND_MOVE_REASON_CHARS]): 1}
+        r.labeling_error, r.skipped_at = models.SKIP_NO_ESG_CATEGORIES, AFTER
+        assert cohort_300_of([r]).ids == []
+
+    def test_the_header_and_main(self, env, capsys):
+        cohort = cohort_300_of([row("skipped", FREE_TEXT, skipped_at=OLD_ERA)])
+        script.print_cohort(cohort, cohort.ids, {})
+        assert f"Skipped before: {provenance.FREE_TEXT_END}, or with no skipped_at" in capsys.readouterr().out
+        assert script.main(["--mode", "300-relabel", "--dry-run"]) == script.EXIT_DONE
+        assert env.select.call_args.kwargs["mode"] == "300-relabel"
+        assert env.tagged_runs.call_args.args[1] == "300-relabel"
+
+
+@requires_postgres
+class TestRelabel300AgainstPostgres(TestAgainstPostgres):
+    test_the_real_cohort_query = None
+    test_the_recheck_reads_the_batchs_rows_again = None
+    test_tagged_run_queries_and_the_report = None
+
+    def test_the_real_300_cohort_not_scraped_and_report(self, database):
+        db, created = database
+
+        def select(session):
+            return provenance.select_backfill_cohort(
+                session, judged_skip_cutoff=None, bound=BOUND, mode=provenance.MODE_RELABEL_300,
+            )
+
+        with db.get_session() as session:
+            before = select(session).excluded[provenance.EXCLUDED_NOT_SCRAPED]
+            free = self._article(session, created, "skipped", FREE_TEXT, skipped_at=OLD_ERA)
+            no_time = self._article(session, created, "skipped", FREE_TEXT)
+            late = self._article(session, created, "skipped", FREE_TEXT, skipped_at=AFTER)
+            self._article(session, created, "skipped", None, skipped_at=OLD_ERA)  # 293's
+            self._article(session, created, "skipped", FREE_TEXT, skipped_at=OLD_ERA, scrape="failed")
+            self._article(session, created, "skipped", LLM_FP_REASON, skipped_at=OLD_ERA, scrape="failed")
+            self._article(session, created, "skipped", None, skipped_at=OLD_ERA, scrape="failed")
+            session.commit()
+            cohort = select(session)
+            ours = {str(i) for i in created.articles}
+            selected = sorted(i for i in cohort.ids if i in ours)
+            assert selected == sorted([str(free.id), str(no_time.id)])
+            assert cohort.left_out[str(late.id)] == EXCLUDED_POSSIBLE_HAND_MOVE
+            # only the unscraped free-text row: not the reply-form one, not 293's
+            assert cohort.excluded[provenance.EXCLUDED_NOT_SCRAPED] == before + 1
+
+            tagged = self._run(
+                session, created, prompt_version="v1.14.0", started_at=BOUND, completed_at=AFTER,
+                estimated_cost_usd=0.01, config={"run_tag": "300-relabel", "run_config": {
+                    "batch_worst_case_usd": 0.02, "bound": BOUND.isoformat(),
+                    "prior": {str(free.id): ["skipped", FREE_TEXT, provenance.ARM_300_FREE_TEXT],
+                              str(no_time.id): ["skipped", FREE_TEXT, provenance.ARM_300_FREE_TEXT]},
+                }},
+            )
+            free.labeling_status, free.labeling_error = "false_positive", "Puma: retail_only: a sale listing"
+            session.commit()
+            runs = [r for r in script.tagged_runs(session, "300-relabel") if r.id in created.runs]
+            with patch.object(script, "tagged_runs", return_value=runs):
+                report = script.backfill_report(session, "300-relabel")
+            no_time_id, free_id = str(no_time.id), str(free.id)
+        assert report["unjudged_retried"] == [no_time_id]
+        assert [r[:3] for r in report["status_changed"]] == [(free_id, "skipped", "false_positive")]
+        assert report["transitions"][(provenance.ARM_300_FREE_TEXT, "skipped", "false_positive", PRE_CLASSIFIER)] == 1

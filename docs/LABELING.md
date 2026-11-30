@@ -200,6 +200,24 @@ uv run python scripts/backfill_relabel.py --mode 293-relabel --report
 
 The dry run's worst case is $2.62 for 396 rows (about $0.95 at the observed cost per call). A seeded spot-check of the relabeled rows follows, before they reach a retrain.
 
+Run 2026-11-30 ($0.90; results on #293): 62 rows moved to `false_positive`, 10 to `labeled`, 324 stayed `skipped`.
+
+### Early free-text skip corrections (#300)
+
+`--mode 300-relabel` relabels the unattributed skips `293-relabel` leaves out: free-text corrections written during the early review sessions (112 on 2026-11-30, written 2025-12-28 to 2026-02-19, one with no `skipped_at`). They were human decisions, but against the earliest labeling prompts, so they are relabeled under the production prompt, and the owner reviews the rows whose new verdict disagrees with `skipped`, plus a seeded sample of those that agree. One arm, `relabel_300_free_text`: an unattributed skip at any reason but #293's two, written before 2026-03-01 (`FREE_TEXT_END`) or with no `skipped_at`. Left out: human rulings, and as possible hand moves a later write, a reason in a reply's `"<brand>: <reason>"` form (a negative moved to skipped by hand), and a row with a judgment. The two modes split the unattributed skips: no row is in both.
+
+```bash
+uv run python scripts/backfill_relabel.py --mode 300-relabel --dry-run
+uv run python scripts/backfill_relabel.py --mode 300-relabel --max-cost 2
+uv run python scripts/backfill_relabel.py --mode 300-relabel --report
+```
+
+The dry run's worst case is $0.75 for 112 rows. Back up the database before the paid run.
+
+**Why it writes in place (architect review on #301).** The owner ruled these decisions were made against a superseded policy (#300), and they are not in `HUMAN_RULINGS`, so rewriting them follows the owner's ruling rather than overriding a human. A read-only second opinion would leave every unreviewed row at its free-text reason, still `unattributed` and still held to the old policy. Each row's prior status and free-text reason stay in its run's recorded `prior` (`first_prior`), and `--report` lists every row whose status changed. A reply that is not `labeled` deletes the old pipeline's brand labels on a row. Those are Sonnet-era LLM output the human had already overruled.
+
+**Gate:** record #300's review (every row whose status changed, plus the seeded sample of agreements) in `HUMAN_RULINGS` before any relabel under a later production prompt (#290). Until then, no mode selects these rows again: each now has a judgment under the production version. Unsampled agreements stay `llm`-sourced. They are decided under the current policy, and they are not attested as human. If the agreement sample's error rate reaches #289's exclude band, add a `300-relabel` stratum to `EXCLUDED_STRATA`. Rows that come back `labeled` reach the feed on its next export, so review those first.
+
 ## Exporting Training Data
 
 Export labeled data for ML classifier training:
