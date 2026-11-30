@@ -3602,8 +3602,10 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
      `financial`** with no separately stated judgment (#290 ruling 1). **Refines D046 R3.** Results or
      guidance reported on their own, against consensus or not, a one-line teaser of results, a short
      preview that asks a question about the stock without judging the brand, a price move with only
-     the event that triggered it (results, guidance), or a template page stays `mention_only`; an executive's quote that only restates the figures or the guidance is not
-     analysis (owner, Q3).
+     the event that triggered it (results, guidance), or a template page stays `mention_only`; an
+     executive's quote that only restates the figures or the guidance is not analysis (owner, Q3).
+     The prompt's example now reads "a stock drop the article explains by tariffs or demand" is
+     `financial` (owner, #307 review, F-c).
    - **A product named in passing in a story about something else is `mention_only`** (#290 ruling
      2), stated in the Product-article rule's scope and under tangential mentions, with the owner's
      examples.
