@@ -4,6 +4,19 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-11-30: The owner's review of #300's relabel (#300)
+
+`HUMAN_RULINGS` adds 41 rulings (record on #300): every row the relabel changed (26) and a seeded sample (seed 300) of 15 of the 86 that stayed `skipped`. #300's gate is met: every changed row is human-ruled before any relabel under a later prompt.
+
+- **Agreements:** 0 of 15 wrong.
+- **Changed rows:** 7 of 26 corrected.
+  - **5 sale pieces → `skipped` (product).** Each describes how the products are built: Skechers, Athleta, Timberland, New Balance, Vuori. v1.14.0 decides this boundary inconsistently: two tomsguide roundups with the same format and depth of build detail were typed `product` and `retail_only` (#282, #290).
+  - **`7985c231` → `skipped`:** the brand's popularity is the story's subject, so it is not `mention_only`.
+  - **`500cc028` → `skipped`:** a paid casting call is not Social; its LLM label is deleted.
+- **Confirmed:** the ASICS Invitational rows are `false_positive`, an event named after its sponsor (#290 ruling 3). This reverses their 2026-01-11 correction.
+
+Applied with `fix_label.py update --manual` after the backup `esg_news_20261129_221853`.
+
 ### 2026-11-30: Relabel the early free-text skip corrections (#300)
 
 `scripts/backfill_relabel.py --mode 300-relabel` relabels the unattributed skips `293-relabel` leaves out: the free-text corrections from the early review sessions (112, written 2025-12-28 to 2026-02-19, one with no `skipped_at`), which were held to the earliest labeling prompts (`relabel_300_arm`). Human rulings are left out, and a later write, a reply-form reason or a judgment is a possible hand move. `unattributed_skip_reason` is the candidate test the two modes share, and they split the unattributed skips. Dry-run worst case $0.75. The owner reviews the rows whose verdict disagrees with `skipped`.

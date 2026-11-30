@@ -52,7 +52,8 @@
         "stability"
       ],
       "repeats": 3,
-      "note": "#182 stability: intrinsic value of PUMA SE"
+      "note": "#182 stability: intrinsic value of PUMA SE. Owner ruled false_positive on #300 (2026-11-30): a DCF template page",
+      "owner_ruled": true
     },
     {
       "article_id": "dcf616c4-7fb5-47b2-b430-6175902ba489",
