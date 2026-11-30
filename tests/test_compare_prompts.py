@@ -1832,6 +1832,22 @@ class TestOwnerRulingScoring:
         assert "    - read, not counted: " in section and "Hoka, 3 of 3 answered replies passed" in section
         assert "    - missed: " in section and "Hoka, 3 of 5 answered replies passed" in section
 
+    def test_a_case_with_exactly_the_bar_answered_is_counted(self):
+        """Four answered replies is enough to be counted: the bar reads it, it is not unread."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right, wrong = _reply([_no_esg("Hoka")]), _reply([_not_sportswear("Hoka")])
+        exp = Expectation("Hoka", True, ())
+        runs = [
+            _run(_article("met", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, right, fail], [right] * 5),
+            _run(_article("missed", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, wrong, fail], [right] * 5),
+        ]
+        bar = summarize(runs, **SIDES)["rulings"]["D049 corrections"]["baseline"]["bar"]
+        assert (bar["met"], bar["missed"], bar["unread"]) == (1, 1, 0)
+        assert [x["article_id"] for x in bar["met_cases"]] == ["met"]
+        assert [(x["answered"], x["passed_replies"]) for x in bar["missed_cases"]] == [(4, 3)]
+
     def test_a_bar_with_every_baseline_case_unread_says_so(self):
         """Cases with one to three answered replies were answered; the bar just counts none."""
         fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))

@@ -188,6 +188,13 @@ class TestCandidate:
         for key in ("whole_article", "substantial", "retail_side", "edition", "team_merch", "category", "passing_scope", "framing"):
             assert RULING_PHRASES[key] in rule, key
 
+    def test_the_retail_only_definition_names_repairability_as_brand_praise(self, v1_15_0):
+        """cf7846a7's only product content is durability and repairability praise (#282); the
+        definition itself, not only the sale bullet, must say so."""
+        definition = _section(v1_15_0.system_prompt, "- **`retail_only`** — for this brand", "\n")
+        assert RULING_PHRASES["repairable"] in definition
+        assert "a line of sizes or capacity," in definition
+
     def test_the_check_line_exempts_stock_features(self, v1_15_0):
         line = _section(v1_15_0.system_prompt, "- Check your reasoning against the type: if your reasoning says the article describes how", "\n")
         assert "Stock features any similar item has, and praise of the brand in general, do not count." in line
