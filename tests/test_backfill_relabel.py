@@ -1949,3 +1949,13 @@ class TestRelabel300AgainstPostgres(TestAgainstPostgres):
         assert report["unjudged_retried"] == [no_time_id]
         assert [r[:3] for r in report["status_changed"]] == [(free_id, "skipped", "false_positive")]
         assert report["transitions"][(provenance.ARM_300_FREE_TEXT, "skipped", "false_positive", PRE_CLASSIFIER)] == 1
+
+def test_human_rulings_hold_the_293_spot_check():
+    """#293's spot-check (2026-11-30): the correction, the labeled ruling, and the unlabelable row
+    left out (no export reads that status); the 17 confirmations are false_positive."""
+    assert HUMAN_RULINGS["589c9967-c457-491d-ad0b-a5da5d985d7e"] == "skipped"
+    assert HUMAN_RULINGS["98183e96-1b07-4a1e-a61e-db311eec158c"] == "labeled"
+    assert "2d5ff799-0b40-4b2b-85f5-9f53a8e39587" not in HUMAN_RULINGS
+    confirmed = ["6c913f74-0114-4b9e-a9e9-26c0f506c58c", "89058c7c-033f-4d67-89e9-b347dc295c7d",
+                 "b2e294a5-3259-4949-b739-50e305ce19ec"]
+    assert {HUMAN_RULINGS[i] for i in confirmed} == {"false_positive"}
