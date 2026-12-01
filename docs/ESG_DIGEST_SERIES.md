@@ -46,9 +46,10 @@ What this means for the series:
 - **Frozen snapshots vs relabeled data.** A scorecard snapshot records ranks as they were computed
   that day. After a relabel, a trend read from snapshots and a trend recomputed from today's labels
   can disagree. The data pack (below) should pick one source per number and name it.
-- **A prompt change is a step in the series.** v1.12.0 (production since 2026-10-23) gives product
-  and financial articles no ESG categories, so it labels fewer articles than v1.10.0 did. A 90-day
-  window currently spans that change. The pack records the prompt versions behind each window's
+- **A prompt change is a step in the series.** v1.12.0 (promoted 2026-10-23) and every version
+  since give product and financial articles no ESG categories, so they label fewer articles than
+  v1.10.0 did. A 90-day window may span that change or a later promotion; the production version is
+  the `production` pointer in `prompts/labeling/registry.json`. The pack records the prompt versions behind each window's
   labels, and the trends section says when it compares across one.
 
 ### Data density is part of the story, stated as a funnel
