@@ -18,6 +18,12 @@ CASES_DIR = PROMPTS_DIR / "eval_cases"
 CASE_FILE = CASES_DIR / "owner_rulings_289.json"
 ALL_CASE_FILES = sorted(CASES_DIR.glob("*.json"))
 
+# The text evaluated in report v1.14.0_vs_v1.15.0_20261201T030544Z (failed D049's bar; frozen as the
+# record, D049 §6). A later version takes over instead of an edit here.
+V1_15_0_SYSTEM_HASH = "6100bc8d00b2"
+V1_15_0_USER_HASH = "f9e786d07439"
+V1_15_0_SCHEMA_HASH = "96064689a1f3"
+
 # One phrase per change v1.15.0 states (#290); a reworded ruling fails here
 RULING_PHRASES = {
     "whole_article": "**Sale, deal and shopping pieces: judge the whole article, not one sentence.**",
@@ -142,6 +148,17 @@ def _section(text: str, start: str, end: str) -> str:
 
 
 class TestCandidate:
+    def test_text_is_frozen_at_the_evaluated_hashes(self, v1_15_0):
+        """Any edit to v1.15.0 fails here: its eval is the record (D049 §6, D036)."""
+        assert (v1_15_0.system_prompt_hash, v1_15_0.user_prompt_hash, v1_15_0.reply_schema_hash) == (
+            V1_15_0_SYSTEM_HASH, V1_15_0_USER_HASH, V1_15_0_SCHEMA_HASH,
+        ), "v1.15.0 changed: its evaluated text is the record; make a new version instead"
+
+    def test_the_registry_records_the_failed_eval(self):
+        entry = json.loads((PROMPTS_DIR / "registry.json").read_text())["versions"]["v1.15.0"]
+        assert "Failed its contrastive eval against v1.14.0" in entry["description"]
+        assert "6100bc8d00b2" in entry["description"]
+
     def test_registered_as_candidate_and_production_unchanged(self):
         registry = json.loads((PROMPTS_DIR / "registry.json").read_text())
         assert registry["production"] == "v1.14.0"

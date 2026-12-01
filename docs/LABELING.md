@@ -516,7 +516,7 @@ Rulings 4 and 5 are guarded by cases rather than restated, since v1.13.0 already
 
 ### The owner's rulings from #289, #282 and #300 (candidate prompt v1.15.0, D049)
 
-#289's spot-check of #248's relabel (with its short-skip review), the owner's ruling on #282 and #300's review found classes v1.14.0 decides against the owner. Candidate v1.15.0 states the rulings (#290); D049 records them and the bar its eval is judged against. Production stays v1.14.0 until that eval meets the bar.
+#289's spot-check of #248's relabel (with its short-skip review), the owner's ruling on #282 and #300's review found classes v1.14.0 decides against the owner. Candidate v1.15.0 states the rulings (#290); D049 records them and the bar its eval was judged against. v1.15.0 failed that eval (D049 §6) and is not promoted: production stays v1.14.0, which does not state these rulings.
 
 1. Sale, deal and shopping pieces are judged on the whole article, not one sentence (#282). `product` when describing or evaluating the brand's products (build, materials, fit, feel, performance, tests, reviews; named items or a category of them) is a substantial part of the piece, however it is framed; `retail_only` when it mainly gives where to buy, prices, sizes and shipping, and its description is stock features any similar item has or praise of the brand in general (durable, repairable, quality, sustainable). Licensed team or fan merchandise is `retail_only`. v1.14.0's one-sentence threshold and its genre prior (sale listings and gift guides "usually `retail_only`") are withdrawn.
 2. A distinct product the brand released (a special, limited, commemorative or seasonal edition, or a collaboration) is `product` in a roundup even with a line each.

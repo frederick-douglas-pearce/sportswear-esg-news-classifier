@@ -3568,7 +3568,8 @@ precision at 99% recall by several points.
 
 ## D049: Candidate v1.15.0 States the Owner's #289 Rulings and #282's Whole-Article Sale-Listing Criterion, Judged Against a Bar That Counts Replies Per Case (#290)
 
-**Date:** 2026-11-30 · **Status:** proposed (architect review 2026-11-30: approve with changes, all
+**Date:** 2026-11-30 · **Status:** accepted as the record; v1.15.0 failed its eval and is not
+promoted (§6, owner 2026-11-30) (architect review 2026-11-30: approve with changes, all
 applied; the owner approved the plan on 2026-11-30, with the two guard-comment cases read, not
 barred; code review's two scope rulings and the owner's answers on #307, 2026-11-30, are applied
 below)
@@ -3662,6 +3663,29 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
 5. **Promotion is a second PR** on #290, on a run that meets point 4 and the owner's approval; it
    pins v1.15.0's hashes. Relabeling under v1.15.0 is decided after the eval, as for #248.
 
+6. **The run (2026-11-30) and the owner's disposition.** The evidence is the run from commit
+   `5dc6619` (report `v1.14.0_vs_v1.15.0_20261201T030544Z`; candidate hashes `6100bc8d00b2` /
+   `f9e786d07439` / schema `96064689a1f3`; Haiku 5.5 at effort medium; the four case files, sample
+   100, most-brands 10, human rulings; one paid stage).
+   - **The bar is not met.** 10 of 20 correction cases meet the per-case bar under v1.15.0 (v1.14.0:
+     8). The falsifier does not fire (v1.14.0's bar rate 40%), so the rulings are needed in some
+     form; this text does not carry them.
+   - D036 §2's mechanical criteria fail on one reply: v1.15.0 stopped at `max_tokens` once
+     (`59dc0121`), a parse failure. v1.14.0 had none.
+   - What the text moved: products named in passing (`6cd61de9`, `20cbcd27`), the sponsor-named
+     tour dates (`cc2393f9`), the results story with depth (`20262ea9`), `cf7846a7` on the
+     `retail_only` side, `3bb19314` and the preview teaser `7bd9b616` all meet the bar; the D049
+     guards all meet it (v1.14.0: 3 of 5).
+   - What it did not: the short results items stay `financial` in most replies (`8803d7f5`,
+     `deca91df`, `a68fdab7`, `0f8d488c`), and the whole-article wording moved some sale pieces the
+     owner ruled `product` toward `retail_only` (`94a563b7`, `faffdc87`, `4068c564`), while
+     `f4399042`, `d0e5c227` and `67d3e7db` stay unstable. `b8891fbc` (D046's R3 correction) is a new
+     miss. The sale-listing boundary has now failed under three prompt versions' wordings.
+   - **Disposition (owner, 2026-11-30):** v1.15.0 is not promoted and is kept as the evaluated
+     record, its hashes pinned (`tests/test_prompt_v1_15_0.py`); production stays v1.14.0 and §5's
+     promotion PR is not made. The prompt text, cases and per-case bar carry to a later version,
+     which may take the parts that worked and leave the sale-boundary text at v1.14.0's wording.
+
 **Consequences.** The sale-listing boundary stays the noisiest class; a later relabel's spot-check
 should sample sale pieces deliberately. The guard-comment rows stay a follow-up if v1.15.0 still
-labels them Social.
+labels them Social. #290's rulings are not yet stated in a production prompt.
