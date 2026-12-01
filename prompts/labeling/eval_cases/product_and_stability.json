@@ -211,7 +211,8 @@
       "owner_ruled": true,
       "expected": {
         "brand": "Converse",
-        "is_sportswear_brand": true
+        "is_sportswear_brand": true,
+        "categories": []
       }
     },
     {

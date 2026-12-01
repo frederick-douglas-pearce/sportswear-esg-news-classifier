@@ -1771,6 +1771,100 @@ class TestOwnerRulingScoring:
         assert (c["passed"], c["failed"], c["rate"]) == (4, 1, 4 / 5)
         assert [x["article_id"] for x in c["failed_cases"]] == ["4"]
 
+    def test_each_listed_case_counts_its_answered_and_passing_replies(self):
+        """D049's bar reads replies per case (at least four passing), so a case the every-reply
+        rule fails still says how many of its answered replies passed (#290)."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right, wrong = _reply([_no_esg("Hoka")]), _reply([_not_sportswear("Hoka")])
+        exp = Expectation("Hoka", True, ())
+        runs = [
+            _run(_article("1", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, wrong, right, fail], [right] * 5),
+            _run(_article("2", strata=("v115_correction_sale",), expected=exp),
+                 [wrong, wrong, right, fail, fail], [fail] * 5),
+        ]
+        s = summarize(runs, **SIDES)["rulings"]["D049 corrections"]
+        b, c = s["baseline"], s["candidate"]
+        assert [(x["article_id"], x["answered"], x["passed_replies"]) for x in b["failed_cases"]] == [
+            ("1", 5, 4), ("2", 3, 1),
+        ]
+        assert (b["passed"], b["failed"]) == (0, 2)
+        assert (c["passed"], c["unanswered"]) == (1, 1)
+        assert [(x["answered"], x["passed_replies"]) for x in c["unanswered_cases"]] == [(0, 0)]
+
+    def test_d049s_falsifier_reads_the_per_case_bar_not_the_every_reply_rate(self):
+        """Every baseline correction at four of five fails the every-reply rule (rate 0%) but meets
+        D049's per-case bar (100%), so D049's falsifier fires; a case with fewer than four answered
+        replies is read, not counted, on either side (owner, 2026-11-30)."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right, wrong = _reply([_no_esg("Hoka")]), _reply([_not_sportswear("Hoka")])
+        exp = Expectation("Hoka", True, ())
+        runs = [
+            _run(_article(str(i), strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, right, wrong], [right, right, wrong, wrong, right])
+            for i in range(4)
+        ] + [
+            # three answered, all right: passes the every-reply rule, unread by the bar
+            _run(_article("short", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, fail, fail], [right, right, right, right, right]),
+        ]
+        summary = summarize(runs, **SIDES)
+        block = summary["rulings"]["D049 corrections"]
+        b, c = block["baseline"], block["candidate"]
+        assert (b["passed"], b["failed"], b["rate"]) == (1, 4, 1 / 5)
+        assert (b["bar"]["met"], b["bar"]["missed"], b["bar"]["unread"], b["bar"]["rate"]) == (4, 0, 1, 1.0)
+        assert [x["article_id"] for x in b["bar"]["unread_cases"]] == ["short"]
+        assert (c["bar"]["met"], c["bar"]["missed"], c["bar"]["unread"]) == (1, 4, 0)
+        assert [(x["passed_replies"], x["answered"]) for x in c["bar"]["missed_cases"]] == [(3, 5)] * 4
+        assert summary["rulings"]["D046 corrections"]["baseline"]["bar"] is None
+        config = {
+            "baseline": "v1.14.0", "candidate": "v1.15.0",
+            "baseline_model": HAIKU_55, "candidate_model": HAIKU_55,
+            "baseline_max_tokens": 8000, "candidate_max_tokens": 8000,
+            "effort": {"baseline": "medium", "candidate": "medium"},
+            "baseline_hashes": "a/b", "candidate_hashes": "c/d", "stopped_early": False,
+        }
+        md = render_markdown(summary, config)
+        section = md[md.index("## Owner rulings (D049 corrections)"):md.index("## Owner rulings (D049 guards)") if "## Owner rulings (D049 guards)" in md else None]
+        assert "D049's falsifier: a baseline bar rate (cases meeting the per-case bar) of 85.0% or more" in section
+        assert "- Falsifier: baseline bar rate 100.0% meets the threshold" in section
+        assert "per-case bar (at least 4 passing): 4 met, 0 missed, 1 read, not counted" in section
+        assert "    - read, not counted: " in section and "Hoka, 3 of 3 answered replies passed" in section
+        assert "    - missed: " in section and "Hoka, 3 of 5 answered replies passed" in section
+
+    def test_a_case_with_exactly_the_bar_answered_is_counted(self):
+        """Four answered replies is enough to be counted: the bar reads it, it is not unread."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right, wrong = _reply([_no_esg("Hoka")]), _reply([_not_sportswear("Hoka")])
+        exp = Expectation("Hoka", True, ())
+        runs = [
+            _run(_article("met", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, right, fail], [right] * 5),
+            _run(_article("missed", strata=("v115_correction_sale",), expected=exp),
+                 [right, right, right, wrong, fail], [right] * 5),
+        ]
+        bar = summarize(runs, **SIDES)["rulings"]["D049 corrections"]["baseline"]["bar"]
+        assert (bar["met"], bar["missed"], bar["unread"]) == (1, 1, 0)
+        assert [x["article_id"] for x in bar["met_cases"]] == ["met"]
+        assert [(x["answered"], x["passed_replies"]) for x in bar["missed_cases"]] == [(4, 3)]
+
+    def test_a_bar_with_every_baseline_case_unread_says_so(self):
+        """Cases with one to three answered replies were answered; the bar just counts none."""
+        fail = record_reply(["Hoka"], LabelingResult(success=False, error="x"))
+        right = _reply([_no_esg("Hoka")])
+        runs = [_run(_article("1", strata=("v115_correction_sale",), expected=Expectation("Hoka", True, ())),
+                     [right, right, fail, fail, fail], [right] * 5)]
+        config = {
+            "baseline": "v1.14.0", "candidate": "v1.15.0",
+            "baseline_model": HAIKU_55, "candidate_model": HAIKU_55,
+            "baseline_max_tokens": 8000, "candidate_max_tokens": 8000,
+            "effort": {"baseline": "medium", "candidate": "medium"},
+            "baseline_hashes": "a/b", "candidate_hashes": "c/d", "stopped_early": False,
+        }
+        md = render_markdown(summarize(runs, **SIDES), config)
+        assert "- Falsifier: baseline bar rate n/a (no case counted by the per-case bar)" in md
+        assert "(no answered case)" not in md
+
     @pytest.mark.parametrize("passed,verdict", [(17, "meets the threshold"), (16, "is below the threshold")])
     def test_report_states_the_falsifier_against_the_baseline_rate(self, passed, verdict):
         runs = [

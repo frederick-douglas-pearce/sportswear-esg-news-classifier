@@ -49,12 +49,16 @@ NO_CATEGORY_STRATA = frozenset(
 class RulingFamily:
     """Owner-ruling strata scored together, per case, on verdict, ruled categories and ruled
     sentiments. `strata` is the report's row order. `falsifier_pair` is the (baseline, candidate)
-    comparison the decision fixed a falsifier for, or None for a family with no falsifier."""
+    comparison the decision fixed a falsifier for, or None for a family with no falsifier.
+    `min_passed_replies` is a per-case bar (D049, #290): a case meets it with at least that many
+    answered replies passing; one with fewer answered replies than that is read, not counted. A
+    family with a bar gives its falsifier from the bar's rate, not the every-reply rate."""
 
     name: str
     decision: str
     strata: tuple[str, ...]
     falsifier_pair: tuple[str, str] | None
+    min_passed_replies: int | None = None
 
 
 # A baseline that already passes this share of a family's cases does not need the rulings in its
@@ -67,6 +71,8 @@ RULING_FALSIFIER_RATE = 0.85
 # carry the falsifier; guards are rows it got right, with no falsifier (D046 §4 compares the
 # candidate's failures with the baseline's). A stratum in no family, such as #249's Digital case
 # (r249_digital) or the sale-listing boundary row aa37cad0 (r232_gray_r1), is left out of the roll-up.
+# D049's v1.15.0 cases (#290) split the same way against v1.14.0; its read-only rows (v115_read_*)
+# are in no family.
 RULING_FAMILIES: tuple[RulingFamily, ...] = (
     RulingFamily("D040", "D040", tuple(f"ruling_{n}" for n in range(1, 9)), ("v1.12.0", "v1.13.0")),
     RulingFamily(
@@ -85,6 +91,21 @@ RULING_FAMILIES: tuple[RulingFamily, ...] = (
         "D046",
         ("v114_guard_r3", "v114_guard_r4", "v114_guard_r5", "v114_guard_r6"),
         None,
+    ),
+    RulingFamily(
+        "D049 corrections",
+        "D049",
+        (
+            "v115_correction_financial",
+            "v115_correction_passing",
+            "v115_correction_sponsor",
+            "v115_correction_sale",
+        ),
+        ("v1.14.0", "v1.15.0"),
+        min_passed_replies=4,
+    ),
+    RulingFamily(
+        "D049 guards", "D049", ("v115_guard_financial", "v115_guard_sale"), None, min_passed_replies=4
     ),
 )
 
@@ -639,9 +660,13 @@ def summarize(runs: list[ArticleRun], *, baseline: SideSettings, candidate: Side
         prompt-example cases excluded). A case passes if it has an answered reply and every
         answered reply judges the expected brand on the expected side, gives it exactly the ruled
         categories (where ruled) and each ruled sentiment (where ruled). A case whose replies all
-        failed is unanswered, counted apart and outside the rate."""
+        failed is unanswered, counted apart and outside the rate. Each listed case also carries
+        `answered` and `passed_replies`, the replies a bar counted per case reads (D049, #290); a
+        family with a per-case bar also lists every case and its bar outcome."""
         by_ruling: dict[str, dict[str, int]] = {}
         passed, failed, unanswered = [], [], []
+        bar_met, bar_missed, bar_unread = [], [], []
+        need = family.min_passed_replies
         for r in paired:
             exp = r.article.expected
             ruled = [stratum for stratum in family.strata if stratum in r.article.strata]
@@ -658,10 +683,24 @@ def summarize(runs: list[ArticleRun], *, baseline: SideSettings, candidate: Side
                 kept = x.sentiments.get(key, {})
                 return all(kept.get(c) == want for c, want in exp.sentiments or ())
 
-            entry = {**_brief(r), "brand": exp.brand, "rulings": ruled}
+            passed_replies = sum(1 for x in answered if passes(x))
+            entry = {
+                **_brief(r),
+                "brand": exp.brand,
+                "rulings": ruled,
+                "answered": len(answered),
+                "passed_replies": passed_replies,
+            }
+            if need is not None:
+                if len(answered) < need:
+                    bar_unread.append(entry)
+                elif passed_replies >= need:
+                    bar_met.append(entry)
+                else:
+                    bar_missed.append(entry)
             if not answered:
                 outcome, bucket = "unanswered", unanswered
-            elif all(passes(x) for x in answered):
+            elif passed_replies == len(answered):
                 outcome, bucket = "passed", passed
             else:
                 outcome, bucket = "failed", failed
@@ -678,6 +717,16 @@ def summarize(runs: list[ArticleRun], *, baseline: SideSettings, candidate: Side
             "rate": _rate(len(passed), len(passed) + len(failed)),
             "failed_cases": failed,
             "unanswered_cases": unanswered,
+            "bar": None if need is None else {
+                "min_passed_replies": need,
+                "met": len(bar_met),
+                "missed": len(bar_missed),
+                "unread": len(bar_unread),
+                "rate": _rate(len(bar_met), len(bar_met) + len(bar_missed)),
+                "met_cases": bar_met,
+                "missed_cases": bar_missed,
+                "unread_cases": bar_unread,
+            },
         }
 
     stability = []
