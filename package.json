@@ -1,0 +1,14 @@
+{
+  "name": "claude-code-loop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Tooling deps for the Prettier gate on posts/, mirroring the Pages site's formatter. Not part of the dev-loop plugin payload.",
+  "scripts": {
+    "format:check": "prettier . --check",
+    "format:write": "prettier . --write"
+  },
+  "devDependencies": {
+    "@shopify/prettier-plugin-liquid": "1.11.4",
+    "prettier": "3.9.10"
+  }
+}
