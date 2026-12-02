@@ -3692,16 +3692,17 @@ labels them Social. #290's rulings are not yet stated in a production prompt.
 
 ## D050: Port claude-code-loop's Publishing Machinery With Its Logic Unchanged, as the Site's Fourth Publisher (#310)
 
-**Date:** 2026-12-02. **Status:** architect-reviewed plan (approve with changes); awaiting the
-owner's plan approval.
+**Date:** 2026-12-02. **Status:** accepted (architect review 2026-12-02: approve with changes; the
+owner approved the plan the same day).
 
 **Context.** The Sportswear Sustainability Review (#309) ships posts to the Pages site the way the
 three sibling series do. #310 ports loop's publisher, guards, workflows and tests.
 
 **Decision.**
 1. The publisher, guards and workflows keep loop's logic. Only prose and the frontmatter field set
-   change. `_SYNC_SUBJECT`, `_SYNC_AUTHOR` and `_PROVENANCE_FORMAT` stay byte-identical: the
-   sibling repos' namespace guards parse them, so they are a cross-repo API. The daily feed
+   change. `_SYNC_SUBJECT` and `_SYNC_AUTHOR` stay byte-identical: the sibling repos' namespace
+   guards parse the subject and author our syncs write, so they are a cross-repo API.
+   `_PROVENANCE_FORMAT` stays loop's too, as the security-relevant local read of that API. The daily feed
    export's commits (`Update ESG news feed - <date>`, feed paths only) are non-sync writers outside
    `_posts/` and `assets/img/`, which the guard skips.
 2. Frontmatter contract for this series: loop's closed, all-required set without
@@ -3722,5 +3723,11 @@ three sibling series do. #310 ports loop's publisher, guards, workflows and test
    the plan recorded.
 
 **Consequences.** The feed export's push has no retry, and the architect reads a failed
-non-fast-forward push as sticky; that is a separate issue, not this port. The ported tests run under
-`uv run pytest`, not bare `python3`.
+non-fast-forward push as sticky; that is a separate issue (#316), not this port. The publishing
+tests run under `uv run pytest` with the rest of the suite.
+
+Code review of the port (PR #317) found inherited hardening gaps. By the architect's scope ruling
+and the owner's decision they stay out of this port, which keeps loop's logic: the workflow-side
+fixes (persisted credentials, action majors, dry-run concurrency) are #318, which blocks the first
+post (#314); the publisher-logic fixes (card path restricted to `posts/images/`, symlinked
+destinations) go upstream as claude-code-loop#432 and are re-ported here.

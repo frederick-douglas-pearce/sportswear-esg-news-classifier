@@ -1,16 +1,19 @@
-"""A `pages-sync` dry run works on an empty `posts/` and on a fixture post (#310).
+"""`publish-to-pages.py --dry-run` on an empty `posts/` and on a fixture post (#310).
 
 Two different things run, so two different checks:
 
 * **Empty `posts/`.** The publisher takes one or more posts on its command line, so on
   an empty `posts/` it is never called: the workflow's `detect` step finds no dated
-  post and every later step is skipped. `TestDetectStep` runs that step's script, as
-  committed, against a `posts/` holding only `README.md` and against one holding a
-  dated post.
-* **A fixture post.** `TestPublisherCli` runs `tooling/publish-to-pages.py --dry-run`
-  as a subprocess, the way the workflow does, on the frontmatter contract's own
-  control post (`tests/test_posts_frontmatter.py`'s `_GOOD`) with its OG card, and
-  checks that it plans the post and the card and writes nothing.
+  post, and every later step is gated on what it found. `TestDetectStep` runs that
+  step's script, as committed, against a `posts/` holding only `README.md` and against
+  one holding a dated post, and pins the gate on every later step.
+* **A fixture post.** `TestPublisherCli` runs the publisher's own `--dry-run` flag as a
+  subprocess on the frontmatter contract's control post
+  (`tests/test_posts_frontmatter.py`'s `_GOOD`) with its OG card, and checks that it
+  plans the post and the card and writes nothing. The `pages-sync` workflow does not
+  use this flag: its dry run transforms into the Pages checkout and stops before
+  committing, which `tests/test_pages_sync_guard.py`'s
+  `test_publish_exits_on_dry_run_before_it_commits_or_pushes` pins.
 
 The publisher resolves `og_card_source` against the directory above its own
 `tooling/`, so the CLI test copies the script's bytes into a throwaway tree rather
@@ -44,9 +47,15 @@ _STEM = _contract._GOOD_STEM
 _CARD_REL = "posts/images/sustainability-review-launch/og-card.png"
 
 
+_FOUND = "${{ steps.detect.outputs.found == 'true' }}"
+
+
+def _steps() -> list[dict]:
+    return yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["sync"]["steps"]
+
+
 def _detect_script() -> str:
-    steps = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["sync"]["steps"]
-    matches = [s for s in steps if s.get("id") == "detect"]
+    matches = [s for s in _steps() if s.get("id") == "detect"]
     assert len(matches) == 1
     return matches[0]["run"]
 
@@ -79,10 +88,16 @@ class TestDetectStep:
         assert result.returncode == 0, result.stderr
         assert output.strip() == "found=true"
 
-    def test_this_repos_posts_dir_has_no_dated_post_yet(self) -> None:
-        # #310 ships the machinery with no post: pages-sync stays inert on merge.
-        # Delete this test with the first dated post.
-        assert sorted((_REPO_ROOT / "posts").glob("[0-9][0-9][0-9][0-9]-*.md")) == []
+    def test_every_step_after_detect_is_gated_on_a_found_post(self) -> None:
+        # With no dated post nothing after `detect` runs: not the PAT preflight, not
+        # the Pages checkout, not the publish. An ungated preflight would turn main
+        # red on a push that only touched posts/README.md.
+        steps = _steps()
+        index = next(i for i, s in enumerate(steps) if s.get("id") == "detect")
+        later = steps[index + 1 :]
+        assert later, "expected steps after detect"
+        for step in later:
+            assert step.get("if") == _FOUND, step.get("name")
 
 
 class TestPublisherCli:

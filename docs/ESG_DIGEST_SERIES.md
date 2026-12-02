@@ -138,17 +138,17 @@ squash-merge. `pages-sync` publishes from `main` only; a dispatch from another r
 
 | Difference          | sessions                | vote                     | loop                           |
 | ------------------- | ----------------------- | ------------------------ | ------------------------------ |
-| Prettier pin        | 3.9.5                   | 3.9.10                   | **3.9.10, matches the site**   |
+| Prettier pin        | 3.9.10                  | 3.9.10                   | **3.9.10, matches the site**   |
 | Namespace guard     | not ported              | yes (#157)               | yes                            |
 | OG card location    | `social/images/`        | `social/images/` carve-out | `posts/images/<slug>/`       |
 | Frontmatter test    | no                      | no                       | yes, plus shared attestation grammar |
 | `claims_verified`   | no                      | no                       | yes                            |
 | Publisher wiring tests | partial              | partial                  | yes (#199)                     |
 
-The site pins Prettier **3.9.10** (checked 2026-12-02; this table first recorded 3.9.6, since
-bumped), and so do vote and loop; sessions still pins 3.9.5. That is the drift their own READMEs
-call "the one way it can pass here and still fail there." Out of scope for this repo, but worth
-fixing in sessions. #310 pins this repo to the site's 3.9.10.
+The site pins Prettier **3.9.10** (checked 2026-12-02; this table first recorded 3.9.6 for the
+site and 3.9.5 for sessions and vote, since bumped), and all three siblings now match it. Each
+follows the site's bumps by hand, the drift their own READMEs call "the one way it can pass here
+and still fail there." #310 pins this repo to the same versions.
 
 Port from loop, with these adaptations:
 
@@ -271,7 +271,7 @@ different risk: it summarizes news, much of it negative, about named companies.
    the prompt's first iteration set (not published). #312
 4. The `sustainability-review` skill. Scripts and `prompts/digest/` keep "digest" as the code term
    for one issue of the series, since "review" already means label review in this repo
-   (`review-labels`, `review-fps`). #313
+   (`review-labels`, and the planned `review-fps`). #313
 5. Launch post (marketer), then the first digest. #314
 
 ## Decisions (owner, 2026-10-30)

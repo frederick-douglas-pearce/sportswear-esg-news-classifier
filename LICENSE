@@ -14,8 +14,8 @@ Either license grants rights only in material the copyright holder named below o
 This repository collects and labels news coverage, so it also holds material that
 belongs to others: the text of news articles, and titles, excerpts and quotations
 taken from them, wherever they appear -- for example in data/, in
-prompts/labeling/eval_cases/, in files the collection, labeling and digest scripts
-write, and quoted in posts. That material remains its publishers' and
+prompts/labeling/eval_cases/, in files the collection and labeling scripts write
+(and the digest scripts, once added), and quoted in posts. That material remains its publishers' and
 authors', and neither this license nor LICENSE-prose.md licenses it.
 
 ----------------------------------------------------------------------

@@ -14,8 +14,8 @@ non-zero exit, for the reason `_assert_complains` gives in
 
 **What it pins about the two couplings the guard has, and only that.**
 `GrammarSourceTests` pins that the guard and `tests/test_posts_frontmatter.py` both
-take their verdict from `tooling/attestation.py` (AC5). `ParserReuseTests` pins that
-the guard reads the value through the publisher's `read_field` (AC1). Each is a
+take their verdict from `tooling/attestation.py` (claude-code-loop#182's AC5). `ParserReuseTests` pins that
+the guard reads the value through the publisher's `read_field` (claude-code-loop#182's AC1). Each is a
 coupling's identity, not a proposition's truth (as claude-code-loop's `tests/CLAUDE.md` puts it): neither says the
 grammar is right.
 
@@ -131,13 +131,13 @@ class ValueTests(_PostTree):
         self.assert_complains(self.run_guard(post), "`humanizer_pass` is empty")
 
     def test_predates_is_not_accepted(self) -> None:
-        # AC2. The source guard accepts it; this series has no pre-convention archive.
+        # claude-code-loop#182's AC2. claude-code-sessions' guard accepts it; this series has no pre-convention archive.
         post = self.write_post(self.with_pass("predates"))
         self.assert_complains(self.run_guard(post), "`humanizer_pass: predates` is not")
 
     def test_malformed_values_are_rejected(self) -> None:
         # The source guard accepts the first three; the contract rejects all five, and
-        # the guard must not be the weaker of the two checks on the grammar (AC5).
+        # the guard must not be the weaker of the two checks on the grammar (claude-code-loop#182's AC5).
         for value in ("3.0.0", "v3.0", "v3.0.0 # 2026-10-01", "yes", "true"):
             with self.subTest(value=value):
                 post = self.write_post(self.with_pass(value))
@@ -234,7 +234,7 @@ class SelectionTests(_PostTree):
 
 
 class GrammarSourceTests(unittest.TestCase):
-    """AC5: the guard and the contract checker take their verdict from one definition.
+    """claude-code-loop#182's AC5: the guard and the contract checker take their verdict from one definition.
 
     Asserting only that both load `tooling/attestation.py` would pass a checker that
     loaded it and then decided with a grammar of its own. So each direction is
@@ -290,7 +290,7 @@ class GrammarSourceTests(unittest.TestCase):
 
 
 class ParserReuseTests(_PostTree):
-    """AC1: the value the guard judges is the one the publisher's `read_field` returns."""
+    """claude-code-loop#182's AC1: the value the guard judges is the one the publisher's `read_field` returns."""
 
     def test_the_guard_loads_the_real_publisher(self) -> None:
         self.assertEqual(

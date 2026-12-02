@@ -8,10 +8,12 @@ The refusal has two halves, and each can break while the other stays green:
   with when no `shell:` is set).
 * **The Actions half** -- `DRY_RUN` is not set by bash. Actions renders it from an
   expression before the script runs, once for the guard and once for the Publish
-  step. If the two expressions drift apart, the guard can see "true" while Publish
-  sees "false", and a feature-branch dispatch pushes to the live site with the guard
-  green. `TestWorkflowShape` pins that the two expressions are the same string, that
-  pushes trigger only on `main`, and that the guard runs first and unconditionally.
+  step, and the guard opens on "true" only because Publish stops before committing
+  when it sees "true". `TestWorkflowShape` pins that the two expressions are the same
+  string, that Publish's dry-run exit comes before its first `git commit` and
+  `git push`, that pushes trigger only on `main`, that the guard runs first and
+  unconditionally under the default shell, and that no later step runs after a
+  refusal.
 
 **What no test here covers.** This guard does not bound which refs may *dispatch* the
 workflow, and dispatching reaches the `PAGES_SYNC_TOKEN` secret. The boundary for that
@@ -22,6 +24,7 @@ setting this repo's tests cannot read (posts/README.md -> Owner setup).
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -32,6 +35,7 @@ _WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "pag
 _GUARD_NAME = "Guard — only main may publish"
 _PUBLISH_NAME = "Publish to Pages"
 _DRY_RUN_EXPR = "${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}"
+_DRY_RUN_CHECK = 'if [ "${DRY_RUN}" = "true" ]; then'
 
 
 def _workflow() -> dict:
@@ -66,8 +70,18 @@ class TestGuardScript:
         assert result.returncode != 0
         assert "Refusing to publish from refs/heads/feature/x" in result.stdout
 
-    def test_a_tag_without_dry_run_is_refused(self) -> None:
-        assert _run_guard("refs/tags/v1.0.0", "false").returncode != 0
+    @pytest.mark.parametrize(
+        "ref",
+        [
+            "refs/tags/v1.0.0",
+            # A prefix or suffix match on "main" would let these through.
+            "refs/heads/main-wip",
+            "refs/heads/mainline",
+            "refs/heads/feature/main",
+        ],
+    )
+    def test_any_other_ref_without_dry_run_is_refused(self, ref: str) -> None:
+        assert _run_guard(ref, "false").returncode != 0
 
     def test_an_unrendered_dry_run_is_refused(self) -> None:
         # On a push event the expression renders "false"; anything that is not
@@ -83,7 +97,7 @@ class TestGuardScript:
 
 
 class TestWorkflowShape:
-    """What Actions evaluates before the bash runs."""
+    """What Actions evaluates around the bash."""
 
     def test_guard_and_publish_render_dry_run_from_the_same_expression(self) -> None:
         guard = _step(_GUARD_NAME)["env"]["DRY_RUN"]
@@ -91,25 +105,56 @@ class TestWorkflowShape:
         assert guard == _DRY_RUN_EXPR
         assert publish == guard
 
+    def test_publish_exits_on_dry_run_before_it_commits_or_pushes(self) -> None:
+        # The guard lets a branch dispatch through on DRY_RUN == "true" only because
+        # Publish stops on the same value before anything reaches the Pages repo.
+        lines = _step(_PUBLISH_NAME)["run"].splitlines()
+        stripped = [line.strip() for line in lines]
+        checks = [i for i, line in enumerate(stripped) if line == _DRY_RUN_CHECK]
+        assert len(checks) == 1, f"expected one {_DRY_RUN_CHECK!r} line, got {len(checks)}"
+        check = checks[0]
+        # The check sits at the script's top level, not inside another block.
+        assert lines[check] == stripped[check]
+        block_end = stripped.index("fi", check)
+        assert "exit 0" in stripped[check + 1 : block_end]
+        first_commit = next(i for i, line in enumerate(stripped) if "git commit" in line)
+        first_push = next(i for i, line in enumerate(stripped) if "git push" in line)
+        assert block_end < first_commit
+        assert block_end < first_push
+
     def test_pushes_trigger_only_on_main(self) -> None:
         # PyYAML reads the bare key `on` as the boolean True.
         triggers = _workflow()[True]
-        assert triggers["push"]["branches"] == ["main"]
         assert set(triggers) == {"push", "workflow_dispatch"}
+        assert set(triggers["push"]) == {"branches", "paths"}
+        assert triggers["push"]["branches"] == ["main"]
 
     def test_the_guard_runs_first_and_unconditionally(self) -> None:
-        steps = _steps()
-        guard = steps[0]
+        guard = _steps()[0]
         assert guard.get("name") == _GUARD_NAME
         assert "if" not in guard
         assert "continue-on-error" not in guard
-        assert "shell" not in guard  # a custom shell could drop `-e`
+        # A custom shell template can discard the guard's exit status; that includes
+        # one set as a workflow- or job-level default.
+        assert "shell" not in guard
+        assert "defaults" not in _workflow()
+        assert "defaults" not in _workflow()["jobs"]["sync"]
+        assert "continue-on-error" not in _workflow()["jobs"]["sync"]
 
-    def test_no_secret_is_referenced_before_the_guard(self) -> None:
-        # Nothing at workflow or job level, and nothing in the guard itself, reads a
-        # secret: the PAT is only reachable from steps after the guard.
+    def test_no_later_step_runs_after_a_refusal(self) -> None:
+        # Every later step relies on the implicit success() condition; a status
+        # function in its `if:` would run it after the guard refused.
+        for step in _steps()[1:]:
+            condition = str(step.get("if", ""))
+            assert not re.search(r"\b(always|failure|cancelled)\s*\(", condition), step.get("name")
+
+    def test_no_secret_is_referenced_before_or_in_the_guard(self) -> None:
+        # Nothing at workflow or job level, and nothing in the guard itself, names
+        # the secrets context, including `toJSON(secrets)` and `secrets['...']`.
+        # (The job's environment makes the secret available to every step; what this
+        # pins is that none before the guard references it.)
         workflow = _workflow()
         before = {k: v for k, v in workflow.items() if k != "jobs"}
         job = {k: v for k, v in workflow["jobs"]["sync"].items() if k != "steps"}
         for part in (before, job, _steps()[0]):
-            assert "secrets." not in yaml.safe_dump(part)
+            assert not re.search(r"\bsecrets\b", yaml.safe_dump(part))

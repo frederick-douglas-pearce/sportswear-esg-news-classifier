@@ -51,9 +51,9 @@ jobs:
       # version ahead of or behind the site, which is the one way it can pass
       # here and still fail there — the failure mode it exists to prevent.
       #
-      # Note the pin is the SITE's, not the sibling ports': at this port
-      # claude-code-sessions still sits on 3.9.5 while the site is on 3.9.10,
-      # which is this drift happening live.
+      # Note the pin is the SITE's, not the sibling ports'. Each sibling port
+      # has had to follow the site's bumps by hand, which is the drift this pin
+      # guards against.
       # When the site bumps its pin, bump this to match — that is the whole
       # maintenance contract of this file.
       - run: npm ci

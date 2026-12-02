@@ -101,7 +101,7 @@ jobs:
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           if [ "${GITHUB_REF}" != "refs/heads/main" ] && [ "${DRY_RUN}" != "true" ]; then
-            echo "::error::Refusing to publish from ${GITHUB_REF} — only main publishes. Re-run with dry_run ticked to preview this branch."
+            echo "::error::Refusing to publish from ${GITHUB_REF} — only main publishes. Preview with a dry_run dispatch from main (the pages-sync environment is restricted to main; see posts/README.md)."
             exit 1
           fi
 

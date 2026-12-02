@@ -103,7 +103,7 @@ overwritten with no refusal at all — the exact bug this guard exists to fix.
 
 **The subject and author strings are a CROSS-REPO API, not local constants.**
 Both are byte-exact commitments to the other publishers' guards, permanently.
-The source repo records its own half of this as "an assumption, not an
+`us-presidential-vote-analysis` records its half of this as "an assumption, not an
 invariant… which no test here can pin", and that limit is inherited: no test in
 this repo can cover the siblings' halves, and none pretends to.
 
@@ -362,10 +362,11 @@ _SYNC_SUBJECT = re.compile(
 #: (tests/test_publish_to_pages.py) fails if the two differ.
 #:
 #: Deliberately the sync identity and NOT "any bot": the Pages repo's other
-#: automated writer is `dependabot[bot]`, and a rule keyed on the `[bot]` suffix
-#: would refuse the day it — or any future image optimizer — touched a guarded
-#: dir. Narrow makes that safety structural rather than contingent on what
-#: dependabot happens to write today.
+#: automated writers include `dependabot[bot]`, `github-actions` and this repo's
+#: daily feed export (committed under the owner's identity), and a rule keyed on
+#: the `[bot]` suffix would refuse the day one of them — or any future image
+#: optimizer — touched a guarded dir. Narrow makes that safety structural rather
+#: than contingent on what those writers happen to touch today.
 _SYNC_AUTHOR = "pages-sync[bot]"
 
 #: The `git log` format the provenance walk reads — and the one place its field
@@ -464,8 +465,8 @@ def git_pages_owner(dest: Path) -> PagesOwner:
     originally published this target" is the provenance question being asked.
     Guarded by `test_the_read_uses_the_author_not_the_committer`
     (tests/test_publish_to_pages.py), which builds a history where the two
-    differ. It is worth a test rather than a paragraph: in the source repo,
-    swapping `_PROVENANCE_FORMAT` to `%cn` left the whole suite green while
+    differ. It is worth a test rather than a paragraph: in
+    `us-presidential-vote-analysis`, swapping `_PROVENANCE_FORMAT` to `%cn` left the whole suite green while
     restoring a silent overwrite.
 
     **Scoped to `dest`, by the `-- <path>` pathspec on the log call.** The

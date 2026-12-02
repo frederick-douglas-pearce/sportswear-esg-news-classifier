@@ -9,7 +9,7 @@
 #     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
 #
 # **The specimen frame for the Sportswear Sustainability Review is NOT settled** --
-# it is designed with the first issue (#313, #314). The panels below are
+# it is designed with the first issue (#314). The panels below are
 # placeholders that only exercise the ported machinery; their rows are not data.
 # Do not read them as the series' visual identity.
 

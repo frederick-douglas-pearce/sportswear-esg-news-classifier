@@ -164,8 +164,8 @@ class FailClosedTests(_PostTree):
     Not one per condition, and deliberately not claimed as one: `build_plan`
     reaches about ten, and these cover six. `og_target_name`'s `_SAFE_BASENAME`
     branch in particular is unguarded by the whole suite -- confirmed by
-    mutation, and filed on claude-code-loop#1 rather than fixed here, because it is claude-code-loop#179's
-    surface.
+    mutation, and filed on claude-code-loop#1 rather than fixed in loop's port, because it is claude-code-loop#179's
+    surface. This port inherits the gap.
     """
 
     def test_missing_og_card_source_is_caught(self) -> None:
@@ -376,7 +376,7 @@ class RemedyTests(unittest.TestCase):
 class ReuseTests(unittest.TestCase):
     """The guard's VERDICT comes from `build_plan`; it does not re-derive the rules.
 
-    AC1 says "Do not reimplement the checks. Call `build_plan`." Asserting only
+    claude-code-loop#180's AC1 says "Do not reimplement the checks. Call `build_plan`." Asserting only
     that `build_plan` was *called* does not pin that: a guard that called it once
     decoratively, discarded the result and re-derived everything would pass such a
     test. So these observe which code *decided* -- a sentinel error injected into

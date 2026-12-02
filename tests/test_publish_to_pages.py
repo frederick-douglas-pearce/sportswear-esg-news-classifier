@@ -23,7 +23,7 @@ and the walk that stops on an unattributable sync rather than skipping it).
 A seam-only suite would assert the *outcome* (owner=X => refuse naming X) while
 leaving the *mechanism* (a real history parsed INTO owner=X) untested. That is
 the outcome-shaped hole claude-code-loop's `tests/CLAUDE.md` is about, and it is not hypothetical:
-the source repo MEASURED it. Swapping `%cn` for `%an` left its whole suite green,
+`us-presidential-vote-analysis` MEASURED it. Swapping `%cn` for `%an` left its whole suite green,
 and so did dropping the pathspec. Both mutations restore a silent cross-publisher
 overwrite. Tier 2 is what notices. (No test count is quoted: the figure carried
 over from the source was already stale against the file it named.)
@@ -249,6 +249,31 @@ class TransformTests(_FixtureTree):
             with self.subTest(field=field):
                 self.assertIn(field, out)
 
+    def test_every_contract_field_is_either_published_or_stripped(self) -> None:
+        # Ties the strip to the frontmatter contract instead of a hand-copied list: a
+        # field added to `_REQUIRED_FIELDS` (and the fixtures) but not to DROP_FIELDS
+        # fails here instead of shipping to the site. Asserted on the transformed bytes.
+        spec = importlib.util.spec_from_file_location(
+            "posts_contract_for_publisher",
+            Path(__file__).resolve().parent / "test_posts_frontmatter.py",
+        )
+        assert spec and spec.loader
+        contract = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(contract)
+        published = {
+            "layout", "title", "date", "description", "categories", "tags", "og_image", "featured",
+        }
+        self.assertLessEqual(published, contract._REQUIRED_FIELDS)
+        fm, body = publish_to_pages.split_frontmatter(contract._GOOD)
+        out = publish_to_pages.transform_bytes(fm, body).decode("utf-8")
+        for field in sorted(contract._REQUIRED_FIELDS):
+            with self.subTest(field=field):
+                self.assertIn(f"\n{field}:", contract._GOOD)
+                if field in published:
+                    self.assertIn(f"\n{field}:", out)
+                else:
+                    self.assertNotIn(f"{field}:", out)
+
     def test_the_body_is_copied_byte_for_byte(self) -> None:
         # The site runs its own `prettier --check`; a reformat here would publish
         # bytes that differ from the source of record and redden the SITE.
@@ -265,9 +290,9 @@ class TransformTests(_FixtureTree):
         # Driven through run() with TWO posts, because build_plan has no write
         # path at all -- asserting an empty output dir against it would hold for
         # every possible implementation, including one that writes eagerly.
-        second = self.repo / "posts" / "2026-10-02-second-post.md"
+        second = self.repo / "posts" / "2026-12-16-second-post.md"
         second.write_text(
-            _GOOD_POST.replace("2026-10-01", "2026-10-02")
+            _GOOD_POST.replace("2026-12-15", "2026-12-16")
             .replace("sustainability-review-launch", "second-post"),
             encoding="utf-8",
         )
@@ -280,7 +305,7 @@ class TransformTests(_FixtureTree):
                 dry_run=False, source_repo=OURS, pages_owner=lambda dest: OURS,
             )
         self.assertIn("og card source not found", str(cm.exception))
-        self.assertIn("2026-10-02-second-post.md", str(cm.exception))
+        self.assertIn("2026-12-16-second-post.md", str(cm.exception))
         # The valid post must NOT have been written despite being planned first.
         self.assertEqual(sorted(p.name for p in self.posts_dir.iterdir()), [])
         self.assertEqual(sorted(p.name for p in self.assets_dir.iterdir()), [])
@@ -445,7 +470,7 @@ class ProvenanceGitFixtureTests(unittest.TestCase):
     """Tier 2 -- `git_pages_owner` against real histories. Requires `git`.
 
     Every test here pins a property the seam cannot reach. Three of those
-    properties were measured in the source repo: swapping `%an` for `%cn` and
+    properties were measured in `us-presidential-vote-analysis`: swapping `%an` for `%cn` and
     dropping the pathspec each left its whole suite green. No claim is made here
     about the others having been measured.
     """
@@ -503,7 +528,7 @@ class ProvenanceGitFixtureTests(unittest.TestCase):
         self.assertIs(publish_to_pages.git_pages_owner(self.a), UNATTRIBUTED_SYNC)
 
     def test_a_drifted_sibling_subject_is_unattributable_not_walked_past(self) -> None:
-        # The source repo's claude-code-loop#200: the walk used to skip a sync whose subject did
+        # us-presidential-vote-analysis#200: the walk used to skip a sync whose subject did
         # not parse and keep going to an older sync of OURS, which then read as
         # ours and the overwrite proceeded silently.
         self._sync(self.a, "v1\n", OURS)

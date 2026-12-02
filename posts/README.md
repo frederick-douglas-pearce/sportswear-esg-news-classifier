@@ -127,7 +127,7 @@ Inkscape must be on PATH; `uv` resolves Pillow from the renderer's PEP-723 heade
 committed**; `og-card.svg` and `og-card@2x.png` are intermediates `.gitignore` keeps out.
 
 `tooling/og-card-template.svg` is the chassis shared with the sibling series. **This series'
-specimen frame is not settled**: it is designed with the first issue (#313, #314). Until then the
+specimen frame is not settled**: it is designed with the first issue (#314). Until then the
 renderer draws the two-panel specimen it was ported with.
 
 ## Categories and tags
@@ -222,7 +222,8 @@ upload the workspace as an artifact.
 
 The publishing tests (`tests/test_publish_to_pages.py`, `test_check_og_cards.py`,
 `test_check_humanizer_pass.py`, `test_posts_frontmatter.py`, `test_pages_sync_guard.py`,
-`test_publish_dry_run.py`) run under `uv run pytest` with the rest of the suite. They were ported
-from claude-code-loop's stdlib `unittest` suite, but here they cannot run on bare `python3 -m
-unittest`: `tests/conftest.py` imports the project. The tooling itself stays stdlib-only, so the
-guard workflows run it with no `uv sync`.
+`test_publish_dry_run.py`) run under `uv run pytest` with the rest of the suite. The four ported
+from claude-code-loop's stdlib `unittest` suite still run under bare `python3 -m unittest`, but
+`test_pages_sync_guard.py` and `test_publish_dry_run.py` need pytest and PyYAML. The publisher,
+guards and attestation grammar stay stdlib-only, so the guard workflows run them with no `uv sync`;
+the card renderer is run by hand with `uv run`.
