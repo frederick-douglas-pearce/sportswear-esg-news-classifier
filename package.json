@@ -1,8 +1,8 @@
 {
-  "name": "claude-code-loop",
+  "name": "sportswear-esg-news-classifier",
   "version": "0.0.0",
   "private": true,
-  "description": "Tooling deps for the Prettier gate on posts/, mirroring the Pages site's formatter. Not part of the dev-loop plugin payload.",
+  "description": "Tooling deps for the Prettier gate on posts/, mirroring the Pages site's formatter. Not used by the Python project.",
   "scripts": {
     "format:check": "prettier . --check",
     "format:write": "prettier . --write"

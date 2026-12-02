@@ -5,8 +5,9 @@
 rather than a suggestion. Everything asserted here is **structural** -- a field's
 presence, a value's shape, one string equaling another. Nothing here judges whether a
 post is any good, whether its prose reads human, or whether its claims are true. Those
-are propositions about content, which ``CLAUDE.md`` puts beyond what a guard can pin,
-and all three are attested by a frontmatter field instead.
+are propositions about content, beyond what a structural guard can pin, so the two
+that are checked by hand are attested by frontmatter fields instead (``humanizer_pass``,
+``claims_verified``).
 
 **Default-deny on the field set.** The check is an exact-set comparison, not a
 "required fields are present" containment: an unrecognized key fails just as loudly as
@@ -15,18 +16,17 @@ accepts a typo'd key name (``claims_verifed``) while the real field goes missing
 
 **The battery at the bottom is the load-bearing part, and it is why a green run means
 something while ``posts/`` is empty.** Every test above it passes vacuously with no
-posts on disk -- a check that cannot fail, which is the exact defect two entries in
-this project's own blog corpus are about. ``CheckerBatteryTests`` runs the checker
+posts on disk -- a check that cannot fail. ``CheckerBatteryTests`` runs the checker
 against synthetic posts that are each wrong in one specific way and asserts it
 complains. Do not delete it to make a refactor easier; it is the only evidence the
 checker works at all.
 
-Stdlib only, per ``CLAUDE.md`` -- no PyYAML. The frontmatter subset used here is
-flat ``key: value`` lines plus JSON-style inline lists, which is all the contract
+Stdlib only, as in claude-code-loop, which this contract is ported from -- no
+PyYAML. The frontmatter subset used here is flat ``key: value`` lines plus JSON-style inline lists, which is all the contract
 permits.
 
 Run with:
-    python3 -m unittest tests.test_posts_frontmatter
+    uv run pytest tests/test_posts_frontmatter.py
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ _POSTS_DIR = _REPO_ROOT / "posts"
 # Dated posts only. posts/README.md is the contract, not a post, and must not be scanned.
 _POST_GLOB = "[0-9][0-9][0-9][0-9]-*.md"
 
-_SERIES_CATEGORY = "claude-code-loop"
+_SERIES_CATEGORY = "sportswear-sustainability-review"
 
 # Exact set. See the module docstring on why this is not a containment check.
 _REQUIRED_FIELDS = frozenset({
@@ -56,15 +56,15 @@ _REQUIRED_FIELDS = frozenset({
     "og_image",
     "og_card_source",
     "featured",
-    "claude_code_version_verified",
     "humanizer_pass",
     "claims_verified",
 })
 
 # Exactly one of these must appear in `tags`. Closed set: see posts/README.md.
+# `launch` is the one post that introduces the series; `digest` is each biweekly issue.
 # DO NOT GROW THIS to make a post pass -- a kind vocabulary that admits every post
-# sorts nothing, which is the failure this project records for its own scout signals.
-_KIND_TAGS = frozenset({"foundation", "failure-mode", "method"})
+# sorts nothing. Topics (`trends`, `esg`, brand names) are ordinary tags.
+_KIND_TAGS = frozenset({"launch", "digest"})
 
 _FILENAME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$")
 # A time and a UTC offset, not a bare date.
@@ -208,7 +208,7 @@ def check_post(filename, text):
 
     if "og_card_source" in fields:
         src = str(fields["og_card_source"])
-        # `tooling/check-og-cards.py` (#180) also reads this field, in the
+        # `tooling/check-og-cards.py` also reads this field, in the
         # `og-card-guard` workflow. No claim is made here about how the two
         # relate: two drafts of such a claim were written and both were false.
         if src.startswith("/") or ".." in pathlib.PurePosixPath(src).parts:
@@ -217,14 +217,13 @@ def check_post(filename, text):
                 "repo, got %r" % src
             )
 
-    for field in ("claude_code_version_verified", "humanizer_pass"):
-        if field in fields:
-            value = str(fields[field])
-            if not _attestation.is_version_attestation(value):
-                problems.append(
-                    "%s must be a vX.Y.Z version or %r, got %r"
-                    % (field, _DECLINED, value)
-                )
+    if "humanizer_pass" in fields:
+        value = str(fields["humanizer_pass"])
+        if not _attestation.is_version_attestation(value):
+            problems.append(
+                "%s must be a vX.Y.Z version or %r, got %r"
+                % ("humanizer_pass", _DECLINED, value)
+            )
 
     if "claims_verified" in fields:
         value = str(fields["claims_verified"])
@@ -269,32 +268,29 @@ class LivePostTests(unittest.TestCase):
 
 _GOOD = """---
 layout: post
-title: "The team you didn't hire"
-date: 2026-10-01 09:00:00-0700
-description: "Why the roles on a dev team outlived the people who filled them."
-categories: ["claude-code-loop"]
-tags: ["claude-code", "dev-loop", "foundation"]
-og_image: https://frederick-douglas-pearce.github.io/assets/img/team-you-didnt-hire-og.png
-og_card_source: posts/images/team-you-didnt-hire/og-card.png
+title: "Introducing the Sportswear Sustainability Review"
+date: 2026-12-15 09:00:00-0800
+description: "A biweekly look at what the news says about sportswear brands' ESG record."
+categories: ["sportswear-sustainability-review"]
+tags: ["esg", "sustainability", "launch"]
+og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
+og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
-claude_code_version_verified: v2.1.243
 humanizer_pass: v3.0.0
-claims_verified: 2026-10-01
+claims_verified: 2026-12-15
 ---
 
 Body.
 """
 
-_GOOD_STEM = "2026-10-01-team-you-didnt-hire"
+_GOOD_STEM = "2026-12-15-sustainability-review-launch"
 
 
 class CheckerBatteryTests(unittest.TestCase):
     """The checker complains about posts that are each wrong in one way.
 
     Without this, every assertion in LivePostTests passes on an empty directory and
-    the module certifies nothing -- the shape of defect this project's own corpus
-    records twice (a mutation harness that never mutated; a test that passed because
-    it reached the network). Each case below mutates exactly one thing in _GOOD.
+    the module certifies nothing. Each case below mutates exactly one thing in _GOOD.
     """
 
     def test_the_control_conforms(self) -> None:
@@ -323,7 +319,7 @@ class CheckerBatteryTests(unittest.TestCase):
 
     def test_missing_field_is_caught(self) -> None:
         self._assert_complains(
-            self._mutated("claims_verified: 2026-10-01\n", ""),
+            self._mutated("claims_verified: 2026-12-15\n", ""),
             "missing field: claims_verified",
         )
 
@@ -339,7 +335,7 @@ class CheckerBatteryTests(unittest.TestCase):
 
     def test_empty_value_is_caught(self) -> None:
         self._assert_complains(
-            self._mutated('description: "Why the roles on a dev team outlived the people who filled them."', "description:"),
+            self._mutated('description: "A biweekly look at what the news says about sportswear brands\' ESG record."', "description:"),
             "empty field: description",
         )
 
@@ -347,28 +343,39 @@ class CheckerBatteryTests(unittest.TestCase):
         # The documented failure: inferring the category from the post's topic
         # silently drops it out of its own series' filter chip.
         self._assert_complains(
-            self._mutated('["claude-code-loop"]', '["agents"]'),
+            self._mutated('["sportswear-sustainability-review"]', '["esg"]'),
             "categories must be exactly",
         )
 
     def test_bare_date_without_offset_is_caught(self) -> None:
         self._assert_complains(
-            self._mutated("2026-10-01 09:00:00-0700", "2026-10-01"),
+            self._mutated("2026-12-15 09:00:00-0800", "2026-12-15"),
             "a time and an offset",
         )
 
     def test_date_disagreeing_with_the_filename_is_caught(self) -> None:
         self._assert_complains(
-            self._mutated("2026-10-01 09:00:00-0700", "2026-10-02 09:00:00-0700"),
+            self._mutated("2026-12-15 09:00:00-0800", "2026-12-16 09:00:00-0800"),
             "does not match the filename",
         )
 
     def test_missing_kind_tag_is_caught(self) -> None:
-        self._assert_complains(self._mutated('"foundation"', '"agents"'), "found none")
+        self._assert_complains(self._mutated('"launch"', '"trends"'), "found none")
+
+    def test_digest_is_the_other_kind_tag(self) -> None:
+        self.assertEqual(self._mutated('"launch"', '"digest"'), [])
+
+    def test_a_loop_series_field_is_unrecognized(self) -> None:
+        # claude-code-loop's contract has claude_code_version_verified; this series
+        # makes no claims about Claude Code behavior, so the field is not in the set.
+        self._assert_complains(
+            self._mutated("featured: false\n", "featured: false\nclaude_code_version_verified: v2.1.0\n"),
+            "unrecognized field: claude_code_version_verified",
+        )
 
     def test_two_kind_tags_are_caught(self) -> None:
         self._assert_complains(
-            self._mutated('"foundation"', '"foundation", "method"'),
+            self._mutated('"launch"', '"launch", "digest"'),
             "exactly one kind tag",
         )
 
@@ -406,7 +413,7 @@ class CheckerBatteryTests(unittest.TestCase):
 
     def test_claims_verified_must_be_a_date_not_a_boolean(self) -> None:
         self._assert_complains(
-            self._mutated("claims_verified: 2026-10-01", "claims_verified: true"),
+            self._mutated("claims_verified: 2026-12-15", "claims_verified: true"),
             "claims_verified must be the YYYY-MM-DD",
         )
 
@@ -424,7 +431,7 @@ class CheckerBatteryTests(unittest.TestCase):
 
     def test_bad_filename_is_caught(self) -> None:
         self._assert_complains(
-            self._mutated("Body.", "Body.", stem="team-you-didnt-hire"),
+            self._mutated("Body.", "Body.", stem="sustainability-review-launch"),
             "is not YYYY-MM-DD-lowercase-slug",
         )
 

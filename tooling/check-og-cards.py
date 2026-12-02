@@ -26,13 +26,13 @@ structurally cannot run that check: a slug that collides with a sibling passes
 here green and stops at the sync. See posts/README.md → The shared-namespace
 guard.
 
-This repo is PR-per-feature-branch (CLAUDE.md → Branching & PR flow; `posts/` is
-on the PR side), so this runs on every `posts/` PR — unlike `claude-code-sessions`,
-where `posts/` is direct-commit-allowed. It does not BLOCK a merge: branch
-protection requires the aggregate `test-suite` job only.
+This repo is PR-per-feature-branch (CLAUDE.md → Development Workflow), so this
+runs on every `posts/` PR. It does not BLOCK a merge by itself: the required check
+is `ci.yml`'s `test` job, and this workflow is path-filtered, so it must not be
+made required (posts/README.md → Owner setup).
 
 It guards card *presence*, not *generation*: it never runs the renderer, which is
-`tooling/render-og-card.py` (#181). The remedy this guard prints tells you to
+`tooling/render-og-card.py` (claude-code-loop#181). The remedy this guard prints tells you to
 commit a card at the path `og_card_source` names, and names the command that
 produces one.
 

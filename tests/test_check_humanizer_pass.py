@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`tooling/check-humanizer-pass.py` checks that every post records a humanizer pass (#182).
+"""`tooling/check-humanizer-pass.py` checks that every post records a humanizer pass (claude-code-loop#182).
 
 **Why this module exists.** The guard scans `posts/` for dated posts. While `posts/`
 holds none it prints `no posts found to check` and exits **0**, so without this
@@ -16,11 +16,11 @@ non-zero exit, for the reason `_assert_complains` gives in
 `GrammarSourceTests` pins that the guard and `tests/test_posts_frontmatter.py` both
 take their verdict from `tooling/attestation.py` (AC5). `ParserReuseTests` pins that
 the guard reads the value through the publisher's `read_field` (AC1). Each is a
-coupling's identity, not a proposition's truth (`tests/CLAUDE.md`): neither says the
+coupling's identity, not a proposition's truth (as claude-code-loop's `tests/CLAUDE.md` puts it): neither says the
 grammar is right.
 
-Stdlib only, per `CLAUDE.md`. Run with:
-    python3 -m unittest tests.test_check_humanizer_pass
+Ported from claude-code-loop (unittest style, collected by pytest). Run with:
+    uv run pytest tests/test_check_humanizer_pass.py
 """
 
 from __future__ import annotations
@@ -47,21 +47,20 @@ def _load(name: str, path: Path):
 chp = _load("check_humanizer_pass", _REPO_ROOT / "tooling" / "check-humanizer-pass.py")
 contract = _load("posts_contract", _REPO_ROOT / "tests" / "test_posts_frontmatter.py")
 
-_POST_STEM = "2026-10-01-the-team-you-didnt-hire"
+_POST_STEM = "2026-12-15-sustainability-review-launch"
 
 _GOOD = """---
 layout: post
-title: "The team you didn't hire"
-date: 2026-10-01 09:00:00-0700
-description: "Why the roles on a dev team outlived the people who filled them."
-categories: ["claude-code-loop"]
-tags: ["claude-code", "dev-loop", "foundation"]
-og_image: https://frederick-douglas-pearce.github.io/assets/img/the-team-you-didnt-hire-og.png
-og_card_source: posts/images/the-team-you-didnt-hire/og-card.png
+title: "Introducing the Sportswear Sustainability Review"
+date: 2026-12-15 09:00:00-0800
+description: "A biweekly look at what the news says about sportswear brands' ESG record."
+categories: ["sportswear-sustainability-review"]
+tags: ["esg", "sustainability", "launch"]
+og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
+og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
-claude_code_version_verified: v2.1.243
 humanizer_pass: v3.0.0
-claims_verified: 2026-10-01
+claims_verified: 2026-12-15
 ---
 
 Body text.
@@ -278,8 +277,8 @@ class GrammarSourceTests(unittest.TestCase):
             self.assertEqual(contract.check_post(_POST_STEM, yes), [])
         with mock.patch.object(contract._attestation, "is_version_attestation", return_value=False):
             problems = contract.check_post(_POST_STEM, _GOOD)
-        # Named, because the strict stub also fails claude_code_version_verified, which
-        # would satisfy a bare non-empty check on its own.
+        # Named, so a stub that broke some other field could not satisfy a bare
+        # non-empty check on its own.
         self.assertTrue(
             any(p.startswith("humanizer_pass must be") for p in problems), problems
         )

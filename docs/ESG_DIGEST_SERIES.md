@@ -1,6 +1,7 @@
 # ESG Digest Blog Series: Research and Plan
 
-Status: **planning** (2026-10-29; owner decisions recorded 2026-10-30). Nothing here is built yet.
+Status: **in progress** as epic #309, milestone `sportswear-sustainability-review` (planned
+2026-10-29; owner decisions recorded 2026-10-30 and 2026-12-01). The publishing machinery is #310.
 This records what was found when surveying the three sibling repos that publish to the Pages site,
 what the database can support, and the recommended shape of the series. Decisions and the questions
 still open are at the end.
@@ -137,16 +138,17 @@ squash-merge. `pages-sync` publishes from `main` only; a dispatch from another r
 
 | Difference          | sessions                | vote                     | loop                           |
 | ------------------- | ----------------------- | ------------------------ | ------------------------------ |
-| Prettier pin        | 3.9.5                   | 3.9.5                    | **3.9.6, matches the site**    |
+| Prettier pin        | 3.9.5                   | 3.9.10                   | **3.9.10, matches the site**   |
 | Namespace guard     | not ported              | yes (#157)               | yes                            |
 | OG card location    | `social/images/`        | `social/images/` carve-out | `posts/images/<slug>/`       |
 | Frontmatter test    | no                      | no                       | yes, plus shared attestation grammar |
 | `claims_verified`   | no                      | no                       | yes                            |
 | Publisher wiring tests | partial              | partial                  | yes (#199)                     |
 
-The site now pins Prettier **3.9.6**; sessions and vote still pin 3.9.5. That is the drift their
-own READMEs call "the one way it can pass here and still fail there." Out of scope for this repo,
-but worth fixing in those two.
+The site pins Prettier **3.9.10** (checked 2026-12-02; this table first recorded 3.9.6, since
+bumped), and so do vote and loop; sessions still pins 3.9.5. That is the drift their own READMEs
+call "the one way it can pass here and still fail there." Out of scope for this repo, but worth
+fixing in sessions. #310 pins this repo to the site's 3.9.10.
 
 Port from loop, with these adaptations:
 
@@ -154,8 +156,9 @@ Port from loop, with these adaptations:
   same reasoning loop used.
 - **Tests go in `tests/` under pytest**, so they run in the existing `ci.yml` (loop uses
   `unittest` on bare `python3`; keep the tooling itself stdlib-only so the guards need no `uv sync`).
-- **This repo has no `LICENSE` file.** The prose license split needs a root license to cut against.
-  Decide before the first post.
+- **This repo had no `LICENSE` file.** Decision 6 settled it: MIT at the root, CC BY 4.0 for
+  `posts/`, both stating that third-party article text and excerpts are not licensed by this repo
+  (#310).
 - **Keep the namespace guard.** This repo is the fourth publisher, and it is also the source of the
   site's daily ESG-feed commits (`website_export`, from the `-feed` worktree). The reconcile-retry
   loop already handles that race; the feed commit subjects (`Update ESG news feed - …`) do not look
@@ -205,7 +208,7 @@ distance to what shipped. Do not build a scoring harness until there are several
 
 ### 3. A skill that orchestrates, and the marketer for the framing
 
-A project skill (`.claude/skills/esg-digest/SKILL.md`) runs one issue end to end: build the pack,
+A project skill (`.claude/skills/sustainability-review/SKILL.md`, #313) runs one issue end to end: build the pack,
 show its summary (counts, thin categories, below-threshold brands) for a go/no-go, draft with the
 production prompt, save raw and working copies to `social/drafts/`, run the claim check against the
 pack, then hand off to the post PR. The skill holds the procedure; the prompt version holds the
@@ -245,8 +248,10 @@ different risk: it summarizes news, much of it negative, about named companies.
 
 - **Cadence:** every two weeks, window aligned to the scorecard's default 14-day period, so the post
   and the `/esg-news` page agree.
-- **Category:** one slug, for example `sportswear-esg` (to add to `display_categories`). Tags carry
-  the kind (`digest`, `trends`, `launch`) and topics (`esg`, `sustainability`, brand names).
+- **Category:** `sportswear-sustainability-review` (owner, 2026-12-01; to add to
+  `display_categories`). Tags carry the kind, exactly one of `launch` or `digest`, and topics
+  (`esg`, `sustainability`, `trends`, brand names). `trends` is a section of every digest, so it is
+  a topic tag rather than a kind (#310).
 - **Sections:** a short first-person note; the funnel; what happened (by ESG category, brands named,
   cited); notable trend changes since the previous issue over the trend window (90 days as a
   placeholder, decision 5; narrative, with n, below-threshold changes left out); a methods footer (window, collection sources, prompt
@@ -257,19 +262,23 @@ different risk: it summarizes news, much of it negative, about named companies.
 - **OG card:** one series chassis with a per-issue specimen (for example the window's category-mix
   bar), rendered from a committed TOML brief.
 
-## Build order (proposed)
+## Build order
 
 1. Port the publishing machinery from `claude-code-loop` (one PR, no post; `pages-sync` stays inert
-   until a dated post exists). Owner setup in parallel.
-2. Data pack script with tests.
+   until a dated post exists). Owner setup in parallel. #310
+2. Data pack script with tests. #311
 3. `prompts/digest/v0.1.0` and the draft script; generate a few back-issues from past windows as
-   the prompt's first iteration set (not published).
-4. The `esg-digest` skill.
-5. Launch post (marketer), then the first digest.
+   the prompt's first iteration set (not published). #312
+4. The `sustainability-review` skill. Scripts and `prompts/digest/` keep "digest" as the code term
+   for one issue of the series, since "review" already means label review in this repo
+   (`review-labels`, `review-fps`). #313
+5. Launch post (marketer), then the first digest. #314
 
 ## Decisions (owner, 2026-10-30)
 
-1. **Build now, publish after the label cleanup (#230) settles.**
+1. **Build now, publish after the label cleanup (#230) settles.** Met (2026-12-01): #230's
+   follow-ups are done through #300. #290 stays open, but it only moves rows between non-ESG
+   content types, so it does not change the `labeled` set the digest reads (comment on #290).
 2. **Prompt runs through the API with a pinned model,** so it can be automated later (cron or an
    agent workflow). Automation drafts; it does not publish. The cron builds the pack, drafts the
    issue and opens a PR; `humanizer_pass` and `claims_verified` are human attestations, so merging
@@ -302,19 +311,10 @@ different risk: it summarizes news, much of it negative, about named companies.
    window has none, the note says so rather than inventing one. Under cron automation the body is
    drafted by the pinned prompt, and the note is written at PR time (by the owner, or the marketer
    in an interactive pass), so the first-person voice stays the owner's.
+8. **Series title Sportswear Sustainability Review, category slug
+   `sportswear-sustainability-review`** (owner, 2026-12-01). The site's other series use their full
+   names as slugs. The skill is `sustainability-review` (build order step 4).
 
 ## Still open
 
 - **Trend window length** (decision 5).
-- **Series title and category slug.** The owner prefers a plain descriptive title, no wordplay
-  (2026-10-30), and leans toward "Sportswear Sustainability Review" or "Sportswear Sustainability
-  Briefing" (the latter if early drafts turn out short). Candidates:
-
-| Title                                    | Note                                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------- |
-| Sportswear Sustainability Review         | Matches the site's "Sportswear Sustainability Scorecard"; slug `sportswear-sustainability` |
-| Sportswear Sustainability Briefing       | Signals short and regular; fits if issues stay brief                                  |
-| Sportswear Sustainability in the News    | Says the source is news coverage, which is the honest scope                           |
-| Sportswear ESG Review                    | Matches the pipeline's categories; "ESG" is less familiar to a general reader         |
-| Sustainable Sportswear Review            | Owner's draft; reads as if the sportswear is sustainable, which much of the news is not |
-| Sustainable Sportswear in the News       | Owner's draft; same presupposition                                                    |

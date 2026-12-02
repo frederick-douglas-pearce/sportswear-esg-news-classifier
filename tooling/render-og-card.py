@@ -5,18 +5,17 @@
 # ///
 """Render an Open Graph share card (1200x630 PNG + 2x retina) from a TOML brief.
 
-Ported from `us-presidential-vote-analysis`'s `tooling/render-og-card.py`, which was
-itself a port of the `claude-code-sessions` repo's `og-card` skill script. The
-chassis -- the canvas, the palette and the wordmark -- is shared so the series read
-as the same author, and this repo's template is byte-identical to the vote repo's;
-what differs per series is the *specimen frame* (sessions shows a terminal window,
-vote shows record panels).
+Ported unchanged from `claude-code-loop`'s `tooling/render-og-card.py`, itself a
+port of `us-presidential-vote-analysis`'s, which ported the `claude-code-sessions`
+repo's `og-card` skill script. The chassis -- the canvas, the palette and the
+wordmark -- is shared so the series read as the same author, and this repo's
+template is byte-identical to loop's; what differs per series is the *specimen
+frame* (sessions shows a terminal window, vote and loop show record panels).
 
-**This series' own specimen frame is not settled here.** It was split out of #181 at
-that issue's plan gate, to be designed against post 1's actual draft rather than
-speculatively. What this file ports is the two-panel specimen machinery unchanged,
-which natively renders the shapes this series is likely to want (a role-to-role
-handoff, a review-round pair) as pure brief authoring, with no code change.
+**This series' own specimen frame is not settled here.** The plan
+(`docs/ESG_DIGEST_SERIES.md` → Series shape) proposes a per-issue specimen such as
+the window's category mix, designed with the first issue (#313, #314). What this
+file ports is the two-panel specimen machinery unchanged.
 
 Usage:
     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
@@ -24,7 +23,8 @@ Usage:
 `uv` reads the PEP-723 block above and resolves Pillow per-script, so nothing
 outside this file has to declare the dependency. That is deliberate: the
 stdlib-only rule here binds by *reach* -- what ships to a consumer, and what the
-test suite imports or runs -- and this file is neither (see `CLAUDE.md`). Keeping
+test suite imports or runs -- and this file is neither (it is run by hand, with
+`uv run`, before a post PR). Keeping
 the dependency inside the one file that has it is what keeps that true. Inkscape
 must be on PATH.
 
@@ -45,7 +45,7 @@ Gotchas inherited from the source implementations, all load-bearing:
   is the load-bearing one: it catches any silent no-op whatever the cause.
 - **RGBA -> RGB flatten is mandatory.** Inkscape exports RGBA even with no
   transparency, and LinkedIn's preview generator composites RGBA on *white*, which
-  muddies a dark card. Flatten onto the background colour before writing.
+  muddies a dark card. Flatten onto the background color before writing.
 - **Render at 2x, downscale with Pillow.** Inkscape's own 1x output is harsher than
   a LANCZOS downscale of the 2x.
 """
@@ -79,7 +79,7 @@ TITLE_YS = {1: (72,), 2: (50, 94)}
 SUBHEAD_Y = 128
 SUBHEAD_SIZE = 23
 # PANEL_Y/PANEL_H describe the *band* the specimen occupies, and PANEL_H is also the
-# tallest a panel may get. A panel shorter than the band is centred inside it -- see
+# tallest a panel may get. A panel shorter than the band is centered inside it -- see
 # `_panel_box`.
 PANEL_Y = 148
 PANEL_H = 436
@@ -105,13 +105,14 @@ MONO_FAMILY = "'DejaVu Sans Mono',ui-monospace,Menlo,Consolas,monospace"
 # machinery, not content: it is never published (only the 1x PNG reaches the site),
 # it is shared across series, and the root `LICENSE` scopes MIT to everything except
 # `posts/` while `LICENSE-prose.md` grants CC BY 4.0 over `posts/`. Putting shared
-# rendering scaffolding on the CC-BY side would be over-inclusion, which D013 records
-# as the dangerous direction for a grant. See D015.
+# rendering scaffolding on the CC-BY side would be over-inclusion, which
+# claude-code-loop's D013 records as the dangerous direction for a grant (see its
+# D015).
 TEMPLATE = Path(__file__).resolve().parent / "og-card-template.svg"
 
 
 def _title_block(lines: list[str]) -> str:
-    """Centred title, one <text> per line. Two lines is the design budget."""
+    """Centered title, one <text> per line. Two lines is the design budget."""
     if len(lines) not in TITLE_YS:
         raise SystemExit(f"card.title takes 1-2 lines, got {len(lines)}")
     return "\n".join(
@@ -176,9 +177,9 @@ def _row(x: float, w: float, y: float, row: str | list[str], font: str) -> list[
 
 
 def _panel_box(n_rows: int) -> tuple[int, int]:
-    """``(top, height)`` for a panel holding ``n_rows``, centred in the specimen band.
+    """``(top, height)`` for a panel holding ``n_rows``, centered in the specimen band.
 
-    A panel fits its content and is centred in the band it would otherwise fill: a
+    A panel fits its content and is centered in the band it would otherwise fill: a
     five-row specimen clumped at the top of a box sized for twenty reads as a
     rendering fault rather than as restraint. At ``MAX_ROWS`` the height saturates at
     ``PANEL_H`` and the offset is zero, so a full-height brief is unaffected.
@@ -188,7 +189,7 @@ def _panel_box(n_rows: int) -> tuple[int, int]:
     )
     # Integer division on purpose: a half-pixel offset buys nothing visually, and a
     # float would render as y="148.0" where the rest of the chassis emits y="148" --
-    # enough to break byte-identity against the vote repo's shipped cards.
+    # enough to break byte-identity against the sibling repos' shipped cards.
     return PANEL_Y + (PANEL_H - height) // 2, height
 
 

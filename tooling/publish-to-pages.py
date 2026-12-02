@@ -3,8 +3,9 @@
 
 Transforms each post's frontmatter to Pages conventions and copies its OG card.
 
-Ported from `us-presidential-vote-analysis` (its `tooling/publish-to-pages.py`),
-which in turn ported it from `claude-code-sessions`. Separation of concerns,
+Ported from `claude-code-loop` (its `tooling/publish-to-pages.py`), which ported
+it from `us-presidential-vote-analysis`, which in turn ported it from
+`claude-code-sessions`; the logic is unchanged from loop. Separation of concerns,
 preserved from the source: the Action (`.github/workflows/pages-sync.yml`) owns
 auth and the reconcile-retry push; this script owns the transform, OG-image
 resolution, and the content-compare that makes re-runs idempotent. That split is
@@ -16,25 +17,24 @@ Usage:
 
 Example:
     python3 tooling/publish-to-pages.py \\
-        posts/2026-10-01-team-you-didnt-hire.md \\
+        posts/2026-12-15-sustainability-review-launch.md \\
         --posts-dir  /path/to/frederick-douglas-pearce.github.io/_posts/ \\
         --assets-dir /path/to/frederick-douglas-pearce.github.io/assets/img/ \\
-        --source-repo claude-code-loop
+        --source-repo sportswear-esg-news-classifier
 
 `--source-repo` is this repo's GitHub slug, and it is REQUIRED: it is the
 identity the shared-namespace guard below compares against. It is the HYPHENATED
-slug. In the source repo that was a live trap (its working directory is
-`us_presidential_vote_analysis`, which is NOT its slug); here the directory and
-the slug are both `claude-code-loop`, so the trap does not bite — which makes it
-*easier to forget the rule*, not safer. The Action passes
+slug. In `us-presidential-vote-analysis` that was a live trap (its working
+directory is `us_presidential_vote_analysis`, which is NOT its slug); here the
+directory and the slug are both `sportswear-esg-news-classifier`, so the trap does
+not bite — which makes it *easier to forget the rule*, not safer. The Action passes
 `${{ github.event.repository.name }}`, which is the same value it builds the
 sync commit subject from.
 
 What it does, per post:
 
 1. **Transform frontmatter.** Strip this repo's upstream-only fields
-   (`og_card_source`, `claude_code_version_verified`, `humanizer_pass`,
-   `claims_verified` — see DROP_FIELDS); copy the body and every other field
+   (`og_card_source`, `humanizer_pass`, `claims_verified` — see DROP_FIELDS); copy the body and every other field
    byte-for-byte. The strip is line-level, not a YAML round-trip, so the source
    formatting survives unchanged (a round-trip would reflow the frontmatter for
    no benefit).
@@ -46,9 +46,10 @@ What it does, per post:
    `.github/workflows/prettier.yml`, pinned to the site's exact formatter
    versions. Do not "helpfully" add a format pass here — it would break the
    byte-for-byte contract and make the published post differ from the source of
-   record. (That gate was MISSING when the source repo was ported in
-   the source repo, and its post 1 duly turned the site red
-   on 2026-08-12. This repo landed the gate FIRST, deliberately, in #178.)
+   record. (That gate was MISSING when `us-presidential-vote-analysis` ported
+   the publisher, and its post 1 duly turned the site red on 2026-08-12.
+   `claude-code-loop` landed the gate first, in claude-code-loop#178, and this
+   repo ports both together.)
 2. **Resolve + copy the OG card**: the post's `og_card_source` field
    (repo-root-relative) is the source; the target is `<assets-dir>/<basename of
    the post's og_image URL>`.
@@ -59,7 +60,7 @@ all abort the run with zero writes. A wrong image shipped under a green Action
 is the exact failure mode this design exists to prevent.
 
 **Cards live at `posts/images/<slug>/og-card.png`, committed** — settled by issue
-#180, which also ported `tooling/check-og-cards.py` so the same fail-closed
+claude-code-loop#180, which also ported `tooling/check-og-cards.py` so the same fail-closed
 resolution runs on a PR rather than first on `main`. Nothing here hardcodes a
 card directory: `og_card_source` is a per-post frontmatter value resolved against
 REPO_ROOT, so that decision changed a frontmatter convention and a file location
@@ -77,9 +78,12 @@ mid-batch failure (e.g. disk full) can leave a partial tree — but the next run
 content-compare plus the Action's reconcile-retry self-heal it, and the
 realistic failure (a missing card) is caught in Phase 1 before any write.
 
-**Shared Pages namespace — and this repo makes THREE publishers, not two.** The
-site also receives posts from `claude-code-sessions` and from
-`us-presidential-vote-analysis`. `build_plan`'s collision check sees only *this*
+**Shared Pages namespace — and this repo makes FOUR publishers.** The site also
+receives posts from `claude-code-sessions`, `us-presidential-vote-analysis` and
+`claude-code-loop`, and this repo's `website_export` agent workflow writes the
+daily ESG feed (`_data/esg_news.json`, `assets/feeds/esg_news.atom`) under
+`Update ESG news feed - <date>` commits; those are not sync commits and touch no
+post or card path. `build_plan`'s collision check sees only *this*
 repo's posts, so a cross-repo collision never enters any publisher's plan. That
 gap is closed by `assert_no_foreign_overwrite`, a SECOND Phase-1 validator:
 before any write, a target that already exists with different bytes must have
@@ -98,26 +102,25 @@ after any of our own publishes that is *us*, so the siblings' cards would be
 overwritten with no refusal at all — the exact bug this guard exists to fix.
 
 **The subject and author strings are a CROSS-REPO API, not local constants.**
-Both are byte-exact commitments to the other two publishers' guards, permanently.
+Both are byte-exact commitments to the other publishers' guards, permanently.
 The source repo records its own half of this as "an assumption, not an
 invariant… which no test here can pin", and that limit is inherited: no test in
 this repo can cover the siblings' halves, and none pretends to.
 
 One consequence is load-bearing rather than incidental: the check is invisible
-to any PR-time guard, which has no Pages checkout. A slug colliding with either
+to any PR-time guard, which has no Pages checkout. A slug colliding with any
 sibling passes CI green and fails at publish time — loudly, but late. (The
-PR-time half is `tooling/check-og-cards.py`, ported in issue #180, which runs
+PR-time half is `tooling/check-og-cards.py`, ported in issue claude-code-loop#180, which runs
 `build_plan` but cannot run this check — it has no Pages checkout.) See
 posts/README.md.
 
-**Reciprocity is partial, and the asymmetry is worth stating exactly.** Of the
-three publishers, `us-presidential-vote-analysis` carries this guard and so does
-this repo; `claude-code-sessions` does NOT — its publisher has no
-`--source-repo` and no ownership check at all. So this repo will refuse to
-overwrite a target either sibling owns, and `us-presidential-vote-analysis` will
-refuse ours, but a `claude-code-sessions` sync can still overwrite anyone's. The
-operator rule — keep slugs distinct across all three series — is therefore still
-load-bearing, not superseded (see posts/README.md).
+**Reciprocity is partial, and the asymmetry is worth stating exactly.**
+`us-presidential-vote-analysis`, `claude-code-loop` and this repo carry this guard;
+`claude-code-sessions` does NOT — its publisher has no `--source-repo` and no
+ownership check at all (as of this port). So this repo will refuse to overwrite a
+target any sibling owns, and the guarded siblings will refuse ours, but a
+`claude-code-sessions` sync can still overwrite anyone's. The operator rule — keep
+slugs distinct across all four series — is therefore still load-bearing, not superseded (see posts/README.md).
 """
 
 from __future__ import annotations
@@ -138,27 +141,22 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Upstream-only frontmatter fields, stripped on publish (Pages Jekyll ignores
 # them):
-#   og_card_source               — the OG-card pointer; consumed by THIS script
-#                                  to find the image, never deployed
-#   claude_code_version_verified — attestation: which Claude Code version the
-#                                  post's behavioural claims were checked against
-#   humanizer_pass               — attestation: which humanizer pass was run
-#   claims_verified              — attestation: the date the post's receipts list
-#                                  was walked
+#   og_card_source  — the OG-card pointer; consumed by THIS script to find the
+#                     image, never deployed
+#   humanizer_pass  — attestation: which humanizer pass was run
+#   claims_verified — attestation: the date the post's claims were checked
+#                     against their sources
 #
-# The three attestations are THIS repo's contract (posts/README.md).
-# `claude-code-sessions` strips the first two; `claims_verified` exists in
-# neither sibling. They record that a manual step was performed, a fact about
-# how the post was produced and not content for the published page.
+# The two attestations are THIS repo's contract (posts/README.md). They record
+# that a manual step was performed, a fact about how the post was produced and
+# not content for the published page. claude-code-loop also strips
+# `claude_code_version_verified`, which this series' contract does not have.
 #
-# Note the interaction, recorded rather than silently accepted: AI-DISCLOSURE.md
-# says the Claude Code version "is recorded per post, in that post's
-# frontmatter". Stripping it means that holds inside this repo but NOT on the
-# published site. That is the issue's stated intent (#179), not an oversight
-# here.
+# A new upstream-only field (#312's per-digest provenance, for one) must be added
+# here AND to `_REQUIRED_FIELDS` in tests/test_posts_frontmatter.py, or it either
+# fails the contract or ships to the site.
 DROP_FIELDS = {
     "og_card_source",
-    "claude_code_version_verified",
     "humanizer_pass",
     "claims_verified",
 }
@@ -427,7 +425,7 @@ UNATTRIBUTED_SYNC: Final = _UnattributedSync()
 #: since it is a singleton — but mypy narrows a union on `isinstance` and does
 #: **not** narrow on identity against a `Final` instance of a non-enum type, so
 #: the `is` form leaves `_UnattributedSync` in the union and any later `str`
-#: operation on the remainder fails `union-attr` under this repo's gate. See
+#: operation on the remainder fails mypy's `union-attr` check. See
 #: the branch in `assert_no_foreign_overwrite`, which is the worked example.
 PagesOwner = Union[str, None, _UnattributedSync]
 

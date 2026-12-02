@@ -4,6 +4,18 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-02: Publishing machinery for the Sportswear Sustainability Review (#310, D050)
+
+Ported from `claude-code-loop` with its logic unchanged, so a post merged to `posts/` reaches the Pages site's `_posts/` with its OG card, as the three sibling series' posts do. No post ships in this change: `pages-sync` stays inert until a dated post exists.
+
+- **Tooling (`tooling/`, stdlib-only):** `publish-to-pages.py` (frontmatter transform, OG-card copy, and the shared-namespace guard that refuses to overwrite a target another publisher's sync wrote), `check-og-cards.py`, `check-humanizer-pass.py`, `attestation.py`, `render-og-card.py` with its template and example brief. The sync commit subject and author are byte-identical to the siblings', since their guards parse them.
+- **Workflows:** `pages-sync.yml` (publishes from `main`; a run from another ref must be a dry run), `og-card-guard.yml`, `humanizer-guard.yml`, `prettier.yml` (pinned to the site's Prettier 3.9.10 and plugin-liquid 1.11.4).
+- **Frontmatter contract:** loop's closed, all-required field set without `claude_code_version_verified`; category exactly `["sportswear-sustainability-review"]`; one kind tag, `launch` or `digest`.
+- **Tests:** loop's publisher, guard and contract tests, collected by pytest; `tests/test_pages_sync_guard.py` (the guard's bash under `bash -e`, the guard's and Publish step's identical `DRY_RUN` expressions, pushes on `main` only, the guard first and unconditional) and `tests/test_publish_dry_run.py` (the `detect` step on an empty `posts/`, the publisher's `--dry-run` CLI on a fixture post). PyYAML joins the `dev` extra.
+- **Licenses and disclosure:** root `LICENSE` (MIT, excluding `posts/`), `LICENSE-prose.md` (CC BY 4.0 for `posts/`), both stating that third-party article text and excerpts are licensed by neither; `AI-DISCLOSURE.md`.
+- **Docs:** `posts/README.md` (spec and owner setup); `docs/ESG_DIGEST_SERIES.md` updated for the 2026-12-01 decisions (title and slug, the `sustainability-review` skill name, build order linked to #310 to #314, decision 1 met, `trends` a topic tag).
+- **Not in this change:** the feed export's push has no retry, and a rejected push can leave its worktree unable to fast-forward (#316).
+
 ### 2026-11-30: Candidate prompt v1.15.0 states #289's rulings and #282's whole-article criterion, and fails its eval (#290, D049)
 
 `prompts/labeling/v1.15.0/` is v1.14.0 with the owner's rulings from #289's spot-check and #282's whole-article sale-listing criterion stated in the system prompt, with #300's sale corrections as cases; the user prompt and reply schema are unchanged. Sale, deal and shopping pieces are judged on the whole article (v1.14.0's one-sentence threshold and its sale-listing genre prior are withdrawn); a released special or commemorative edition is `product` with a line each; licensed team merch is `retail_only`; a reported results story with a breakdown and the company's reasons is `financial`, while results or guidance on their own and a preview that only asks a question are `mention_only`; a product named in passing, and an event named after its title sponsor unless the story is about the brand's role in it, are `mention_only`. Production stays v1.14.0.

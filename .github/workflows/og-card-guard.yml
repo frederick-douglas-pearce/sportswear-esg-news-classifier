@@ -7,32 +7,30 @@ name: OG card guard
 # `claude-code-sessions` repo, for its Part 3 post. Running it on PRs surfaces
 # the miss on the PR; the push:main run mirrors pages-sync's own trigger so main
 # independently proves green, with a faster/clearer signal and no Pages checkout
-# or PAT. Stdlib only. Ported in issue #180; the publisher it reuses was ported
-# in #179.
+# or PAT. Stdlib only. Ported from `claude-code-loop` (its claude-code-loop#180),
+# with the publisher it reuses.
 #
 # Scope note: unlike `claude-code-sessions` (where posts/ is direct-commit-allowed
-# to main), this repo is PR-per-feature-branch (CLAUDE.md -> Branching & PR flow),
+# to main), this repo is PR-per-feature-branch (CLAUDE.md -> Development Workflow),
 # so this runs on every posts/ PR. What it does NOT do is block one -- see the
 # required-check paragraph below.
 #
-# NOT a job inside test.yml: that workflow's `test-suite` is the aggregate check
-# branch protection requires, and folding this in would make a missing card read
-# as a test failure. Keeping them apart means a red card guard is legible as a
-# card problem.
+# NOT a job inside ci.yml: that workflow's `test` job is the required check,
+# and folding this in would make a missing card read as a test failure. Keeping
+# them apart means a red card guard is legible as a card problem.
 #
-# This workflow is NOT currently a required status check -- branch protection
-# requires `test-suite` only. That is a repo setting, not something this file can
-# assert. While posts/ holds no dated post the guard exits 0 either way; it
+# This workflow must NOT be made a required status check: it is path-filtered,
+# so a PR that touches no post would wait on it forever (posts/README.md ->
+# Owner setup). While posts/ holds no dated post the guard exits 0 either way; it
 # becomes load-bearing at the first dated post.
 
 on:
   pull_request:
     paths:
       # posts/images/ lives under posts/, so one filter covers both the posts
-      # and their cards. The source repo also watches "social/images/**"; that
-      # path is NOT carried here -- issue #180 settled this repo's cards under
-      # posts/ (see .claude/specs/decisions.md D014), so social/ stays wholly
-      # gitignored and can never hold a card.
+      # and their cards. Older sibling repos also watch "social/images/**"; that
+      # path is NOT carried here -- cards live under posts/ (as claude-code-loop
+      # settled in its D014), so social/ stays gitignored and never holds a card.
       - "posts/**"
       - "tooling/publish-to-pages.py"
       - "tooling/check-og-cards.py"

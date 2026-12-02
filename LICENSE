@@ -1,6 +1,6 @@
-SCOPE OF THIS LICENCE
+SCOPE OF THIS LICENSE
 
-For the purposes of this licence, "the Software" -- defined below as "this software and
+For the purposes of this license, "the Software" -- defined below as "this software and
 associated documentation files" -- comprises everything in this repository EXCEPT the
 top-level posts/ directory and everything under it. What is excepted here is licensed
 under CC BY 4.0 instead; see LICENSE-prose.md, beside this file at the repository root.
@@ -8,10 +8,15 @@ under CC BY 4.0 instead; see LICENSE-prose.md, beside this file at the repositor
 The two grants cut at the same directory, so no file in this repository is left
 unassigned and none is covered by both.
 
-The plugin payload carries its own MIT licence file at plugins/dev-loop/LICENSE,
-governing plugins/dev-loop/ and nothing outside it. That file is pristine MIT with no
-scope clause, because the payload is no part of what is excepted above -- so nothing
-a consumer receives is CC-BY-licensed.
+THIRD-PARTY MATERIAL
+
+Either license grants rights only in material the copyright holder named below owns.
+This repository collects and labels news coverage, so it also holds material that
+belongs to others: the text of news articles, and titles, excerpts and quotations
+taken from them, wherever they appear -- for example in data/, in
+prompts/labeling/eval_cases/, in files the collection, labeling and digest scripts
+write, and quoted in posts. That material remains its publishers' and
+authors', and neither this license nor LICENSE-prose.md licenses it.
 
 ----------------------------------------------------------------------
 

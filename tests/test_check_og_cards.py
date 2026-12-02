@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""`tooling/check-og-cards.py` checks that every post's OG card resolves (#180).
+"""`tooling/check-og-cards.py` checks that every post's OG card resolves (claude-code-loop#180).
 
 **Why this module exists at all, stated first because it is the whole argument.**
 The guard scans `posts/` for dated posts. While `posts/` holds no dated post it
 finds nothing, prints `no posts found to check`, and exits **0** -- so shipped
 without this module it would be a check that has never been observed to fail.
-That is the defect `tests/CLAUDE.md` names and the one
+That is the defect claude-code-loop's `tests/CLAUDE.md` names and the one
 `tests/test_posts_frontmatter.py` answers with its own `CheckerBatteryTests`;
 this is the same answer one file over, for the guard instead of the checker.
 
@@ -29,8 +29,8 @@ it asserts nothing about whether any real post is any good.
 **No `git` binary is needed**, unlike `tests/test_publish_to_pages.py`'s Tier 2:
 `build_plan` is Phase 1 and this guard never reaches `git_pages_owner`.
 
-Stdlib only, per `CLAUDE.md`. Run with:
-    python3 -m unittest tests.test_check_og_cards
+Ported from claude-code-loop (unittest style, collected by pytest). Run with:
+    uv run pytest tests/test_check_og_cards.py
 """
 
 from __future__ import annotations
@@ -57,23 +57,22 @@ _spec.loader.exec_module(cog)
 
 _CARD_BYTES = b"\x89PNG\r\n\x1a\n-not-really-a-png-but-bytes-are-bytes"
 
-_POST_STEM = "2026-10-01-the-team-you-didnt-hire"
-_SLUG = "the-team-you-didnt-hire"
+_POST_STEM = "2026-12-15-sustainability-review-launch"
+_SLUG = "sustainability-review-launch"
 _CARD_REL = f"posts/images/{_SLUG}/og-card.png"
 
 _GOOD = f"""---
 layout: post
-title: "The team you didn't hire"
-date: 2026-10-01 09:00:00-0700
-description: "Why the roles on a dev team outlived the people who filled them."
-categories: ["claude-code-loop"]
-tags: ["claude-code", "dev-loop", "foundation"]
+title: "Introducing the Sportswear Sustainability Review"
+date: 2026-12-15 09:00:00-0800
+description: "A biweekly look at what the news says about sportswear brands' ESG record."
+categories: ["sportswear-sustainability-review"]
+tags: ["esg", "sustainability", "launch"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/{_SLUG}-og.png
 og_card_source: {_CARD_REL}
 featured: false
-claude_code_version_verified: v2.1.243
 humanizer_pass: v3.0.0
-claims_verified: 2026-10-01
+claims_verified: 2026-12-15
 ---
 
 Body text. The guard never reads past the frontmatter, but a post has one.
@@ -165,7 +164,7 @@ class FailClosedTests(_PostTree):
     Not one per condition, and deliberately not claimed as one: `build_plan`
     reaches about ten, and these cover six. `og_target_name`'s `_SAFE_BASENAME`
     branch in particular is unguarded by the whole suite -- confirmed by
-    mutation, and filed on #1 rather than fixed here, because it is #179's
+    mutation, and filed on claude-code-loop#1 rather than fixed here, because it is claude-code-loop#179's
     surface.
     """
 
@@ -185,7 +184,7 @@ class FailClosedTests(_PostTree):
         self.assert_complains(self.run_guard(post), "escapes the repo root")
 
     def test_a_card_that_does_not_exist_is_caught(self) -> None:
-        # The whole point of #180: shape alone would pass this post.
+        # The whole point of claude-code-loop#180: shape alone would pass this post.
         post = self.write_post()  # note: no write_card()
         self.assert_complains(self.run_guard(post), "og card source not found")
 
@@ -292,11 +291,11 @@ class RemedyTests(unittest.TestCase):
     """The remedy string may only describe things that exist in THIS repo.
 
     The guard was ported from `us-presidential-vote-analysis`, whose remedy tells the
-    author to run its card renderer. When this guard landed (#180) no renderer existed
+    author to run its card renderer. When this guard landed (claude-code-loop#180) no renderer existed
     here, so the port **deleted** that procedure and these tests pinned the deletion --
     a blocklist of the four source strings, which was sound while its premise held.
 
-    **#181 ported the renderer, so that premise is now false** and the blocklist would
+    **claude-code-loop#181 ported the renderer, so that premise is now false** and the blocklist would
     pin a remedy that withholds the very command the author needs. The pins are
     therefore inverted rather than deleted: instead of naming strings that must stay
     absent, they now check that **every repo path the remedy names actually resolves**
@@ -350,7 +349,7 @@ class RemedyTests(unittest.TestCase):
     def test_the_remedy_names_the_renderer_now_that_it_exists(self) -> None:
         """The inverse of the pin this replaced, and it fails for the same reason.
 
-        Before #181 the renderer was absent and naming it was the defect; now it is
+        Before claude-code-loop#181 the renderer was absent and naming it was the defect; now it is
         present and NOT naming it is, because the author is left with a red PR and no
         way to fix it.
         """
@@ -385,7 +384,7 @@ class ReuseTests(unittest.TestCase):
     a guaranteed-bad post pass. Both directions, because either alone is
     satisfiable by an implementation that only half-delegates.
 
-    A coupling's identity, not a proposition's truth (`tests/CLAUDE.md`).
+    A coupling's identity, not a proposition's truth (as claude-code-loop's `tests/CLAUDE.md` puts it).
     """
 
     def _tree(self):

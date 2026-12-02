@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """`tooling/publish-to-pages.py` decides which bytes reach a public website.
 
-Ported with the publisher itself (#179) from `us-presidential-vote-analysis`,
-whose own suite is pytest; this repo is stdlib `unittest` only, so these are
-rewritten rather than copied.
+Ported from `claude-code-loop`, which wrote these (claude-code-loop#179) for its
+stdlib `unittest` suite from `us-presidential-vote-analysis`'s pytest suite. Here
+pytest collects them unchanged.
 
 **Three tiers, and the split is the whole point of this module** -- plus one
 coupling check, `SyncCouplingTests`, that ties what the workflow commits under to
@@ -22,7 +22,7 @@ work lives (`%an%x00%s` field order, `%an` not `%cn`, the `-- <path>` pathspec,
 and the walk that stops on an unattributable sync rather than skipping it).
 A seam-only suite would assert the *outcome* (owner=X => refuse naming X) while
 leaving the *mechanism* (a real history parsed INTO owner=X) untested. That is
-the outcome-shaped hole `tests/CLAUDE.md` is about, and it is not hypothetical:
+the outcome-shaped hole claude-code-loop's `tests/CLAUDE.md` is about, and it is not hypothetical:
 the source repo MEASURED it. Swapping `%cn` for `%an` left its whole suite green,
 and so did dropping the pathspec. Both mutations restore a silent cross-publisher
 overwrite. Tier 2 is what notices. (No test count is quoted: the figure carried
@@ -47,7 +47,7 @@ Beyond loading the publisher itself, the one file of this repository read is the
 committed `.github/workflows/pages-sync.yml`, which `SyncCouplingTests` reads as
 text. The publisher's own reader, `_git_run`, still inherits the ambient
 environment, so under an inherited `GIT_DIR` Tiers 2 and 3 read that repository's
-history instead of the fixture's -- F166 on #1. Tests that
+history instead of the fixture's -- F166 on claude-code-loop#1. Tests that
 subclass `_FixtureTree` get a throwaway source tree with `REPO_ROOT` repointed at
 it, and a Pages tree deliberately made a SIBLING of that root, because `run()`
 refuses Pages directories inside the source repo. `ProvenanceGitFixtureTests`
@@ -68,8 +68,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-# Load the publisher by path, as `test_mutate_verify.py` loads the mutation harness.
-# Deliberately NOT `sys.path.insert`: `discover` runs every module in one process, so a
+# Load the publisher by path. Deliberately NOT `sys.path.insert`: the test runner runs
+# every module in one process, so a
 # permanent entry would leave `tooling/` on the path for the whole session.
 # The filename is HYPHENATED, so it is not importable as a module name at all -- which is
 # the reason this loader is mandatory here rather than merely conventional. Do not "fix"
@@ -85,7 +85,7 @@ _spec.loader.exec_module(publish_to_pages)
 PublishError = publish_to_pages.PublishError
 UNATTRIBUTED_SYNC = publish_to_pages.UNATTRIBUTED_SYNC
 
-OURS = "claude-code-loop"
+OURS = "sportswear-esg-news-classifier"
 SIBLING = "claude-code-sessions"
 
 # Deliberately hostile to a formatter: trailing spaces, a tab, and a run of blank
@@ -99,34 +99,33 @@ _FRAGILE_BODY = (
     "Three blank lines above this one.\n"
 )
 
-#: The card's repo-relative path, settled at `posts/images/<slug>/` by #180
-#: (.claude/specs/decisions.md D014). Defined ONCE and interpolated into the
+#: The card's repo-relative path, settled at `posts/images/<slug>/` by claude-code-loop#180
+#: (claude-code-loop's D014). Defined ONCE and interpolated into the
 #: frontmatter below, because the fixture that creates the file and the post that
 #: points at it must agree -- and when they were two separate literals, a
 #: convention change updated the post and left the fixture behind. A `git grep`
 #: for the old path did not find the fixture either, because it built the path
 #: from `Path` segments rather than writing it out.
-_CARD_REL = "posts/images/team-you-didnt-hire/og-card.png"
+_CARD_REL = "posts/images/sustainability-review-launch/og-card.png"
 
 _FRONTMATTER = f"""---
 layout: post
-title: "The team you didn't hire"
-date: 2026-10-01 09:00:00-0700
-description: "Why the roles on a dev team outlived the people who filled them."
-categories: ["claude-code-loop"]
-tags: ["claude-code", "dev-loop", "foundation"]
-og_image: https://frederick-douglas-pearce.github.io/assets/img/team-you-didnt-hire-og.png
+title: "Introducing the Sportswear Sustainability Review"
+date: 2026-12-15 09:00:00-0800
+description: "A biweekly look at what the news says about sportswear brands' ESG record."
+categories: ["sportswear-sustainability-review"]
+tags: ["esg", "sustainability", "launch"]
+og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
 og_card_source: {_CARD_REL}
 featured: false
-claude_code_version_verified: v2.1.243
 humanizer_pass: v3.0.0
-claims_verified: 2026-10-01
+claims_verified: 2026-12-15
 ---
 """
 
 _GOOD_POST = _FRONTMATTER + _FRAGILE_BODY
 
-_POST_STEM = "2026-10-01-team-you-didnt-hire"
+_POST_STEM = "2026-12-15-sustainability-review-launch"
 _CARD_BYTES = b"\x89PNG\r\n\x1a\n-not-really-a-png-but-bytes-are-bytes"
 
 
@@ -214,7 +213,7 @@ class _FixtureTree(unittest.TestCase):
         return self.posts_dir / self.post.name
 
     def published_card(self) -> Path:
-        return self.assets_dir / "team-you-didnt-hire-og.png"
+        return self.assets_dir / "sustainability-review-launch-og.png"
 
 
 class TransformTests(_FixtureTree):
@@ -226,7 +225,7 @@ class TransformTests(_FixtureTree):
         plan = self.plan()
         self.assertEqual(
             sorted(p.name for p in plan),
-            ["2026-10-01-team-you-didnt-hire.md", "team-you-didnt-hire-og.png"],
+            ["2026-12-15-sustainability-review-launch.md", "sustainability-review-launch-og.png"],
         )
 
     def test_a_published_post_carries_none_of_the_stripped_fields(self) -> None:
@@ -236,7 +235,6 @@ class TransformTests(_FixtureTree):
         out = publish_to_pages.transform_bytes(fm, body).decode("utf-8")
         for field in (
             "og_card_source",
-            "claude_code_version_verified",
             "humanizer_pass",
             "claims_verified",
         ):
@@ -270,7 +268,7 @@ class TransformTests(_FixtureTree):
         second = self.repo / "posts" / "2026-10-02-second-post.md"
         second.write_text(
             _GOOD_POST.replace("2026-10-01", "2026-10-02")
-            .replace("team-you-didnt-hire", "second-post"),
+            .replace("sustainability-review-launch", "second-post"),
             encoding="utf-8",
         )
         # The FIRST post is fully valid; only the second's card is missing.
@@ -381,7 +379,7 @@ class NamespaceGuardSeamTests(_FixtureTree):
         # The needle must be the branch's OWN discriminator. "rename this post's
         # slug" is not: it is a substring of all three refusals, two of which say
         # "do NOT rename" -- so asserting it passes whichever branch fired, which
-        # is the polarity-blind shape tests/CLAUDE.md warns about.
+        # is the polarity-blind shape claude-code-loop's tests/CLAUDE.md warns about.
         msg = self._refusal(SIBLING)
         self._assert_names(
             msg,
@@ -505,7 +503,7 @@ class ProvenanceGitFixtureTests(unittest.TestCase):
         self.assertIs(publish_to_pages.git_pages_owner(self.a), UNATTRIBUTED_SYNC)
 
     def test_a_drifted_sibling_subject_is_unattributable_not_walked_past(self) -> None:
-        # The source repo's #200: the walk used to skip a sync whose subject did
+        # The source repo's claude-code-loop#200: the walk used to skip a sync whose subject did
         # not parse and keep going to an older sync of OURS, which then read as
         # ours and the overwrite proceeded silently.
         self._sync(self.a, "v1\n", OURS)
@@ -578,7 +576,7 @@ class SubjectParsingTests(unittest.TestCase):
     def test_it_reads_the_repo_out_of_a_well_formed_subject(self) -> None:
         self.assertEqual(
             publish_to_pages.sync_source_repo(
-                "chore(sync): publish posts from claude-code-loop@abc1234"
+                "chore(sync): publish posts from sportswear-esg-news-classifier@abc1234"
             ),
             OURS,
         )
@@ -730,8 +728,7 @@ class SyncCouplingTests(unittest.TestCase):
     `--source-repo` anywhere on a line, and `git commit` and `SOURCE_REPO:` only at
     the start of one. Removing or respelling a checked line fails; a commit or
     identity ADDED in another spelling (`git -C ... commit`, `git -c user.name=...`)
-    is not seen at all. That is append-class, and `tests/CLAUDE.md` assigns it to
-    review.
+    is not seen at all. That is append-class, and is left to review.
 
     Only OUR half. Each sibling's half is written by its own repo's workflow, which
     no test here can read.

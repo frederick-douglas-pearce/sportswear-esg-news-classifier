@@ -11,12 +11,12 @@ draft reveals whether it ran.
 needs judgment a pattern-matching lint cannot supply, and a lint that fires on
 load-bearing uses trains the writer to write around it, which is worse than no
 lint. So `humanizer_pass` is an attestation, and this guard only enforces that
-one was made. Ported from `claude-code-sessions`' `tooling/check-humanizer-pass.py`
-(#182), which records the worked case behind that argument.
+one was made. Ported from `claude-code-loop`, which ported it from `claude-code-sessions`'
+`tooling/check-humanizer-pass.py` (claude-code-loop#182), which records the worked case behind that argument.
 
 **This is not the enforcing check.** `tests/test_posts_frontmatter.py` already
 requires `humanizer_pass` on every post and rejects a malformed value, under the
-required `test-suite` check. What this guard adds is a per-post report, a remedy
+required `test` check (`ci.yml`). What this guard adds is a per-post report, a remedy
 message, and the **count of declined passes**: `none` keeps a post green without
 claiming work that never happened, and the number of them is debt someone can act
 on. The value grammar is `tooling/attestation.py`'s, which the contract checker

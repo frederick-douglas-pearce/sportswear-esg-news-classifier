@@ -3,9 +3,11 @@ name: Pages sync
 # Publishes posts/ (and each post's OG card) from this repo to the separate
 # Jekyll Pages repo. The transform, OG-card resolution, and content-compare live
 # in tooling/publish-to-pages.py; this Action owns auth + the reconcile-retry
-# push to a shared branch. Ported from `us-presidential-vote-analysis`, which
-# ported it from `claude-code-sessions`. All three publish into the SAME Pages
-# site, and this repo makes the THIRD.
+# push to a shared branch. Ported unchanged in logic from `claude-code-loop`,
+# which ported it from `us-presidential-vote-analysis`, which ported it from
+# `claude-code-sessions`. All four publish into the SAME Pages site; this repo is
+# the FOURTH, and also writes the site's daily ESG feed from its `website_export`
+# agent workflow (commits `Update ESG news feed - <date>`, feed files only).
 #
 # TWO STRINGS IN THIS FILE ARE A CROSS-REPO API, not local style: the commit
 # author `pages-sync[bot]` and the subject
@@ -29,11 +31,11 @@ on:
     branches: [main]
     paths:
       - "posts/**"
-      # NOT "social/images/**", which the source repo also watches: `social/` is
+      # NOT "social/images/**", which the older sibling repos watch: `social/` is
       # gitignored in THIS repo (see .gitignore), so that path can never change
       # in a push event here. Dropped deliberately rather than carried as a dead
-      # filter. #180 settled this repo's cards at `posts/images/<slug>/`, which
-      # the "posts/**" filter above already covers, so no path was added --
+      # filter. Cards live at `posts/images/<slug>/` (as in claude-code-loop#180),
+      # which the "posts/**" filter above already covers, so no path was added --
       # `social/` stays wholly gitignored and can never hold a card.
   workflow_dispatch:
     inputs:
@@ -53,12 +55,12 @@ permissions:
 # when multi-branch lands, key this on the target branch so distinct targets
 # don't serialize against each other — group: pages-sync-${{ matrix.branch }}.)
 #
-# Note this group is per-REPO: it cannot serialize against EITHER sibling's sync
-# (`claude-code-sessions`, `us-presidential-vote-analysis`) or the Pages repo's
-# own daily ESG cron. Cross-writer races are handled by the reconcile-retry loop
-# below, not by this key -- and a third publisher raises the race rate against a
-# fixed MAX_PUSH_ATTEMPTS budget, so that loop matters more here than it did
-# upstream, not less.
+# Note this group is per-REPO: it cannot serialize against any sibling's sync
+# (`claude-code-sessions`, `us-presidential-vote-analysis`, `claude-code-loop`) or
+# this repo's own daily ESG feed export, which pushes from a local worktree, not
+# from Actions. Cross-writer races are handled by the reconcile-retry loop below,
+# not by this key -- and a fourth publisher raises the race rate against a fixed
+# MAX_PUSH_ATTEMPTS budget. (The feed export itself has no retry: #316.)
 concurrency:
   group: pages-sync
   cancel-in-progress: false
@@ -243,8 +245,8 @@ jobs:
           commit_msg="chore(sync): publish posts from ${SOURCE_REPO}@${GITHUB_SHA:0:7}"
           git commit -m "${commit_msg}"
 
-          # Pages main has OTHER automated writers (the daily ESG cron, and
-          # both sibling syncs). An event-triggered push has no
+          # Pages main has OTHER automated writers (this repo's daily ESG feed
+          # export, and the three sibling syncs). An event-triggered push has no
           # 'next run' to reconcile a lost race, so on rejection: fetch + reset to
           # the moved tip, RE-TRANSFORM against it (content-compare authoritative
           # at push time — no stale bytes and no rebase-replay conflict),
