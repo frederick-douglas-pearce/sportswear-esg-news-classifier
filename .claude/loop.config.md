@@ -16,13 +16,13 @@ See `${CLAUDE_PLUGIN_ROOT}/skills/dev-loop/loop-engine.md` for the operating pro
 
 | Parameter | Value | Notes |
 |-----------|-------|-------|
-| `BACKLOG_SOURCE` | GitHub milestone **`eval-calibration`** | `gh issue list --milestone eval-calibration --state open` **is** the roster — do not write the answer down beside it. The previous binding carried a fixed enumeration from 2026-09-06 until 2026-09-17; by then it named a closed issue as the live instance and omitted most of the backlog, because a milestone grows every time an iteration files deferrals. **One row is never work:** #152, the epic tracker, carried terminal per §3. ⚠ **This milestone is one of two carriers of the roster, and they drift.** An issue is selectable only with *both* the milestone and a row in `LEDGER_ROOT/eval-calibration/queue.md`, and nothing enforces the pair: on the previous milestone, #99–#105 and #107 had neither until a curation pass on 2026-09-17 rostered them. Reconcile in **both** directions at each curation pass; a mismatch is a finding, not a cue to rebuild one carrier from the other. ⏸ **`silent-success` (epic #72) is paused, not closed** (2026-09-27 amendment on #72). Its queue stays in `LEDGER_ROOT/silent-success/queue.md` with its rows `deferred` and a note to restore them. To resume it, rebind this row and `PRIORITY_LABELS` back through a human-merged PR. |
+| `BACKLOG_SOURCE` | GitHub milestone **`sportswear-sustainability-review`** | `gh issue list --milestone sportswear-sustainability-review --state open` **is** the roster — do not write the answer down beside it. An earlier binding carried a fixed enumeration from 2026-09-06 until 2026-09-17; by then it named a closed issue as the live instance and omitted most of the backlog, because a milestone grows every time an iteration files deferrals. **One row is never work:** #309, the epic tracker, carried terminal per §3. ⚠ **This milestone is one of two carriers of the roster, and they drift.** An issue is selectable only with *both* the milestone and a row in `LEDGER_ROOT/sportswear-sustainability-review/queue.md`, and nothing enforces the pair: on an earlier milestone, #99–#105 and #107 had neither until a curation pass on 2026-09-17 rostered them. Reconcile in **both** directions at each curation pass; a mismatch is a finding, not a cue to rebuild one carrier from the other. ⏸ **`eval-calibration` (epic #152) is paused, not closed** (2026-12-02 amendment on #152; it resumes at #241 and #243). Its queue stays in `LEDGER_ROOT/eval-calibration/queue.md` with a note to restore it. ⏸ **`silent-success` (epic #72) is paused, not closed** (2026-09-27 amendment on #72). Its queue stays in `LEDGER_ROOT/silent-success/queue.md` with its rows `deferred` and a note to restore them. To resume either, rebind this row and `PRIORITY_LABELS` back through a human-merged PR. |
 | `SCOPE_AGENT` | the **`pm`** subagent | user-global; scope/priority/requirements. |
 | `DESIGN_AGENT` | the **`architect`** subagent | user-global. **Two uses.** (1) Reviews plans pre-implementation — the architect gate in §2 — and **records that outcome in `.claude/specs/decisions.md`** as the next `## D0NN:` entry — that file, not issue comments, is this project's decision surface (the engine's Resume step asks which surface a project uses). (2) **Rules on scope when a BLOCKING code-review finding raises a design question, and stops for you with that ruling attached** (dev-loop 0.3.0, #114). Use (2) is a second gate the engine makes due, **not this file**: `ARCHITECT_TRIGGERS` does not bound it, it fires on every route at whatever round the finding arises, and no value here switches it off — absent, `—` or `TODO`, the stop still fires with no ruling attached. ⚠ **The `D0NN:` rule above is scoped to use (1).** A scope ruling stops for you rather than deciding, so whether it becomes a D-entry is yours to say — the loop should not write one unprompted. The engine's Gate table is the authoritative list of every gate this binding staffs. **Never delete this row.** |
 | `CODE_REVIEW` | parallel finder subagents over `git diff main...HEAD` **+ the issue's acceptance criteria**, angles chosen per the diff's risk surface, then a pass confirming each finding | The orchestrator runs this itself. `/code-review <effort>` is model-invocable and could be bound instead; the fan-out is preferred here because this repo's risk surface is unusually heterogeneous (workflow control flow, cron boundaries, LLM output parsing, SQL) and per-lens attribution is worth more than a flat finding list. |
 | `SECURITY_REVIEW` | the **`/security-review`** skill (local, model-invocable), scoped per §4 | No labeled security workflow exists; `.github/workflows/` holds `ci.yml`, `deploy.yml`, `monitoring.yml`. Local path only. |
 | `VERIFY` | the affected entry point's **dry-run**, where it has one — e.g. `uv run python scripts/collect_news.py --dry-run --max-calls 5`, `uv run python scripts/label_articles.py --dry-run --batch-size 5`. Where the change is a scheduled workflow, run that workflow and **read its recorded status**, not its exit code | ⚠ **This repo's whole epic is that exit codes lie** (#72). A `VERIFY` that accepts a zero exit reproduces the defect under review. Verify the *output* — rows written, status recorded, feed non-empty. |
-| `PRIORITY_LABELS` | ⚠ **the `priority:*` labels do not order this backlog.** Selection order is the **`Issues (build order)` list in #152's body**, as amended — a later comment on #152 may revise it and **the most recent amendment wins**. Read it at selection; do not cache it here. Issues that share one line of the list are ordered by `Depends on:`/`Blocked by`, then issue-number ascending. An issue on the milestone that the list does not name has no position: surface it at curation and let the human place it | The labels `priority:high\|medium\|low` exist in the repo and are set on some milestone rows, but they describe an issue rather than its position. They can disagree with the list: a `priority:low` row can sit ahead of a `priority:high` one when the order carries a dependency. The engine's selection step assumes a *label* ordering, but this backlog keeps its order in the epic instead. Treat the list as authoritative and re-read it at selection rather than trusting an earlier copy, because the human owns it and can amend it by comment. |
+| `PRIORITY_LABELS` | ⚠ **the `priority:*` labels do not order this backlog.** Selection order is the **`Build order` list in #309's body**, as amended — a later comment on #309 may revise it and **the most recent amendment wins**. (While `eval-calibration` was bound, the order was the `Issues (build order)` list in #152's body; restore that clause with the rebinding.) Read it at selection; do not cache it here. Issues that share one line of the list are ordered by `Depends on:`/`Blocked by`, then issue-number ascending. An issue on the milestone that the list does not name has no position: surface it at curation and let the human place it | The labels `priority:high\|medium\|low` exist in the repo and are set on some milestone rows, but they describe an issue rather than its position. They can disagree with the list: a `priority:low` row can sit ahead of a `priority:high` one when the order carries a dependency. The engine's selection step assumes a *label* ordering, but this backlog keeps its order in the epic instead. Treat the list as authoritative and re-read it at selection rather than trusting an earlier copy, because the human owns it and can amend it by comment. |
 | `ARCHITECT_TRIGGERS` | see §2 | |
 | `SOURCE_LAYOUT` | see §3 | |
 | `TEST_CMD` | `uv run pytest` | The required CI check runs `uv run pytest --tb=short --junitxml=junit.xml`; the plain form is the local equivalent. |
@@ -66,6 +66,13 @@ orchestrator is unsure. Skip for pure `docs/` and `README` edits.
 - **A change to the labeling or prompt contract** (`prompts/labeling/`, LLM output parsing). Output
   shape changes are silently absorbed by permissive parsers and surface as label drift much later.
 - **A schema or migration change** (`migrations/`).
+- **A change to what a published post can contain or how it reaches the Pages site**
+  (`tooling/publish-to-pages.py`, `.github/workflows/pages-sync.yml`, the post frontmatter
+  contract). The publisher writes into another repository that three other publishers and the
+  daily feed export share, and a published post cannot be quietly withdrawn.
+- **A change to the digest data pack's schema or the digest prompt contract**
+  (`scripts/build_digest_pack.py`, `prompts/digest/`). The next issue reads the previous issue's
+  pack as published, so a schema change breaks the trends section across issues.
 - **A change that would require the engine to know something project-specific.** That is the signal
   to introduce a new `CAPS` parameter here instead.
 
@@ -78,7 +85,14 @@ orchestrator is unsure. Skip for pure `docs/` and `README` edits.
   is pytest. `migrations/`, `models/`, `mlruns/`, `prompts/`, `queries/` are supporting artifacts.
 
 - **`code` route (default):** anything under `src/`, `scripts/`, `tests/`, `migrations/`,
-  `prompts/`, `.github/`, or `Dockerfile`/`docker-compose.yml`. Full pipeline, all gates.
+  `prompts/`, `.github/`, `tooling/`, `.claude/skills/`, or `Dockerfile`/`docker-compose.yml`, and
+  the Prettier pins (`package.json`, `package-lock.json`). Full pipeline, all gates.
+
+- **Posts (`posts/`) are not a `docs` change.** A post is published to the Pages site on merge, and
+  its claims are checked against the issue's data pack (`claims_verified`) and its prose by the
+  humanizer pass (`humanizer_pass`), both human attestations. The loop may prepare a post PR but
+  never sets either attestation; route a row that adds a post `code` so the guards and the human
+  merge gate apply.
 
 - **`research` route — notebooks and data artifacts.** `notebooks/`, and analysis whose output is a
   finding rather than shipped behavior. ⚠ **A notebook is not a `docs` change**: `.ipynb` is JSON
@@ -92,7 +106,8 @@ orchestrator is unsure. Skip for pure `docs/` and `README` edits.
   main").
 
 - **`stub-defer` marker:** an **epic tracker** issue — title beginning `Epic:` — is not a work row.
-  Carry it terminal (`deferred`); the loop does not close epics. **#72 and #152 are such rows.**
+  Carry it terminal (`deferred`); the loop does not close epics. **#72, #152 and #309 are such
+  rows.**
 
 - **Data files are never AC evidence on their own.** `data/*.jsonl` is timestamped run output and
   churns constantly. A criterion is satisfied by the code that produces the file, not by the file.
@@ -127,7 +142,9 @@ here and the local `/security-review` path is the whole story.
   and LLM responses in `src/labeling/`. Scraped HTML and model output are both untrusted input;
 - **SQL construction** anywhere, and `migrations/`;
 - **`Dockerfile`, `docker-compose.yml`, `.github/workflows/deploy.yml`** — the deployed surface;
-- **`scripts/backup_db.sh`** and any cron-invoked shell.
+- **`scripts/backup_db.sh`** and any cron-invoked shell;
+- **`.github/workflows/pages-sync.yml` and `tooling/publish-to-pages.py`** — a fine-grained PAT
+  (`PAGES_SYNC_TOKEN`) and a cross-repository push to the Pages site.
 
 **Skip** for changes confined to `tests/`, `notebooks/`, `docs/`, `social/`, `README.md`,
 `CLAUDE.md`, `CONTRIBUTING.md`. Journal the skip and why.
@@ -167,6 +184,10 @@ test names and docstrings, `CHANGELOG`, `.claude/specs/decisions.md`, PR bodies,
 writes into.** That covers `~/.esg-agent/history/`, `data/*.jsonl`, `logs/`, `mlruns/`, archived run
 YAMLs, test counts, coverage figures and type-checker error counts. Say what changed. Do not say how
 many, how often, since when, or what it was that caused it.
+
+**A post body is not one of these surfaces.** The digest's counts come from its data pack and are
+checked against it by a person (`claims_verified`); this rule governs what the loop writes *about*
+its own changes, not the series' content.
 
 **If you cannot state it without a quantity or a cause, state less.** Deletion is always available
 and always in the safe direction; an unstated quantity misleads nobody. This is the disposition to
