@@ -142,11 +142,12 @@ class TestWorkflowShape:
         assert "continue-on-error" not in _workflow()["jobs"]["sync"]
 
     def test_no_later_step_runs_after_a_refusal(self) -> None:
-        # Every later step relies on the implicit success() condition; a status
-        # function in its `if:` would run it after the guard refused.
+        # Every later step relies on the implicit success() condition, which Actions
+        # adds only when an `if:` names no status function. Any status function in
+        # it, success() included (`success() || ...`), could run it after a refusal.
         for step in _steps()[1:]:
             condition = str(step.get("if", ""))
-            assert not re.search(r"\b(always|failure|cancelled)\s*\(", condition), step.get("name")
+            assert not re.search(r"\b(success|always|failure|cancelled)\s*\(", condition), step.get("name")
 
     def test_no_secret_is_referenced_before_or_in_the_guard(self) -> None:
         # Nothing at workflow or job level, and nothing in the guard itself, names

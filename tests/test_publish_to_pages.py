@@ -26,7 +26,7 @@ the outcome-shaped hole claude-code-loop's `tests/CLAUDE.md` is about, and it is
 `us-presidential-vote-analysis` MEASURED it. Swapping `%cn` for `%an` left its whole suite green,
 and so did dropping the pathspec. Both mutations restore a silent cross-publisher
 overwrite. Tier 2 is what notices. (No test count is quoted: the figure carried
-over from the source was already stale against the file it named.)
+over from `us-presidential-vote-analysis` was already stale against the file it named.)
 
 *Tier 3* (`ProductionWiringTests`) drives `run()` and `main()` with NO
 `pages_owner` against a real history, because Tiers 1 and 2 each stop at one side
@@ -514,7 +514,7 @@ class ProvenanceGitFixtureTests(unittest.TestCase):
     def test_the_read_uses_the_author_not_the_committer(self) -> None:
         # A sync commit that was rebased or cherry-picked keeps its AUTHOR and
         # gains a new COMMITTER. Reading %cn re-classifies it, which restores the
-        # silent overwrite -- and did so with the source's whole suite green.
+        # silent overwrite -- and did so with `us-presidential-vote-analysis`'s whole suite green.
         self.a.write_text("v1\n", encoding="utf-8")
         _git(self.pages, "add", str(self.a))
         _git(

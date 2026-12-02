@@ -1,4 +1,4 @@
-"""`publish-to-pages.py --dry-run` on an empty `posts/` and on a fixture post (#310).
+"""`pages-sync`'s `detect` step on an empty `posts/`, and `publish-to-pages.py --dry-run` on a fixture post (#310).
 
 Two different things run, so two different checks:
 

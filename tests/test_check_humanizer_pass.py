@@ -136,7 +136,7 @@ class ValueTests(_PostTree):
         self.assert_complains(self.run_guard(post), "`humanizer_pass: predates` is not")
 
     def test_malformed_values_are_rejected(self) -> None:
-        # The source guard accepts the first three; the contract rejects all five, and
+        # claude-code-sessions' guard accepts the first three; the contract rejects all five, and
         # the guard must not be the weaker of the two checks on the grammar (claude-code-loop#182's AC5).
         for value in ("3.0.0", "v3.0", "v3.0.0 # 2026-10-01", "yes", "true"):
             with self.subTest(value=value):
@@ -223,7 +223,7 @@ class SelectionTests(_PostTree):
         self.assertNotIn("2026-10-01-bad", out)
 
     def test_an_empty_posts_dir_exits_zero_and_says_so(self) -> None:
-        """Pinned deliberately: this is the repo's state today, and the source exits 1.
+        """Pinned deliberately: this is the repo's state today, and claude-code-sessions' guard exits 1.
 
         A green run on an empty `posts/` means there was nothing to check, never that
         the guard works; the cases above are what show it can fail.
