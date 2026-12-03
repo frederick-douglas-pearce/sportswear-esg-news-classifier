@@ -3,8 +3,10 @@ name: Pages sync
 # Publishes posts/ (and each post's OG card) from this repo to the separate
 # Jekyll Pages repo. The transform, OG-card resolution, and content-compare live
 # in tooling/publish-to-pages.py; this Action owns auth + the reconcile-retry
-# push to a shared branch. Ported unchanged in logic from `claude-code-loop`,
-# which ported it from `us-presidential-vote-analysis`, which ported it from
+# push to a shared branch. Ported from `claude-code-loop` with its logic
+# unchanged except #318's hardening (no persisted credentials, the PAT scoped
+# to push and fetch, the concurrency key; D051), which a re-port must keep.
+# Loop ported it from `us-presidential-vote-analysis`, which ported it from
 # `claude-code-sessions`. All four publish into the SAME Pages site; this repo is
 # the FOURTH, and also writes the site's daily ESG feed from its `website_export`
 # agent workflow (commits `Update ESG news feed - <date>`, feed files only).
@@ -20,9 +22,15 @@ name: Pages sync
 # the Pages repo ONLY, then add it as the secret PAGES_SYNC_TOKEN inside a GitHub
 # Environment named `pages-sync` (Settings -> Environments). Those two names are
 # matched literally by this file; the PAT's own name is a display label nothing
-# reads. The token is never echoed; it is consumed by the preflight's presence
-# check and by the Pages checkout, and only the checkout persists it.
-# Without it, a run with nothing to publish still exits green (the
+# reads. The token is never printed in clear and never persisted: it reaches
+# the preflight's presence check, the Pages clone (which keeps no copy), and
+# the Publish step, which unsets it so no child process inherits it and hands
+# it only to `git push` and the reconcile `git fetch`. That guards against
+# accidents (an `env` dump, a subprocess that logs its environment), not
+# against hostile code: a same-user process in that step can still read the
+# shell's starting environment from /proc/<pid>/environ. The boundary against
+# hostile code is that only reviewed `main` runs in the `pages-sync`
+# environment (D051). Without the token, a run with nothing to publish still exits green (the
 # `detect` step gates the preflight), while a run with a real post to publish
 # fails loud. Full runbook: posts/README.md.
 
@@ -51,9 +59,25 @@ permissions:
   contents: read
 
 # Serialize syncs so two runs can't race each other onto Pages main. Let an
-# in-flight publish finish rather than cancelling it mid-push. (Forward-compat:
-# when multi-branch lands, key this on the target branch so distinct targets
-# don't serialize against each other — group: pages-sync-${{ matrix.branch }}.)
+# in-flight publish finish rather than canceling it mid-push.
+#
+# GitHub keeps at most one PENDING run per group and cancels the older pending
+# run when another arrives. So the key separates runs that can publish (on main,
+# not a dry-run dispatch) from runs that cannot: a dry run, or a dispatch from
+# another ref that the guard step will refuse, lands in `pages-sync-dry-run` and
+# can never replace a pending real publish. The group is fixed when the run is
+# created, before the guard runs, which is why it names the ref too. Actions
+# compares strings ignoring case, and has no case-sensitive comparison, so a
+# dispatch from a branch named `Main` would land in the publish group (the
+# guard still refuses it): an accepted gap (D051).
+#
+# A newly triggered publish replacing a pending one is harmless: it checks out
+# a later main, which carries the older run's posts. A RE-RUN is not: it keeps
+# its original github.sha, so re-running an old failed publish can cancel a
+# pending newer one and republish older content. Dispatch from main instead
+# (posts/README.md; a guard is #320). (Forward-compat: multi-branch would key
+# on the target branch, at job level, where `matrix` is available; it is not
+# available in a workflow-level group.)
 #
 # Note this group is per-REPO: it cannot serialize against any sibling's sync
 # (`claude-code-sessions`, `us-presidential-vote-analysis`, `claude-code-loop`) or
@@ -62,7 +86,7 @@ permissions:
 # not by this key -- and a fourth publisher raises the race rate against a fixed
 # MAX_PUSH_ATTEMPTS budget. (The feed export itself has no retry: #316.)
 concurrency:
-  group: pages-sync
+  group: pages-sync-${{ github.ref == 'refs/heads/main' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'publish' || 'dry-run' }}
   cancel-in-progress: false
 
 env:
@@ -106,9 +130,12 @@ jobs:
           fi
 
       - name: Checkout source (this repo)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           path: source
+          # Nothing in this job talks to this repo after the clone, and the
+          # publisher reads files under this tree by frontmatter path.
+          persist-credentials: false
 
       # Runs BEFORE the PAT preflight on purpose: the token is only needed to
       # push, so "no posts yet" must not require one. The push trigger's
@@ -144,7 +171,7 @@ jobs:
 
       - name: Checkout Pages repo
         if: ${{ steps.detect.outputs.found == 'true' }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           repository: ${{ env.PAGES_REPO }}
           ref: ${{ env.PAGES_BRANCH }}
@@ -159,13 +186,14 @@ jobs:
           # after one of our own publishes is us. The sibling's cards would then
           # be overwritten with no refusal. See tooling/publish-to-pages.py.
           fetch-depth: 0
-          # persist-credentials (default true) stores the PAT in pages/.git/config
-          # for the push below. NEVER cat that file, dump `env`, or upload the
-          # workspace as an artifact — that is the only place the token lives.
+          # The PAT authenticates the clone only; checkout removes it afterwards,
+          # so no later step (setup-python, the publisher) can read it from disk.
+          # The Publish step authenticates its own push and fetch.
+          persist-credentials: false
 
       - name: Set up Python
         if: ${{ steps.detect.outputs.found == 'true' }}
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -175,9 +203,30 @@ jobs:
           # Explicit: only a dispatch with the box ticked is a dry run. On a push
           # event `inputs.dry_run` is null, so this evaluates to false (publish).
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          # Unset by the script (below), so no child process
+          # of this step inherits it; it stays readable from the shell's
+          # /proc/<pid>/environ. NEVER dump `env` in this step.
+          PAGES_SYNC_TOKEN: ${{ secrets.PAGES_SYNC_TOKEN }}
         run: |
+          # Deny by default: keep the PAT in an unexported shell variable and
+          # take it out of the environment children inherit. Only git_remote
+          # (push and the reconcile fetch) is handed a credential. Never
+          # `export` these variables or `set -a` here.
+          pages_token="${PAGES_SYNC_TOKEN-}"
+          unset PAGES_SYNC_TOKEN
           set -euo pipefail
           shopt -s nullglob
+
+          # Authenticates one git command through GIT_CONFIG_* environment on
+          # that command alone: nothing is written to .git/config, and the
+          # header is not in any process's argv. auth_b64 is assigned only after
+          # the dry-run exit below, so under `set -u` a dry run cannot reach it.
+          git_remote() {
+            GIT_CONFIG_COUNT=1 \
+              GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth_b64}" \
+              git "$@"
+          }
 
           SOURCE="${GITHUB_WORKSPACE}/source"
           PAGES="${GITHUB_WORKSPACE}/pages"
@@ -199,9 +248,10 @@ jobs:
           # each reconcile so content-compare is evaluated against the CURRENT
           # Pages tip, not the checkout-time tip. REPO_ROOT inside the script is
           # derived from its own path (= $SOURCE), so og_card_source resolves
-          # there regardless of this CWD.
+          # there regardless of this CWD. `env -u` is belt and braces: the token
+          # was already unset above.
           transform_and_stage() {
-            python3 "${SOURCE}/tooling/publish-to-pages.py" "${posts[@]}" \
+            env -u PAGES_SYNC_TOKEN python3 "${SOURCE}/tooling/publish-to-pages.py" "${posts[@]}" \
               --posts-dir  "${PAGES}/${PAGES_POSTS_DIR}" \
               --assets-dir "${PAGES}/${PAGES_ASSETS_DIR}" \
               --source-repo "${SOURCE_REPO}"
@@ -240,6 +290,17 @@ jobs:
             exit 0
           fi
 
+          # The push credential, built only now that a push will happen.
+          # `printf` (a builtin, so the token is in no argv) adds no newline,
+          # and `-w0` stops GNU base64 wrapping at 76 columns: a PAT is long
+          # enough to wrap, and a wrapped header fails auth on the first push.
+          # The runner masks base64 forms of the secret on its own; masking the
+          # whole encoded header too covers its `x-access-token:` prefix. Mask
+          # before the first git_remote call.
+          auth_b64="$(printf '%s' "x-access-token:${pages_token}" | base64 -w0)"
+          unset pages_token
+          echo "::add-mask::${auth_b64}"
+
           git config user.name  "pages-sync[bot]"
           git config user.email "pages-sync[bot]@users.noreply.github.com"
           commit_msg="chore(sync): publish posts from ${SOURCE_REPO}@${GITHUB_SHA:0:7}"
@@ -252,14 +313,14 @@ jobs:
           # at push time — no stale bytes and no rebase-replay conflict),
           # re-commit, and retry. Bounded, then fail LOUD.
           attempt=1
-          until git push origin "HEAD:${PAGES_BRANCH}"; do
+          until git_remote push origin "HEAD:${PAGES_BRANCH}"; do
             if [ "${attempt}" -ge "${MAX_PUSH_ATTEMPTS}" ]; then
               echo "::error::pages-sync: push to ${PAGES_REPO}@${PAGES_BRANCH} failed after ${MAX_PUSH_ATTEMPTS} attempts. POST NOT PUBLISHED — investigate the Pages branch."
               exit 1
             fi
             echo "Push rejected (attempt ${attempt}/${MAX_PUSH_ATTEMPTS}); reconciling with ${PAGES_BRANCH} and retrying…"
             sleep "$((attempt * 5))"
-            if ! git fetch origin "${PAGES_BRANCH}"; then
+            if ! git_remote fetch origin "${PAGES_BRANCH}"; then
               echo "::error::pages-sync: could not fetch ${PAGES_BRANCH} to reconcile. POST NOT PUBLISHED."
               exit 1
             fi

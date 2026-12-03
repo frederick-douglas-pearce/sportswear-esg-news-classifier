@@ -38,11 +38,16 @@ jobs:
   prettier:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          # setup-node v7, as the Pages site uses. Node 22 is a supported LTS
+          # (Node 20 is past end of life); the site's Prettier job pins no Node,
+          # and Prettier's output does not depend on the Node major.
+          node-version: 22
           cache: npm
 
       # Install from the lockfile, and pin the formatter to the EXACT versions
