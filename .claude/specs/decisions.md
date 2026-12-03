@@ -3689,3 +3689,45 @@ already read the sale-listing boundary as noisy under v1.14.0's one-sentence rul
 **Consequences.** The sale-listing boundary stays the noisiest class; a later relabel's spot-check
 should sample sale pieces deliberately. The guard-comment rows stay a follow-up if v1.15.0 still
 labels them Social. #290's rulings are not yet stated in a production prompt.
+
+## D050: Port claude-code-loop's Publishing Machinery With Its Logic Unchanged, as the Site's Fourth Publisher (#310)
+
+**Date:** 2026-12-02. **Status:** accepted (architect review 2026-12-02: approve with changes; the
+owner approved the plan the same day).
+
+**Context.** The Sportswear Sustainability Review (#309) ships posts to the Pages site the way the
+three sibling series do. #310 ports loop's publisher, guards, workflows and tests.
+
+**Decision.**
+1. The publisher, guards and workflows keep loop's logic. Only prose and the frontmatter field set
+   change. `_SYNC_SUBJECT` and `_SYNC_AUTHOR` stay byte-identical: the sibling repos' namespace
+   guards parse the subject and author our syncs write, so they are a cross-repo API.
+   `_PROVENANCE_FORMAT` stays loop's too, as the security-relevant local read of that API. The daily feed
+   export's commits (`Update ESG news feed - <date>`, feed paths only) are non-sync writers outside
+   `_posts/` and `assets/img/`, which the guard skips.
+2. Frontmatter contract for this series: loop's closed, all-required set without
+   `claude_code_version_verified`; category exactly `["sportswear-sustainability-review"]`; one kind
+   tag of `{launch, digest}` (`trends` becomes a topic tag). No provenance field is reserved now;
+   #312 adds one by editing both `_REQUIRED_FIELDS` and `DROP_FIELDS`, and decides required-for-digest
+   against `none` for the launch post.
+3. The AC that `pages-sync` refuses a non-dry-run dispatch from another ref is tested on both
+   halves: the guard's bash under `bash -e`, and the Actions side (the guard's and the Publish
+   step's `DRY_RUN` expressions are identical, the push trigger is `main` only, the guard is the
+   first step with no `if:`). The environment's deployment-branch restriction is the real boundary
+   and is an owner setting no test covers.
+4. Root `LICENSE` (MIT) and `LICENSE-prose.md` (CC BY 4.0 for `posts/`) both state that third-party
+   article text and excerpts in this repo and in posts are not licensed by it.
+5. `AI-DISCLOSURE.md` describes only what exists at merge; the prompt-drafted digest body is added
+   with #312.
+6. Prettier is pinned to the site's current versions (3.9.10, plugin-liquid 1.11.4), not the 3.9.6
+   the plan recorded.
+
+**Consequences.** The feed export's push has no retry, and the architect reads a failed
+non-fast-forward push as sticky; that is a separate issue (#316), not this port. The publishing
+tests run under `uv run pytest` with the rest of the suite.
+
+Code review of the port (PR #317) found inherited hardening gaps. By the architect's scope ruling
+and the owner's decision they stay out of this port, which keeps loop's logic: the workflow-side
+fixes (persisted credentials, action majors, dry-run concurrency) are #318, which blocks the first
+post (#314); the publisher-logic fixes (card path restricted to `posts/images/`, symlinked
+destinations) go upstream as claude-code-loop#432 and are re-ported here.

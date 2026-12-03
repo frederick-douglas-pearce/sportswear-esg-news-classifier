@@ -1,0 +1,43 @@
+SCOPE OF THIS LICENSE
+
+For the purposes of this license, "the Software" -- defined below as "this software and
+associated documentation files" -- comprises everything in this repository EXCEPT the
+top-level posts/ directory and everything under it. What is excepted here is licensed
+under CC BY 4.0 instead; see LICENSE-prose.md, beside this file at the repository root.
+
+The two grants cut at the same directory, so no file in this repository is left
+unassigned and none is covered by both.
+
+THIRD-PARTY MATERIAL
+
+Either license grants rights only in material the copyright holder named below owns.
+This repository collects and labels news coverage, so it also holds material that
+belongs to others: the text of news articles, and titles, excerpts and quotations
+taken from them, wherever they appear -- for example in data/, in
+prompts/labeling/eval_cases/, in files the collection and labeling scripts write
+(and the digest scripts, once added), and quoted in posts. That material remains its publishers' and
+authors', and neither this license nor LICENSE-prose.md licenses it.
+
+----------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 Frederick Douglas Pearce
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

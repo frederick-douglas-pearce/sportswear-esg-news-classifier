@@ -52,6 +52,7 @@ dependencies = [
 dev = [
     "pytest>=8.0",
     "pytest-cov>=4.0",
+    "pyyaml>=6.0",  # tests/test_pages_sync_guard.py and test_publish_dry_run.py parse pages-sync.yml (#310)
 ]
 
 [project.scripts]

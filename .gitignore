@@ -96,3 +96,12 @@ data/evaluation/comparisons/
 # has. Scoped deliberately -- `.claude/specs/`, the skills and `loop.config.md`
 # are committed on purpose, so do not widen this to `.claude/*`.
 .claude/worktrees/
+
+# Publishing machinery (#310): Prettier's node_modules, and the OG-card renderer's
+# reproducible intermediates (only posts/images/<slug>/og-card.png is committed)
+node_modules/
+posts/images/**/og-card.svg
+posts/images/**/og-card@2x.png
+tooling/og-card.svg
+tooling/og-card@2x.png
+tooling/og-card.png

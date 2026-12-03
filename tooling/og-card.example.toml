@@ -1,0 +1,45 @@
+# Example OG-card brief -- the schema, not this series' specimen frame.
+#
+# A real brief lives beside its card at `posts/images/<slug>/og-card.toml` and is
+# committed, so a card can be re-rendered after a title edit without re-prompting.
+# This copy lives in `tooling/` because it is documentation of the format rather
+# than any post's content, and because `posts/` is CC BY 4.0 while `tooling/` is MIT.
+#
+# Render:
+#     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
+#
+# **The specimen frame for the Sportswear Sustainability Review is NOT settled** --
+# it is designed with the first issue (#314). The panels below are
+# placeholders that only exercise the ported machinery; their rows are not data.
+# Do not read them as the series' visual identity.
+
+[card]
+# 1 or 2 lines. Two is the design budget; the renderer rejects three.
+title = ["Sportswear Sustainability", "Review: Example Card"]
+subhead = "Placeholder brief: the schema, not a real issue's numbers."
+# Lower-right mark. Keep the series name stable across cards.
+series_mark = "Sportswear Sustainability Review · example"
+
+# Exactly two panels, with EQUAL row counts -- the renderer enforces both, because
+# the rows are index-aligned across the pair.
+[[panel]]
+label = "Category"
+sublabel = "placeholder"
+mono = true
+rows = [
+  ["Environmental", "—"],
+  ["Social", "—"],
+  ["Governance", "—"],
+  ["Digital", "—"],
+]
+
+[[panel]]
+label = "Previous issue"
+sublabel = "placeholder"
+mono = true
+rows = [
+  ["Environmental", "—"],
+  ["Social", "—"],
+  ["Governance", "—"],
+  ["Digital", "—"],
+]

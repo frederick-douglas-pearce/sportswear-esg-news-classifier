@@ -1,0 +1,229 @@
+# posts/
+
+Markdown sources for the **Sportswear Sustainability Review**, a biweekly blog series on the
+sportswear ESG news this repository collects and labels (epic #309; plan in
+[`docs/ESG_DIGEST_SERIES.md`](../docs/ESG_DIGEST_SERIES.md)). It publishes into the same Pages
+`_posts/` namespace as three sibling series: `claude-code-sessions`, `us-presidential-vote-analysis`
+and `claude-code-loop`, whose machinery this directory's tooling was ported from (#310).
+
+**These are sources, not drafts.** Work in progress lives in `social/drafts/` (gitignored). A file
+lands here when it is ready to be reviewed as a publishable post, on a branch, through a PR.
+
+## AI disclosure
+
+**[`AI-DISCLOSURE.md`](../AI-DISCLOSURE.md)** states how this repository and its posts are produced
+and who stands behind every published claim.
+
+## License
+
+**[`LICENSE-prose.md`](../LICENSE-prose.md)** places everything in this directory and everything
+under it, at any depth, under **CC BY 4.0**, this README included. The root
+[`LICENSE`](../LICENSE) is MIT and excludes the top-level `posts/` directory, so the two grants cut
+at the same boundary. Quotations and excerpts from news articles are their publishers', and
+neither license covers them.
+
+## Shipping a post
+
+1. Draft in `social/drafts/`.
+2. Move the finished post into `posts/` on a feature branch, with its OG card (below).
+3. Run the humanizer pass as its own commit, and set `humanizer_pass`.
+4. Check every claim against its source, and set `claims_verified` to that date.
+5. Open a PR. The guards below run on it.
+6. Squash-merge. `pages-sync` publishes from `main`.
+
+## Formatting
+
+**Every file in this directory that Prettier can parse is checked by it, and nothing else in the
+repo is.** [`.github/workflows/prettier.yml`](../.github/workflows/prettier.yml) runs
+`prettier . --check` on every PR and every push to `main`, pinned to the **exact** formatter
+versions the Pages site pins ([`.prettierignore`](../.prettierignore) scopes it to `posts/`).
+
+These bytes are published to the Pages site, which runs its own `prettier . --check`. A file that
+is dirty here turns the _site_ red, and keeps it red, because this repo's daily feed export pushes
+to that repo every day and re-runs the check. Nothing enforces that this repo's pin matches the
+site's: re-check it when the site upgrades.
+
+**The trap: Prettier rewrites `*emphasis*` to `_emphasis_`, and that is not a configurable
+style.** Write `_emphasis_`. Before you open the PR, from the repo root:
+
+```bash
+npm ci               # once
+npm run format:write # rewrites posts/ in place
+```
+
+`npm run format:check` is what CI runs.
+
+## Frontmatter convention
+
+Every post requires this block. **Every field is required and must be non-empty, and no other
+field is allowed**; `tests/test_posts_frontmatter.py` enforces the shape on every CI run.
+
+```yaml
+---
+layout: post
+title: "Post title"
+date: YYYY-MM-DD HH:MM:SS-0800
+description: "One-sentence summary used for previews and SEO"
+categories: ["sportswear-sustainability-review"]
+tags: ["esg", "sustainability", "launch | digest"]
+og_image: https://frederick-douglas-pearce.github.io/assets/img/<slug>-og.png
+og_card_source: posts/images/<slug>/og-card.png
+featured: false
+humanizer_pass: vX.Y.Z | none
+claims_verified: YYYY-MM-DD | none
+---
+```
+
+`date` carries a time and a UTC offset, not a bare date, and its date part must match the
+filename.
+
+**Adding a field** (for example #312's per-digest provenance: prompt version, model, pack hash)
+means editing both `_REQUIRED_FIELDS` in `tests/test_posts_frontmatter.py` and, if the field must
+not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`. The field set is closed and
+every field is required, so #312 also decides whether the launch post carries the field as `none`
+or the contract makes it required for `digest` posts only.
+
+### Where an OG card lives
+
+**`posts/images/<slug>/og-card.png`, committed.** `<slug>` is the post's filename without the
+date prefix or the `.md`, so `posts/2026-12-15-sustainability-review-launch.md` pairs with
+`posts/images/sustainability-review-launch/og-card.png`. The card must be committed, because the
+publisher resolves it on a CI runner that has only what the checkout contains. Cards are not kept
+under `social/`, which is gitignored here.
+
+### The attestation fields
+
+`humanizer_pass` and `claims_verified` record that a manual, judgment-heavy step was performed.
+**Each guard enforces that an attestation was made, never that the underlying work was done
+well.** A pattern-matcher cannot judge whether prose reads human or re-check a claim against its
+source; what it can do is make an omission visible before merge instead of after publication.
+
+- `humanizer_pass` — the version of the [humanizer](https://github.com/blader/humanizer) pass run
+  on the post, `vX.Y.Z`, or `none`.
+- `claims_verified` — the date every claim in the post was checked against its source (for a
+  digest, the issue's data pack), `YYYY-MM-DD`, or `none`.
+
+`none` records a step deliberately declined. It keeps the post green without claiming work that
+never happened, and it stays visible in the file. There is deliberately no `predates` value.
+
+`tests/test_posts_frontmatter.py` enforces both, in `ci.yml`'s required `test` job. For
+`humanizer_pass` there is also `tooling/check-humanizer-pass.py`, run by
+`.github/workflows/humanizer-guard.yml`, which reports each post's value and counts the `none`s.
+Both take the `vX.Y.Z`-or-`none` grammar from `tooling/attestation.py`.
+
+## Share cards
+
+Every post needs an OG card before it can publish: `og_card_source` is required and
+`.github/workflows/og-card-guard.yml` (`tooling/check-og-cards.py`) fails a PR whose card does not
+resolve. Cards are built from a **committed TOML brief**, so a card can be re-rendered after a
+title edit:
+
+```
+uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
+```
+
+Inkscape must be on PATH; `uv` resolves Pillow from the renderer's PEP-723 header.
+`tooling/og-card.example.toml` documents the brief format. **Only `og-card.png` (1200×630) is
+committed**; `og-card.svg` and `og-card@2x.png` are intermediates `.gitignore` keeps out.
+
+`tooling/og-card-template.svg` is the chassis shared with the sibling series. **This series'
+specimen frame is not settled**: it is designed with the first issue (#314). Until then the
+renderer draws the two-panel specimen it was ported with.
+
+## Categories and tags
+
+`categories` names the **series**, not the kind of post, and is always
+`["sportswear-sustainability-review"]`. The Pages site drives its blog filter chips off categories.
+
+> ⚠ **The slug must be in the site's `display_categories` allowlist** (`_config.yml` in the Pages
+> repo) before its chip appears. Nothing here can detect that it is missing.
+
+The kind of post lives on the **tags** axis. Exactly one kind tag, from this closed set:
+
+- `launch` — the one post that introduces the series.
+- `digest` — each biweekly issue.
+
+Add topic tags alongside the kind: `esg`, `sustainability`, `trends`, ESG categories, brand names.
+
+## Linking to repo files
+
+Posts deploy to a separate site, so relative paths into this repo will not resolve. **Always use
+full GitHub URLs:**
+
+- File: `https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/<path>`
+- Directory: `https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/<path>`
+
+## Filename convention
+
+`YYYY-MM-DD-short-slug.md`, Jekyll-style. The date must match the `date:` frontmatter field.
+
+## Publishing
+
+`tooling/publish-to-pages.py` and
+[`.github/workflows/pages-sync.yml`](../.github/workflows/pages-sync.yml) sync `posts/` to the
+Pages site on every push to `main` that touches `posts/`. The Action owns auth and the
+reconcile-retry push; the script owns the frontmatter transform, the OG-card resolution, and the
+content-compare that makes re-runs idempotent. **The script never formats anything**: the body is
+copied byte-for-byte.
+
+**Upstream-only fields are stripped on publish**: `og_card_source` and the two attestations.
+
+**`pages-sync` publishes from `main` only.** A run from any other ref must be a `dry_run` dispatch,
+or its first step fails (`tests/test_pages_sync_guard.py`).
+
+### The shared-namespace guard
+
+Four repos write into one `_posts/` directory, so a slug collision would mean one series silently
+overwriting another's published post. `assert_no_foreign_overwrite` prevents it: before any write,
+a target that already exists with different bytes must have been published last by a sync from
+**this** repo, or the run aborts. Ownership is read from the Pages repo's history, from the commit
+subject `chore(sync): publish posts from <repo>@<sha>` under the author `pages-sync[bot]`. Those
+two strings are a cross-repo API shared with the siblings' guards: do not change them.
+
+This repo's daily feed export also commits to the Pages repo (`Update ESG news feed - <date>`,
+feed files only). Those commits are not sync commits and touch no post or card, so the guard
+ignores them.
+
+**Reciprocity is partial.** `us-presidential-vote-analysis` and `claude-code-loop` carry this
+guard; `claude-code-sessions` does not, so a sessions sync can still overwrite anyone's. **Keep
+slugs distinct across all four series.**
+
+## Owner setup (one-time)
+
+Do steps 1 to 3 **before merging the PR that adds this file**: merging touches `posts/`, which
+triggers `pages-sync`, and a workflow that names an environment that does not exist makes GitHub
+create it with no branch restriction.
+
+1. **Create the `pages-sync` environment** (Settings → Environments → New environment, named
+   exactly `pages-sync`) and **restrict its deployment branches to `main`**. The workflow's "only
+   main may publish" guard gates _publishing_, not _token exposure_: a dry-run dispatch from any
+   branch still enters the environment and runs that branch's publisher with the token in reach.
+   The branch restriction is what closes that, and no test in this repo can check it. It also
+   means dry runs are dispatched from `main` only.
+2. **Create a fine-grained PAT** with `contents: read and write` on the Pages repo
+   (`frederick-douglas-pearce.github.io`) **only**, named for this repo.
+3. **Add it to the `pages-sync` environment as a secret named exactly `PAGES_SYNC_TOKEN`.** An
+   environment secret is exposed only to jobs that name that environment; a repository secret
+   would be reachable from every workflow here.
+4. **Add `sportswear-sustainability-review` to `display_categories`** in the Pages repo's
+   `_config.yml`, or the series' filter chip never appears.
+5. **Verify with a dry run** before the first real publish: Actions → Pages sync → Run workflow
+   from `main` with `dry_run` ticked. With no dated post it exits green at the `detect` step; with
+   one, it writes the diff to the job summary and exits before the push.
+6. **Do not make `og-card-guard` or `humanizer-guard` required status checks.** Both are
+   path-filtered, so a PR that touches no post would wait on them forever. The required check
+   stays `ci.yml`'s `test`, which runs the frontmatter contract on every PR.
+
+The token is consumed by the preflight's presence check and by the Pages checkout; only the
+checkout persists it, in `pages/.git/config`, for the push. Never `cat` that file, dump `env`, or
+upload the workspace as an artifact.
+
+## Tests
+
+The publishing tests (`tests/test_publish_to_pages.py`, `test_check_og_cards.py`,
+`test_check_humanizer_pass.py`, `test_posts_frontmatter.py`, `test_pages_sync_guard.py`,
+`test_publish_dry_run.py`) run under `uv run pytest` with the rest of the suite. The four ported
+from claude-code-loop's stdlib `unittest` suite still run under bare `python3 -m unittest`, but
+`test_pages_sync_guard.py` and `test_publish_dry_run.py` need pytest and PyYAML. The publisher,
+guards and attestation grammar stay stdlib-only, so the guard workflows run them with no `uv sync`;
+the card renderer is run by hand with `uv run`.
