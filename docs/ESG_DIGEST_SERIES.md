@@ -189,11 +189,12 @@ an article has no single sentiment, a brand with duplicate label rows (#201) cou
 listed in `label_duplicates`, and disagreeing rows count `conflicting`. The funnel splits `skipped`
 by `derive_label_source`. The ESG share's denominator is `labeled` or `skipped` articles with a
 sportswear `brand_judgments` row, its numerator the labeled ones among them, `null` when none was
-judged; per-brand shares appear only in the trend tables and at `--min-n`. Trend tables (90 and
+judged; labeled articles outside the denominator are counted apart. Per-brand shares appear only
+in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (90 and
 60 days until decision 5 settles) are keyed by brand then category, with scorecard rank movement
 read from stored snapshots, which are frozen when saved while the rest of the pack is recomputed
-over current labels. The same database state and arguments give the same bytes and
-`content_sha256`.
+over current labels. The same database state, arguments and environment (embedding model and
+library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`.
 
 Why code and not prompt: every number in a post must be re-derivable, and an LLM counting rows is
 the failure mode. The prompt receives numbers; it never computes them. This is also what makes a

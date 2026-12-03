@@ -3798,12 +3798,20 @@ compares an issue with the previous issue's pack as published, so the schema is 
    `conflicting` bucket, never resolved silently.
 2. **ESG share.** Denominator: `labeled` or `skipped` articles with a judgment whose content type is
    sportswear per `CONTENT_TYPE_RULES`. Numerator: the labeled articles in it.
-   `labeled_without_judgment` is reported apart; the share is `null` on an empty denominator.
+   Labeled articles outside it are reported apart, split into `labeled_without_judgment` (no
+   judgment row: labeled before D038, or by a person) and `labeled_judged_not_sportswear` (every
+   judgment not sportswear, a contradiction); the share is `null` on an empty denominator.
 3. **Funnel.** `skipped` is split by `derive_label_source` (human rulings counted judged).
 4. **Comparability.** `schema_version`; trend tables keyed by brand then category; article UUIDs as
-   item ids; scorecard rank movement from stored snapshots with both `period_end`s named.
-5. **Determinism.** Canonical JSON, no timestamp or builder commit in the hashed body, `--end`
-   defaulting to the last complete UTC day; dedup's removed pairs recorded.
+   item ids; scorecard rank movement from stored 14-day snapshots with both `period_end`s named,
+   refused when one snapshot ranks two spellings of one brand. `spans_promotion` reads the prompt
+   versions of LLM-written labels only; rows a person wrote and LLM rows with no recorded version
+   are counted, not treated as versions, and do not set the flag.
+5. **Determinism.** The same database state, arguments and environment (embedding model and
+   library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes: canonical JSON, no
+   build time or builder commit in the hashed body, one repeatable-read transaction for the loader,
+   `--end` a complete UTC day (defaulting to yesterday; today or later refused); dedup's removed
+   pairs recorded, since a pair near the threshold can flip across machines.
 6. **Storage.** A pack is published iff committed under
    `data/digest_packs/<end-date>.json` on `main` by the post PR; drafts and back-issues go to the
    gitignored `data/digest_packs/drafts/`.

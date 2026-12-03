@@ -5,7 +5,10 @@ check reads this file. Two layers:
 
 - ``load_pack_inputs`` queries the database and returns plain records (``PackInputs``);
 - ``build_pack`` is a pure function of those records and the arguments, so the same database
-  state and arguments give the same dict, and ``render_pack`` the same bytes and hash.
+  state, arguments and environment give the same dict, and ``render_pack`` the same bytes and
+  hash. The environment is the embedding model and library versions, ``DEDUP_*`` and
+  ``NOVELTY_EMBEDDING_MODEL``: dedup compares float similarities with the threshold, so a pair
+  near it can flip across machines; each ``dedup`` section records the pairs it removed.
 
 Counting unit (D052): categories and sentiments come from the ``brand_labels`` columns of
 ``labeled`` articles only. Every tally counts distinct ``(article, brand, category)`` tuples,
@@ -68,7 +71,9 @@ SPORTSWEAR_CONTENT_TYPES = frozenset(
 )
 # derive_label_source's sources for a skip that followed a sportswear judgment
 JUDGED_SKIP_SOURCES = frozenset({HUMAN, LLM, PRE_CLASSIFIER})
-UNRECORDED_PROMPT = "unrecorded"
+# brand_labels.labeled_by of a label the labeling pipeline wrote (src/labeling/database.py
+# save_brand_labels' default); any other writer is a person, and its row is not a prompt version
+LLM_LABEL_WRITER_PREFIX = "claude"
 
 _CANONICAL_BRANDS = {normalize_brand(brand): brand for brand in BRANDS}
 
@@ -103,11 +108,16 @@ class LabelRecord:
     digital_sentiment: int | None
     prompt_version: str | None
     evidence: tuple[EvidenceRecord, ...] = ()
+    labeled_by: str = "claude-sonnet"
+
+    @property
+    def llm_written(self) -> bool:
+        return self.labeled_by.startswith(LLM_LABEL_WRITER_PREFIX)
 
 
 @dataclass(frozen=True)
 class ArticleRecord:
-    """An article, with ``brand_labels`` only when it is ``labeled`` (AC3)."""
+    """An article, with ``brand_labels`` only when it is ``labeled`` (#311 AC3)."""
 
     id: str
     title: str
@@ -132,6 +142,7 @@ class JudgmentRecord:
 @dataclass(frozen=True)
 class SnapshotRecord:
     id: str
+    period_days: int
     period_end: date
     created_at: datetime
     similarity_threshold: float
@@ -285,6 +296,8 @@ def funnel(articles: Sequence[ArticleRecord], null_published_at: int) -> dict[st
     skipped = {"judged": 0, "unjudged": 0, "unattributed": 0}
     verified = human_verified_ids((a.id, a.labeling_status) for a in articles)
     for article in articles:
+        if article.labeling_status is None:
+            raise ValueError(f"Article {article.id} has no labeling_status")
         by_status[article.labeling_status] += 1
         if article.labeling_status != "skipped":
             continue
@@ -310,8 +323,8 @@ def funnel(articles: Sequence[ArticleRecord], null_published_at: int) -> dict[st
         "null_published_at_outside_every_window": null_published_at,
         "note": (
             "Collected = articles published in the window, every status. 'judged' skips are judged "
-            "by their stored reason; the ESG share's denominator is judged by brand_judgments rows, "
-            "a different measure, so the two need not match."
+            "by their stored reason or a human ruling; the ESG share's denominator is judged by "
+            "brand_judgments rows, a different measure, so the two need not match."
         ),
     }
 
@@ -325,6 +338,7 @@ def esg_share(articles: Sequence[ArticleRecord], judgments: Sequence[JudgmentRec
     judged = {
         j.article_id for j in judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES
     }
+    any_judgment = {j.article_id for j in judgments}
     denominator = [
         a for a in articles if a.labeling_status in ("labeled", "skipped") and a.id in judged
     ]
@@ -337,8 +351,15 @@ def esg_share(articles: Sequence[ArticleRecord], judgments: Sequence[JudgmentRec
         "judged_articles": len(denominator),
         "labeled_judged_articles": len(numerator),
         "share": _share(len(numerator), len(denominator)),
+        # labeled with no brand_judgments row: labeled before D038, or by a person
         "labeled_without_judgment": sum(
-            1 for a in articles if a.labeling_status == "labeled" and a.id not in judged
+            1 for a in articles if a.labeling_status == "labeled" and a.id not in any_judgment
+        ),
+        # labeled, yet every judgment says not sportswear: a contradiction, normally 0
+        "labeled_judged_not_sportswear": sum(
+            1
+            for a in articles
+            if a.labeling_status == "labeled" and a.id in any_judgment and a.id not in judged
         ),
         "numerator_tuples_by_sentiment": sentiment,
     }
@@ -451,12 +472,40 @@ def item(article: ArticleRecord, top_evidence: int) -> dict[str, Any]:
 
 
 def prompt_versions(articles: Iterable[ArticleRecord]) -> dict[str, Any]:
-    versions = sorted({
-        label.prompt_version or UNRECORDED_PROMPT
-        for article in articles
-        for label in article.brand_labels
-    })
-    return {"versions": versions, "spans_promotion": len(versions) > 1}
+    """Prompt versions behind the LLM-written labels; a label a person wrote is not a version.
+
+    ``spans_promotion`` is true when more than one recorded version appears. LLM rows with no
+    recorded version, and rows a person wrote, are counted, never treated as versions.
+    """
+    labels = [label for article in articles for label in article.brand_labels]
+    llm = [label for label in labels if label.llm_written]
+    versions = sorted({label.prompt_version for label in llm if label.prompt_version})
+    return {
+        "versions": versions,
+        "spans_promotion": len(versions) > 1,
+        "unrecorded_llm_rows": sum(1 for label in llm if not label.prompt_version),
+        "human_label_rows": len(labels) - len(llm),
+    }
+
+
+def canonical_ranks(snapshot: SnapshotRecord) -> dict[str, int]:
+    """A snapshot's ranks under ``BRANDS`` names; two stored spellings of one brand are refused.
+
+    The scorecard ranks raw label spellings, so "Nike" and "nike" could hold two ranks. The pack
+    has no basis to pick one, and D052 never resolves a disagreement silently.
+    """
+    ranks: dict[str, int] = {}
+    spelled: dict[str, str] = {}
+    for stored in sorted(snapshot.ranks):
+        brand = canonical_brand(stored)
+        if brand in ranks:
+            raise ValueError(
+                f"Scorecard snapshot {snapshot.id} ({snapshot.period_end}) ranks {brand} under "
+                f"two spellings: {spelled[brand]!r} and {stored!r}"
+            )
+        ranks[brand] = snapshot.ranks[stored]
+        spelled[brand] = stored
+    return ranks
 
 
 def rank_movement(
@@ -475,13 +524,13 @@ def rank_movement(
     if not inside:
         return None
     earliest, latest = inside[0], inside[-1]
-    first = {canonical_brand(b): r for b, r in earliest.ranks.items()}
-    last = {canonical_brand(b): r for b, r in latest.ranks.items()}
+    first = canonical_ranks(earliest)
+    last = canonical_ranks(latest)
 
     def describe(s: SnapshotRecord) -> dict[str, Any]:
         return {
             "period_end": s.period_end.isoformat(),
-            "period_days": SNAPSHOT_PERIOD_DAYS,
+            "period_days": s.period_days,
             "similarity_threshold": s.similarity_threshold,
             "require_label_match": s.require_label_match,
         }
@@ -546,6 +595,7 @@ def build_pack(
             "days": days,
             "dedup": trend_dedup,
             "tallies": tally(trend_kept[days]),
+            "label_duplicates": label_duplicates(trend_labeled),
             "esg_share": esg_share(in_trend, trend_judgments),
             "esg_share_by_brand": shares,
             "below_min_n": below,
@@ -646,7 +696,7 @@ def _as_date(value: date | datetime) -> date:
 
 def load_pack_inputs(session, params: PackParams) -> PackInputs:
     """Read every row ``build_pack`` needs, as plain records ordered by stable keys."""
-    from sqlalchemy import func
+    from sqlalchemy import func, text
     from sqlalchemy.orm import selectinload
 
     from src.data_collection.models import (
@@ -655,6 +705,11 @@ def load_pack_inputs(session, params: PackParams) -> PackInputs:
         BrandLabel,
         ScorecardSnapshot,
     )
+
+    # One snapshot of the database for every statement below: a labeling run committing between
+    # them would otherwise give a pack that matches no single database state. It must be the
+    # transaction's first statement.
+    session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
 
     # articles.published_at is a naive column holding UTC
     lo = datetime.combine(params.load_start, time.min)
@@ -705,6 +760,7 @@ def load_pack_inputs(session, params: PackParams) -> PackInputs:
             digital_sentiment=bl.digital_sentiment,
             prompt_version=bl.prompt_version,
             evidence=evidence,
+            labeled_by=bl.labeled_by,
         ))
 
     judgments = (
@@ -759,11 +815,15 @@ def load_pack_inputs(session, params: PackParams) -> PackInputs:
         snapshots=tuple(
             SnapshotRecord(
                 id=str(s.id),
+                period_days=s.period_days,
                 period_end=_as_date(s.period_end),
                 created_at=s.created_at,
                 similarity_threshold=s.similarity_threshold,
                 require_label_match=s.require_label_match,
-                ranks={bs.brand: bs.rank_position for bs in s.brand_scores},
+                ranks={
+                    bs.brand: bs.rank_position
+                    for bs in sorted(s.brand_scores, key=lambda b: (b.brand, str(b.id)))
+                },
             )
             for s in snapshots
         ),

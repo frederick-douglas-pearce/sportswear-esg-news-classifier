@@ -48,7 +48,8 @@ from src.data_collection.text_normalize import (
     normalize_text,
 )
 from src.labeling.evidence_matcher import _get_confidence_label
-from src.scorecard.dedup import deduplicate_articles, get_article_labels  # noqa: F401 (re-exported)
+from src.scorecard.dedup import deduplicate_articles
+from src.scorecard.dedup import get_article_labels  # noqa: F401 (re-exported for callers of this script)
 
 logger = logging.getLogger(__name__)
 

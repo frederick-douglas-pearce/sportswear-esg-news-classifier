@@ -1,7 +1,7 @@
 """The scorecard's article deduplication, shared by the website feed and the digest data pack.
 
-Moved from ``scripts/export_website_feed.py`` (#311), which re-exports both functions. The
-behavior is unchanged; ``embed`` and ``removed_pairs`` are optional hooks the digest pack uses to
+Moved from ``scripts/export_website_feed.py`` (#311), which re-exports both functions. With
+neither hook given the behavior is unchanged; ``embed`` and ``removed_pairs`` are optional hooks the digest pack uses to
 dedup without downloading the sentence-transformer in tests and to record what was removed.
 """
 
@@ -49,8 +49,9 @@ def deduplicate_articles(
 ) -> tuple[Sequence[Any], int]:
     """Deduplicate articles based on content similarity and label matching.
 
-    Uses the NoveltyScorer's sentence-transformer model (all-MiniLM-L6-v2) to compute
-    embeddings and identify duplicate stories across different sources.
+    Embeds with ``embed`` when given, else with the NoveltyScorer's sentence-transformer
+    (``NOVELTY_EMBEDDING_MODEL``, default all-MiniLM-L6-v2), to identify duplicate stories across
+    different sources.
 
     Two articles are considered duplicates only if:
     1. Their cosine similarity >= threshold

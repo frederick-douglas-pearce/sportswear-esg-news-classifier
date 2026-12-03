@@ -2,7 +2,10 @@
 """Build the data pack for one Sportswear Sustainability Review issue (#311, D052).
 
 Every number a post states comes from this JSON file; the drafting prompt never counts rows.
-The same database state and arguments give the same bytes and `content_sha256`.
+The same database state, arguments and environment (embedding model and library versions,
+`DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`. The loader reads
+the database in one repeatable-read transaction. `--end` must be a complete UTC day (before
+today).
 
 A pack is published only when the post PR commits it as `data/digest_packs/<end>.json` on main;
 the next issue compares against that file, not a recomputation. This script writes drafts
@@ -40,9 +43,19 @@ DRAFTS_DIR = PROJECT_ROOT / "data" / "digest_packs" / "drafts"
 PUBLISHED_DIR = PROJECT_ROOT / "data" / "digest_packs"
 
 
-def last_complete_day() -> date:
+def today_utc(now: datetime | None = None) -> date:
+    """The UTC date of ``now`` (default: the current time), never the local date."""
+    return (now or datetime.now(timezone.utc)).astimezone(timezone.utc).date()
+
+
+def last_complete_day(now: datetime | None = None) -> date:
     """Yesterday in UTC: today is still filling up, so a same-day re-run would change the bytes."""
-    return datetime.now(timezone.utc).date() - timedelta(days=1)
+    return today_utc(now) - timedelta(days=1)
+
+
+def default_output(end: date) -> Path:
+    """Where a pack goes without ``-o``: the drafts directory, never the published one."""
+    return DRAFTS_DIR / f"{end.isoformat()}.json"
 
 
 def _trend_days(text: str) -> tuple[int, ...]:
@@ -55,11 +68,11 @@ def _trend_days(text: str) -> tuple[int, ...]:
     return values
 
 
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--start", type=date.fromisoformat, help="First day of the window (UTC)")
     parser.add_argument("--end", type=date.fromisoformat, help="Last day of the window, inclusive (default: yesterday UTC)")
-    parser.add_argument("--days", type=int, default=DEFAULT_WINDOW_DAYS, help="Window length when --start is not given")
+    parser.add_argument("--days", type=int, help=f"Window length ending --end (default {DEFAULT_WINDOW_DAYS}); not with --start")
     parser.add_argument("--trend-days", type=_trend_days, default=DEFAULT_TREND_DAYS, help="Trend windows, comma-separated (default: 90,60)")
     parser.add_argument("--min-n", type=int, default=DEFAULT_MIN_N, help="Judged articles a brand needs for a per-brand share")
     parser.add_argument("--top-evidence", type=int, default=DEFAULT_TOP_EVIDENCE, help="Excerpts per brand and category")
@@ -70,11 +83,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
 
-    args.end = args.end or last_complete_day()
+    today = today_utc(now)
+    args.end = args.end or last_complete_day(now)
+    if args.end >= today:
+        parser.error(f"--end {args.end} is not a complete UTC day (today is {today})")
+    if args.start is not None and args.days is not None:
+        parser.error("--start and --days are alternatives; give one")
     if args.start is None:
-        if args.days < 1:
+        days = DEFAULT_WINDOW_DAYS if args.days is None else args.days
+        if days < 1:
             parser.error("--days must be at least 1")
-        args.start = args.end - timedelta(days=args.days - 1)
+        args.start = args.end - timedelta(days=days - 1)
     if args.start > args.end:
         parser.error(f"--start {args.start} is after --end {args.end}")
     if args.min_n < 1 or args.top_evidence < 1:
@@ -83,7 +102,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def summary(pack: dict) -> str:
-    """What the skill shows for a go/no-go: the funnel, thin categories, below-n brands."""
+    """The go/no-go summary --dry-run prints (and #313's skill will show): the funnel, thin
+    categories, below-min-n brands, prompt versions and duplicates."""
     funnel = pack["funnel"]
     share = pack["esg_share"]
     lines = [
@@ -95,7 +115,8 @@ def summary(pack: dict) -> str:
         f"unattributed {funnel['skipped']['unattributed']}",
         f"Labeled after dedup: {pack['dedup']['after']} of {pack['dedup']['before']}",
         f"ESG share: {share['labeled_judged_articles']}/{share['judged_articles']} judged = {share['share']}"
-        f" ({share['labeled_without_judgment']} labeled without a judgment)",
+        f" ({share['labeled_without_judgment']} labeled without a judgment,"
+        f" {share['labeled_judged_not_sportswear']} labeled but judged not sportswear)",
     ]
     categories = pack["tallies"]["categories"]
     for category in ("environmental", "social", "governance", "digital_transformation"):
@@ -104,8 +125,12 @@ def summary(pack: dict) -> str:
     for days, trend in pack["trends"].items():
         below = ", ".join(f"{b} ({n})" for b, n in sorted(trend["below_min_n"].items()))
         lines.append(f"Trend {days}d: {len(trend['esg_share_by_brand'])} brands at min n; below: {below or 'none'}")
-        if trend["prompt_versions"]["spans_promotion"]:
-            lines.append(f"  spans a prompt promotion: {', '.join(trend['prompt_versions']['versions'])}")
+        versions = trend["prompt_versions"]
+        if versions["spans_promotion"]:
+            lines.append(f"  spans a prompt promotion: {', '.join(versions['versions'])}")
+        if versions["unrecorded_llm_rows"] or versions["human_label_rows"]:
+            lines.append(f"  label rows with no recorded prompt: {versions['unrecorded_llm_rows']};"
+                         f" written by a person: {versions['human_label_rows']}")
     dup = pack["label_duplicates"]
     lines.append(f"Duplicate label rows collapsed: {dup['label_rows_collapsed']}; conflicting tuples: {len(dup['conflicts'])}")
     lines.append(f"Positive items: {len(pack['positive_items']['items'])}"
@@ -126,22 +151,19 @@ def main(argv: list[str] | None = None) -> int:
         similarity_threshold=settings.dedup_similarity_threshold,
         require_label_match=settings.dedup_require_label_match,
     )
-    output = args.output or DRAFTS_DIR / f"{args.end.isoformat()}.json"
+    output = args.output or default_output(args.end)
     if not (args.dry_run or args.stdout) and output.exists() and not args.force:
         print(f"Refusing to overwrite {output} (pass --force)", file=sys.stderr)
         return 1
 
-    import os
-
     from src.data_collection.database import db
-    from src.deployment.novelty import DEFAULT_EMBEDDING_MODEL, NoveltyScorer
+    from src.deployment.novelty import NoveltyScorer
     from src.digest.pack import load_pack_inputs
 
-    scorer = None
+    # Built now so the pack records the model the scorer resolved; the model itself loads lazily
+    scorer = NoveltyScorer()
 
     def embed(texts):
-        nonlocal scorer
-        scorer = scorer or NoveltyScorer()
         return scorer.embed_texts(texts, show_progress=False)
 
     with db.get_session() as session:
@@ -150,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         inputs,
         params,
         embed=embed,
-        embedding_model=os.getenv("NOVELTY_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+        embedding_model=scorer.embedding_model,
     )
 
     if args.stdout:
