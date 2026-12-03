@@ -4,6 +4,18 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-03: The digest data pack (#311, D052)
+
+`scripts/build_digest_pack.py` builds the JSON a Sportswear Sustainability Review issue states its numbers from; #312's prompt reads numbers from it and never counts rows.
+
+- **Contents:** the window; the funnel (every status, `skipped` split judged/unjudged/unattributed by `derive_label_source`); labeled articles deduplicated with the scorecard's dedup, each with per-brand, per-category sentiment and its top excerpts by rerank score; distinct (article, brand, category) tallies; the ESG share; 90- and 60-day trend tables keyed by brand then category, with per-brand shares above `--min-n` and scorecard rank movement from stored snapshots; positive items, falling back to the longest trend window; provenance (arguments, row counts, prompt versions with a `spans_promotion` flag, dedup settings and removed pairs).
+- **Units (D052):** categories and sentiments come from the `brand_labels` columns of `labeled` articles only, so a stale label on another status is never counted. A brand with duplicate label rows (#201) counts once per category and is listed in `label_duplicates`; disagreeing sentiments count `conflicting`. Pack tallies therefore differ from the scorecard's per-row points wherever duplicates exist.
+- **ESG share:** denominator `labeled` or `skipped` articles with a judgment whose content type is sportswear per `CONTENT_TYPE_RULES`; numerator the labeled ones among them; `labeled_without_judgment` reported apart; `null`, not 0, when nothing was judged.
+- **Determinism:** canonical JSON (sorted keys, rounded floats, every list sorted with the id last), no timestamp or builder commit in the hashed body, `--end` defaulting to the last complete UTC day.
+- **Storage:** a pack is published only when the post PR commits it as `data/digest_packs/<end>.json` on `main`; drafts and back-issues go to the gitignored `data/digest_packs/drafts/`, the CLI's default, and an existing file is not overwritten without `--force`.
+- **Refactor:** `deduplicate_articles` and `get_article_labels` moved to `src/scorecard/dedup.py`, re-exported by `scripts/export_website_feed.py`, with an optional `embed` and `removed_pairs`; behavior unchanged.
+- **Tests:** `tests/test_digest_pack.py`, a unit tier on plain records with an injected embedder and a `RUN_DB_TESTS` tier on fixture rows.
+
 ### 2026-12-03: `pages-sync` keeps no persisted credential, and a dry run cannot cancel a publish (#318, D051)
 
 Hardening deferred from #317's review, landed before the first post (#314). The publisher's logic is unchanged; the workflow now differs from `claude-code-loop`'s, and a re-port must keep these changes.

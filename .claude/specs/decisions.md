@@ -3780,3 +3780,33 @@ action majors than the rest of the repo, on Node 20.
 
 **Consequences.** `TestPublishCredentials` (`tests/test_pages_sync_guard.py`) runs the Publish
 script against a local bare remote, the reconcile path included; the header cannot be exercised against GitHub before the first post (#314).
+
+## D052: The Digest Data Pack's Schema: Distinct (Article, Brand, Category) Tuples, a Judged-Only ESG Share, Keyed Trend Tables, and Published Means Committed (#311)
+
+**Date:** 2026-12-03. **Status:** accepted (architect review 2026-12-03: approve with changes; the
+owner approved the plan, with committed storage, the same day).
+
+**Context.** #311 builds `scripts/build_digest_pack.py`, the JSON every Sportswear Sustainability
+Review issue states its numbers from. #312's prompt and every later issue read it, and decision 4
+compares an issue with the previous issue's pack as published, so the schema is a contract.
+
+**Decision.**
+1. **Counting unit.** Categories and sentiments come from the `BrandLabel` columns on `labeled`
+   articles only; evidence supplies excerpts and the dedup's label match. Tallies count distinct
+   `(article, normalize_brand(brand), category)` tuples, displayed under the `BRANDS` name. Duplicate
+   `brand_labels` rows (#201) are collapsed and reported; disagreeing sentiments go to a named
+   `conflicting` bucket, never resolved silently.
+2. **ESG share.** Denominator: `labeled` or `skipped` articles with a judgment whose content type is
+   sportswear per `CONTENT_TYPE_RULES`. Numerator: the labeled articles in it.
+   `labeled_without_judgment` is reported apart; the share is `null` on an empty denominator.
+3. **Funnel.** `skipped` is split by `derive_label_source` (human rulings counted judged).
+4. **Comparability.** `schema_version`; trend tables keyed by brand then category; article UUIDs as
+   item ids; scorecard rank movement from stored snapshots with both `period_end`s named.
+5. **Determinism.** Canonical JSON, no timestamp or builder commit in the hashed body, `--end`
+   defaulting to the last complete UTC day; dedup's removed pairs recorded.
+6. **Storage.** A pack is published iff committed under
+   `data/digest_packs/<end-date>.json` on `main` by the post PR; drafts and back-issues go to the
+   gitignored `data/digest_packs/drafts/`.
+
+**Consequences.** Pack tallies differ from the scorecard's per-label-row points wherever #201
+duplicates exist. #312 must check `schema_version` on the previous pack.
