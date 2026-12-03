@@ -3734,8 +3734,9 @@ destinations) go upstream as claude-code-loop#432 and are re-ported here.
 
 ## D051: Harden pages-sync With No Persisted Credentials, the PAT Scoped to Push and Fetch, and a Concurrency Group Keyed on What Can Publish (#318)
 
-**Date:** 2026-12-03. **Status:** accepted (architect review 2026-12-03: approve with changes; the
-owner approved the plan the same day).
+**Date:** 2026-12-03. **Status:** accepted (architect review 2026-12-02: approve with changes; the
+owner approved the plan the same day; code-review scope ruling 2026-12-02, accepted by the owner
+2026-12-03).
 
 **Context.** D050 ported loop's workflows unchanged and handed their hardening to #318: both
 checkouts in `pages-sync.yml` persist credentials (the Pages checkout persists the write PAT for
@@ -3747,17 +3748,34 @@ action majors than the rest of the repo, on Node 20.
 1. Every checkout in the four ported workflows sets `persist-credentials: false`. The Pages
    checkout still takes the PAT as `token:` for the clone.
 2. The Publish step receives the PAT in its `env`, copies it into an unexported shell variable and
-   unsets it as its first command, so no child process inherits it. After the dry-run exit it
+   unsets it in its first two lines, so no child process inherits it. After the dry-run exit it
    builds the auth header (`base64 -w0`, masked) and passes it only to `git push` and the reconcile
    `git fetch`, as `GIT_CONFIG_*` environment on that one command (not argv). Splitting push into
    its own step was rejected: the reconcile loop re-runs the publisher between pushes.
+   **Threat statement.** The unset guards against accidents (an `env` dump, a subprocess that logs
+   its environment), not hostile code: a same-user process in the step can still read the shell's
+   starting environment from `/proc/<pid>/environ`, plant a git hook in `pages/` that runs during
+   the push, or use the runner's sudo. The boundary against hostile code is that only reviewed
+   `main` runs in the `pages-sync` environment, and the publisher is stdlib-only code from this
+   repository. Handing the token to a fresh shell on a file descriptor, or running the transform in
+   a step with no secret, was rejected at code review for the same reason: neither closes the hook
+   or sudo path.
 3. The concurrency group is keyed on whether the run can publish (`main`, not a dry-run dispatch)
    rather than on the dry-run flag alone, so neither a dry run nor a refused non-main dispatch can
-   replace a pending real publish.
-4. Actions are on the repo's current majors (checkout and setup-python v6; setup-node v6), Node 22
-   to match the site. A test holds every workflow in `.github/workflows/` to one major per action.
-5. The workflow now diverges from claude-code-loop's. A re-port (claude-code-loop#432) must keep
-   these changes; mirroring them to loop and the siblings is filed there.
+   replace a pending real publish. Accepted gap: Actions compares strings ignoring case and has no
+   case-sensitive comparison, so a dispatch from a branch named `Main` lands in the publish group
+   (the guard still refuses it). A re-run keeps its original `github.sha`, so re-running an old
+   failed publish can still replace a pending newer one; `posts/README.md` says to dispatch from
+   `main` instead, and a guard is #320.
+4. checkout and setup-python are on the repo's current major, v6; setup-node is on v6, the same
+   generation (no other workflow here used setup-node), with Node 22, which the site's Node jobs
+   pin. `TestCredentialShape.test_every_workflow_uses_one_major_per_action`
+   (`tests/test_pages_sync_guard.py`) holds every `actions/*` reference in `.github/workflows/` to
+   one major per action and fails on any it cannot parse.
+5. The workflow now diverges from claude-code-loop's. Re-porting the publisher fix
+   (claude-code-loop#432) touches only `tooling/publish-to-pages.py` and must leave these workflow
+   changes in place. Mirroring them to loop and the siblings is to be filed after merge, with the
+   owner's OK.
 
-**Consequences.** The push path is tested against a local bare remote, the reconcile path
-included; the header cannot be exercised against GitHub before the first post (#314).
+**Consequences.** `TestPublishCredentials` (`tests/test_pages_sync_guard.py`) runs the Publish
+script against a local bare remote, the reconcile path included; the header cannot be exercised against GitHub before the first post (#314).

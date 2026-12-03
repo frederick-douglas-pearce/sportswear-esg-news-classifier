@@ -205,13 +205,26 @@ _GROUP_EXPR = (
 )
 
 
+class _ActionsStr(str):
+    """A string that compares as Actions' `==` does: ignoring case."""
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, str) and self.casefold() == other.casefold()
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+    __hash__ = str.__hash__
+
+
 def _evaluate_group(ref: str, event: str, dry_run: bool | None) -> str:
     """Evaluate the committed group expression for one trigger.
 
     Actions' `&&`, `||` and `!` short-circuit and return operands the way Python's
     `and`, `or` and `not` do, and `!` binds tighter than `&&` as `not` binds tighter
-    than `and`; so the expression is translated token for token and evaluated. On a
-    push event `inputs.dry_run` is null (`None`).
+    than `and`, so the operators are translated one for one. Actions' `==` ignores
+    case, which the context values model (`_ActionsStr`). On a push event
+    `inputs.dry_run` is null (`None`).
     """
     group = _workflow()["concurrency"]["group"]
     prefix, _, rest = group.partition("${{")
@@ -226,7 +239,7 @@ def _evaluate_group(ref: str, event: str, dry_run: bool | None) -> str:
         .replace("inputs.dry_run", "dry_run")
     )
     assert "!" not in py.replace("!=", ""), py
-    return prefix + eval(py, {"__builtins__": {}}, {"ref": ref, "event": event, "dry_run": dry_run})  # noqa: S307
+    return prefix + eval(py, {"__builtins__": {}}, {"ref": _ActionsStr(ref), "event": _ActionsStr(event), "dry_run": dry_run})  # noqa: S307
 
 
 class TestConcurrency:
@@ -246,6 +259,10 @@ class TestConcurrency:
             ("refs/heads/feature/x", "workflow_dispatch", False, "pages-sync-dry-run"),
             ("refs/heads/feature/x", "workflow_dispatch", True, "pages-sync-dry-run"),
             ("refs/heads/main-wip", "workflow_dispatch", False, "pages-sync-dry-run"),
+            # Accepted gap (D051): Actions' `==` ignores case and the expression
+            # language has no case-sensitive comparison, so a branch named `Main`
+            # lands in the publish group. The guard step still refuses the run.
+            ("refs/heads/Main", "workflow_dispatch", False, "pages-sync-publish"),
         ],
     )
     def test_only_a_run_that_can_publish_is_in_the_publish_group(
@@ -262,7 +279,15 @@ def _all_steps(workflow: dict) -> list[dict]:
     return [step for job in workflow["jobs"].values() for step in job.get("steps", [])]
 
 
-_USES = re.compile(r"^\s*-?\s*uses:\s*(actions/[\w.-]+)@v(\d+)\s*$", re.MULTILINE)
+def _code_lines(script: str) -> list[str]:
+    """The script's non-blank, non-comment lines, stripped."""
+    return [
+        line.strip() for line in script.splitlines() if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+_USES = re.compile(r"""^\s*-?\s*uses:\s*["']?(actions/[\w.-]+)@([^\s"'#]*)""", re.MULTILINE)
+_MAJOR = re.compile(r"v(\d+)(?:\.\d+)*")
 
 
 class TestCredentialShape:
@@ -304,6 +329,27 @@ class TestCredentialShape:
         later = [line for line in code[2:] if "PAGES_SYNC_TOKEN" in line]
         assert later and all("env -u PAGES_SYNC_TOKEN python3" in line for line in later), later
 
+    def test_nothing_in_publish_is_exported(self) -> None:
+        # `export`, `declare -x` or allexport would hand pages_token or auth_b64 to
+        # every child process the way the step env would have.
+        for line in _code_lines(_step(_PUBLISH_NAME)["run"]):
+            assert not re.search(r"\bexport\b|\bdeclare\s+-\w*x|\bset\s+-\w*a|allexport", line), line
+
+    def test_git_remote_runs_only_push_and_fetch(self) -> None:
+        calls = [
+            m.group(1)
+            for line in _code_lines(_step(_PUBLISH_NAME)["run"])
+            for m in re.finditer(r"\bgit_remote\s+(\S+)", line)
+        ]
+        assert calls and set(calls) == {"push", "fetch"}, calls
+
+    def test_the_header_is_masked_before_its_first_use(self) -> None:
+        code = _code_lines(_step(_PUBLISH_NAME)["run"])
+        build = next(i for i, line in enumerate(code) if line.startswith("auth_b64="))
+        mask = next(i for i, line in enumerate(code) if line.startswith('echo "::add-mask::'))
+        first_use = next(i for i, line in enumerate(code) if re.search(r"\bgit_remote\s+\w", line))
+        assert build < mask < first_use
+
     def test_no_script_line_reaches_the_remote_without_git_remote(self) -> None:
         for line in _step(_PUBLISH_NAME)["run"].splitlines():
             if line.strip().startswith("#"):
@@ -312,9 +358,14 @@ class TestCredentialShape:
 
     def test_every_workflow_uses_one_major_per_action(self) -> None:
         majors: dict[str, set[str]] = {}
-        for path in sorted(_WORKFLOWS.glob("*.yml")):
-            for action, major in _USES.findall(path.read_text(encoding="utf-8")):
-                majors.setdefault(action, set()).add(major)
+        paths = sorted([*_WORKFLOWS.glob("*.yml"), *_WORKFLOWS.glob("*.yaml")])
+        for path in paths:
+            for action, ref in _USES.findall(path.read_text(encoding="utf-8")):
+                # Fail closed: a ref this test cannot read a major from (a SHA pin,
+                # a branch) is a failure, never a line it skips.
+                version = _MAJOR.fullmatch(ref)
+                assert version, f"{path.name}: cannot read a major from {action}@{ref}"
+                majors.setdefault(action, set()).add(version.group(1))
         assert {"actions/checkout", "actions/setup-python", "actions/setup-node"} <= set(majors)
         mixed = {action: sorted(found) for action, found in majors.items() if len(found) > 1}
         assert not mixed, mixed
@@ -478,6 +529,9 @@ class TestPublishCredentials:
                 assert base64.b64decode(value.removeprefix(_HEADER_PREFIX)).decode() == (
                     f"x-access-token:{_FAKE_TOKEN}"
                 )
+            # Nor its encoding, outside the one variable push and fetch are handed.
+            leaked = [k for k, v in env.items() if expected_b64 in v and not (authed and k == "GIT_CONFIG_VALUE_0")]
+            assert not leaked, (call["tool"], call["argv"], leaked)
             # The header is passed in environment, never on a command line.
             assert not any(expected_b64 in arg for arg in call["argv"]), call["argv"]
 

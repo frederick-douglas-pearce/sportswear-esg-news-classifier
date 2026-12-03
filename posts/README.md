@@ -197,7 +197,8 @@ create it with no branch restriction.
 1. **Create the `pages-sync` environment** (Settings → Environments → New environment, named
    exactly `pages-sync`) and **restrict its deployment branches to `main`**. The workflow's "only
    main may publish" guard gates _publishing_, not _token exposure_: a dry-run dispatch from any
-   branch still enters the environment and runs that branch's publisher with the token in reach.
+   branch still enters the environment and runs that branch's publisher in a step that holds the
+   token.
    The branch restriction is what closes that, and no test in this repo can check it. It also
    means dry runs are dispatched from `main` only.
 2. **Create a fine-grained PAT** with `contents: read and write` on the Pages repo
@@ -217,9 +218,16 @@ create it with no branch restriction.
 The token reaches three places: the preflight's presence check, the Pages clone, and the Publish
 step. No checkout persists a credential (`persist-credentials: false`), so nothing under
 `pages/.git/` or `source/.git/` holds one. The Publish step unsets the token before anything else
-runs and passes it, as a masked auth header in one command's environment, only to `git push` and
-the reconcile `git fetch`; the publisher never sees it. The token is still in that step's
-environment as it starts, so never dump `env` there, and never upload the workspace as an artifact.
+runs, so no child process inherits it, and passes it, as a masked auth header in one command's
+environment, only to `git push` and the reconcile `git fetch`. That guards against accidents, not
+hostile code: a process running as the same user in that step can still read the step shell's
+starting environment from `/proc/<pid>/environ`. The boundary against hostile code is step 1's
+branch restriction (only reviewed `main` runs in the environment). Never dump `env` in that step,
+and never upload the workspace as an artifact.
+
+**Do not re-run an old failed publish.** A re-run keeps its original commit, so it can cancel a
+pending newer publish and put older content back on the site. Dispatch the workflow from `main`
+instead (#320 tracks a guard).
 
 ## Tests
 
