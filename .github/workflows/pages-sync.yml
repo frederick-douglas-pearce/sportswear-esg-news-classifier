@@ -30,7 +30,7 @@ name: Pages sync
 # against hostile code: a same-user process in that step can still read the
 # shell's starting environment from /proc/<pid>/environ. The boundary against
 # hostile code is that only reviewed `main` runs in the `pages-sync`
-# environment (D051). Without it, a run with nothing to publish still exits green (the
+# environment (D051). Without the token, a run with nothing to publish still exits green (the
 # `detect` step gates the preflight), while a run with a real post to publish
 # fails loud. Full runbook: posts/README.md.
 
@@ -203,7 +203,7 @@ jobs:
           # Explicit: only a dispatch with the box ticked is a dry run. On a push
           # event `inputs.dry_run` is null, so this evaluates to false (publish).
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-          # Unset by the script's first two lines (below), so no child process
+          # Unset by the script (below), so no child process
           # of this step inherits it; it stays readable from the shell's
           # /proc/<pid>/environ. NEVER dump `env` in this step.
           PAGES_SYNC_TOKEN: ${{ secrets.PAGES_SYNC_TOKEN }}
