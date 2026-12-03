@@ -214,9 +214,12 @@ create it with no branch restriction.
    path-filtered, so a PR that touches no post would wait on them forever. The required check
    stays `ci.yml`'s `test`, which runs the frontmatter contract on every PR.
 
-The token is consumed by the preflight's presence check and by the Pages checkout; only the
-checkout persists it, in `pages/.git/config`, for the push. Never `cat` that file, dump `env`, or
-upload the workspace as an artifact.
+The token reaches three places: the preflight's presence check, the Pages clone, and the Publish
+step. No checkout persists a credential (`persist-credentials: false`), so nothing under
+`pages/.git/` or `source/.git/` holds one. The Publish step unsets the token before anything else
+runs and passes it, as a masked auth header in one command's environment, only to `git push` and
+the reconcile `git fetch`; the publisher never sees it. The token is still in that step's
+environment as it starts, so never dump `env` there, and never upload the workspace as an artifact.
 
 ## Tests
 

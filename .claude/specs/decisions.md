@@ -3731,3 +3731,33 @@ and the owner's decision they stay out of this port, which keeps loop's logic: t
 fixes (persisted credentials, action majors, dry-run concurrency) are #318, which blocks the first
 post (#314); the publisher-logic fixes (card path restricted to `posts/images/`, symlinked
 destinations) go upstream as claude-code-loop#432 and are re-ported here.
+
+## D051: Harden pages-sync With No Persisted Credentials, the PAT Scoped to Push and Fetch, and a Concurrency Group Keyed on What Can Publish (#318)
+
+**Date:** 2026-12-03. **Status:** accepted (architect review 2026-12-03: approve with changes; the
+owner approved the plan the same day).
+
+**Context.** D050 ported loop's workflows unchanged and handed their hardening to #318: both
+checkouts in `pages-sync.yml` persist credentials (the Pages checkout persists the write PAT for
+every later step, the publisher included), a dry-run dispatch shares the `pages-sync` concurrency
+group with real publishes and can replace a pending one, and the four ported workflows run older
+action majors than the rest of the repo, on Node 20.
+
+**Decision.**
+1. Every checkout in the four ported workflows sets `persist-credentials: false`. The Pages
+   checkout still takes the PAT as `token:` for the clone.
+2. The Publish step receives the PAT in its `env`, copies it into an unexported shell variable and
+   unsets it as its first command, so no child process inherits it. After the dry-run exit it
+   builds the auth header (`base64 -w0`, masked) and passes it only to `git push` and the reconcile
+   `git fetch`, as `GIT_CONFIG_*` environment on that one command (not argv). Splitting push into
+   its own step was rejected: the reconcile loop re-runs the publisher between pushes.
+3. The concurrency group is keyed on whether the run can publish (`main`, not a dry-run dispatch)
+   rather than on the dry-run flag alone, so neither a dry run nor a refused non-main dispatch can
+   replace a pending real publish.
+4. Actions are on the repo's current majors (checkout and setup-python v6; setup-node v6), Node 22
+   to match the site. A test holds every workflow in `.github/workflows/` to one major per action.
+5. The workflow now diverges from claude-code-loop's. A re-port (claude-code-loop#432) must keep
+   these changes; mirroring them to loop and the siblings is filed there.
+
+**Consequences.** The push path is tested against a local bare remote, the reconcile path
+included; the header cannot be exercised against GitHub before the first post (#314).

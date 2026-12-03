@@ -38,11 +38,15 @@ jobs:
   prettier:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
         with:
-          node-version: 20
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          # The site's Node major (its own Node jobs pin 22); Node 20 is past
+          # end of life. Prettier's output does not depend on the Node major.
+          node-version: 22
           cache: npm
 
       # Install from the lockfile, and pin the formatter to the EXACT versions

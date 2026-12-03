@@ -4,6 +4,16 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-03: `pages-sync` keeps no persisted credential, and a dry run cannot cancel a publish (#318, D051)
+
+Hardening deferred from #317's review, landed before the first post (#314). The publisher's logic is unchanged; the workflow now differs from `claude-code-loop`'s, and a re-port must keep these changes.
+
+- **Credentials:** every checkout in the four ported workflows sets `persist-credentials: false`. The Pages PAT authenticates the clone, then the Publish step copies it into an unexported shell variable and unsets it before anything else runs, so the publisher and every other child process run without it. After the dry-run exit it builds the auth header (`base64 -w0`, masked) and passes it, as `GIT_CONFIG_*` environment on one command, to `git push` and the reconcile `git fetch` only. Nothing is written to git config.
+- **Concurrency:** the group is `pages-sync-publish` for a run that can publish (on `main`, not a dry-run dispatch) and `pages-sync-dry-run` otherwise, so neither a dry run nor a refused dispatch from another ref can replace a pending real publish.
+- **Action majors:** checkout and setup-python v6, as the rest of the repo; setup-node v6 on Node 22 (the site's Node; Node 20 is past end of life).
+- **Tests (`tests/test_pages_sync_guard.py`):** the concurrency expression pinned and evaluated for each trigger; no checkout persisting a credential; the secret named only by the preflight, the Pages checkout and the Publish step; the unset as the script's first command; one major per action across every workflow; and the Publish script run against a local bare remote with its first push rejected, checking that only `push` and `fetch` received the header, that it decodes to the token, that nothing reached git config, and that the token never reached the output. The dry-run ordering test now also requires the credential to be built after the dry-run exit.
+- **Docs:** `posts/README.md`'s credential paragraph states the new behavior.
+
 ### 2026-12-02: Publishing machinery for the Sportswear Sustainability Review (#310, D050)
 
 Ported from `claude-code-loop` with its logic unchanged, so a post merged to `posts/` reaches the Pages site's `_posts/` with its OG card, as the three sibling series' posts do. No post ships in this change: `pages-sync` stays inert until a dated post exists.
