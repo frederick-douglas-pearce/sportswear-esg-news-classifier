@@ -147,7 +147,9 @@ class TestWorkflowShape:
         # it, success() included (`success() || ...`), could run it after a refusal.
         for step in _steps()[1:]:
             condition = str(step.get("if", ""))
-            assert not re.search(r"\b(success|always|failure|cancelled)\s*\(", condition), step.get("name")
+            assert not re.search(
+                r"\b(success|always|failure|cancelled)\s*\(", condition, re.IGNORECASE
+            ), step.get("name")
 
     def test_no_secret_is_referenced_before_or_in_the_guard(self) -> None:
         # Nothing at workflow or job level, and nothing in the guard itself, names

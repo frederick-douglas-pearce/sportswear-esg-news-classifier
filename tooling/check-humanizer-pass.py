@@ -22,11 +22,9 @@ claiming work that never happened, and the number of them is debt someone can ac
 on. The value grammar is `tooling/attestation.py`'s, which the contract checker
 also loads. The two read frontmatter with different parsers.
 
-Deltas from claude-code-sessions' guard include:
-  - it accepts only `vX.Y.Z` or `none`. Sessions' guard also accepts `predates`, a
-    version without its `v`, a two-part version, and a trailing `# comment`; this
-    series' contract rejects all four (posts/README.md).
-  - with no dated post on disk it exits 0 and says so. Sessions' guard exits 1. Here
+What this guard accepts:
+  - only `vX.Y.Z` or `none`, the series' contract (posts/README.md).
+  - with no dated post on disk it exits 0 and says so. Here
     `tests/test_check_humanizer_pass.py` is what shows the guard can fail, as
     `tests/test_check_og_cards.py` does for `check-og-cards.py`.
 

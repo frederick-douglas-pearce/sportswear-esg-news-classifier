@@ -404,8 +404,8 @@ class CheckerBatteryTests(unittest.TestCase):
         self.assertEqual(self._mutated("humanizer_pass: v3.0.0", "humanizer_pass: none"), [])
 
     def test_predates_is_not_accepted(self) -> None:
-        # The sessions series needs `predates` for its pre-convention archive. This
-        # series has none, and an empty closed set only invites widening.
+        # This series has no pre-convention archive, and an empty closed set only
+        # invites widening.
         self._assert_complains(
             self._mutated("humanizer_pass: v3.0.0", "humanizer_pass: predates"),
             "humanizer_pass must be a vX.Y.Z version",
