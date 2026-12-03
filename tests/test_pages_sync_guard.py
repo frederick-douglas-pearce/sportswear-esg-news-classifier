@@ -319,7 +319,7 @@ class TestCredentialShape:
         assert publish["env"]["PAGES_SYNC_TOKEN"] == expected
         assert "secrets" not in publish["run"]
 
-    def test_publish_unsets_the_token_before_anything_else(self) -> None:
+    def test_publish_copies_then_unsets_the_token(self) -> None:
         code = [
             line.strip()
             for line in _step(_PUBLISH_NAME)["run"].splitlines()

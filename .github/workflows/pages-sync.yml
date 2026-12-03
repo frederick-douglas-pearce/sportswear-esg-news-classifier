@@ -209,9 +209,9 @@ jobs:
           PAGES_SYNC_TOKEN: ${{ secrets.PAGES_SYNC_TOKEN }}
         run: |
           # Deny by default: keep the PAT in an unexported shell variable and
-          # take it out of the environment children inherit before anything
-          # else runs. Only git_remote (push and the reconcile fetch) is handed
-          # a credential. Never `export` these variables or `set -a` here.
+          # take it out of the environment children inherit. Only git_remote
+          # (push and the reconcile fetch) is handed a credential. Never
+          # `export` these variables or `set -a` here.
           pages_token="${PAGES_SYNC_TOKEN-}"
           unset PAGES_SYNC_TOKEN
           set -euo pipefail
