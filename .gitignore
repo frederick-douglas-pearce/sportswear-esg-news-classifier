@@ -36,6 +36,8 @@ data/fp_census_*
 !data/fp_training_data_v2_4_0_ref.jsonl
 !data/ep_training_data.jsonl
 !data/dedup_validation_pairs.jsonl
+# Digest data pack drafts and back-issues (#311, D052); a published pack is committed as data/digest_packs/<end>.json
+data/digest_packs/drafts/
 
 # Distribution
 dist/

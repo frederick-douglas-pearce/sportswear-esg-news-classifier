@@ -48,6 +48,8 @@ from src.data_collection.text_normalize import (
     normalize_text,
 )
 from src.labeling.evidence_matcher import _get_confidence_label
+from src.scorecard.dedup import deduplicate_articles
+from src.scorecard.dedup import get_article_labels  # noqa: F401 (re-exported for callers of this script)
 
 logger = logging.getLogger(__name__)
 
@@ -304,113 +306,6 @@ SENTIMENT_POINTS = {1: 2, 0: 1, -1: -1}
 
 # ESG categories for scorecard
 SCORECARD_CATEGORIES = ['environmental', 'social', 'governance', 'digital_transformation']
-
-
-def get_article_labels(article: Article) -> frozenset[tuple[str, str]]:
-    """Extract ESG labels from an article as (brand, category) pairs.
-
-    Args:
-        article: Article with brand_labels relationship loaded
-
-    Returns:
-        Frozenset of (brand, category) tuples for hashable comparison
-    """
-    labels = set()
-    for bl in article.brand_labels:
-        for ev in bl.evidence:
-            labels.add((bl.brand, ev.category))
-    return frozenset(labels)
-
-
-def deduplicate_articles(
-    articles: list[Article],
-    similarity_threshold: float = SCORECARD_SIMILARITY_THRESHOLD,
-    require_label_match: bool = SCORECARD_REQUIRE_LABEL_MATCH,
-) -> tuple[list[Article], int]:
-    """Deduplicate articles based on content similarity and label matching.
-
-    Uses the NoveltyScorer's sentence-transformer model (all-MiniLM-L6-v2) to compute
-    embeddings and identify duplicate stories across different sources.
-
-    Two articles are considered duplicates only if:
-    1. Their cosine similarity >= threshold
-    2. AND they have identical ESG labels (if require_label_match=True)
-
-    This ensures articles with additional ESG category coverage are preserved,
-    even if they cover the same underlying news story.
-
-    Args:
-        articles: List of articles to deduplicate
-        similarity_threshold: Cosine similarity above which articles are considered duplicates
-        require_label_match: If True, only dedupe articles with identical labels
-
-    Returns:
-        Tuple of (deduplicated articles list, number of duplicates removed)
-    """
-    if len(articles) <= 1:
-        return articles, 0
-
-    from sklearn.metrics.pairwise import cosine_similarity
-
-    from src.deployment.novelty import NoveltyScorer
-
-    logger = logging.getLogger(__name__)
-
-    # Get article texts (title + content for better matching)
-    texts = []
-    for article in articles:
-        # Use title + first part of content for embedding
-        content = article.full_content or article.description or ""
-        # Limit content length to avoid very long texts dominating
-        content_preview = content[:1000] if content else ""
-        texts.append(f"{article.title} {content_preview}")
-
-    # Pre-compute article labels if label matching is required
-    article_labels = None
-    if require_label_match:
-        article_labels = [get_article_labels(article) for article in articles]
-
-    # Compute embeddings using existing NoveltyScorer infrastructure
-    logger.info(f"Computing embeddings for {len(articles)} articles...")
-    scorer = NoveltyScorer()
-    embeddings = scorer.embed_texts(texts, show_progress=False)
-
-    # Compute pairwise similarities
-    sim_matrix = cosine_similarity(embeddings)
-
-    # Greedy clustering: keep first article, mark similar ones as duplicates
-    keep_indices = []
-    seen = set()
-    label_mismatch_preserved = 0  # Track articles kept due to different labels
-
-    for i in range(len(articles)):
-        if i in seen:
-            continue
-        keep_indices.append(i)
-        # Mark all similar articles as duplicates (seen)
-        for j in range(i + 1, len(articles)):
-            if j in seen:
-                continue
-            if sim_matrix[i, j] >= similarity_threshold:
-                # Check label matching if required
-                if require_label_match and article_labels:
-                    if article_labels[i] != article_labels[j]:
-                        # Different labels - not a duplicate, preserve this article
-                        label_mismatch_preserved += 1
-                        continue
-                seen.add(j)
-
-    deduplicated = [articles[i] for i in keep_indices]
-    duplicates_removed = len(articles) - len(deduplicated)
-
-    if duplicates_removed > 0 or label_mismatch_preserved > 0:
-        logger.info(
-            f"Deduplication: {len(articles)} -> {len(deduplicated)} articles "
-            f"({duplicates_removed} duplicates removed at threshold {similarity_threshold}"
-            f"{f', {label_mismatch_preserved} preserved due to different labels' if label_mismatch_preserved else ''})"
-        )
-
-    return deduplicated, duplicates_removed
 
 
 def calculate_brand_scores(

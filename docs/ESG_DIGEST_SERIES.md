@@ -183,6 +183,19 @@ deduplicated with the scorecard's own embedding dedup (0.56), plus the trend tab
 per-category counts and sentiment over the long window, and scorecard rank movement), each with its
 n. The pack records its query parameters, row counts and a content hash.
 
+**Schema (D052, `schema_version` 1.0).** Categories and sentiments come from the `brand_labels`
+columns of `labeled` articles only. Every tally counts distinct (article, brand, category) tuples:
+an article has no single sentiment, a brand with duplicate label rows (#201) counts once and is
+listed in `label_duplicates`, and disagreeing rows count `conflicting`. The funnel splits `skipped`
+by `derive_label_source`. The ESG share's denominator is `labeled` or `skipped` articles with a
+sportswear `brand_judgments` row, its numerator the labeled ones among them, `null` when none was
+judged; labeled articles outside the denominator are counted apart. Per-brand shares appear only
+in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (90 and
+60 days until decision 5 settles) are keyed by brand then category, with scorecard rank movement
+read from stored snapshots, which are frozen when saved while the rest of the pack is recomputed
+over current labels. The same database state, arguments and environment (embedding model and
+library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`.
+
 Why code and not prompt: every number in a post must be re-derivable, and an LLM counting rows is
 the failure mode. The prompt receives numbers; it never computes them. This is also what makes a
 prompt change testable: the same pack under two prompt versions isolates the prompt.
@@ -293,8 +306,13 @@ different risk: it summarizes news, much of it negative, about named companies.
    following months of negative coverage. It is not a standing table repeated every issue. Two
    consequences:
    - "Since the previous issue" means the previous issue's pack as published, not a recomputation
-     (relabels would change it). Packs must be stored where the next issue can read them; where
-     (committed or not, given they hold titles, URLs and excerpts) is for the epic to settle.
+     (relabels would change it). **Settled in #311 (owner, 2026-12-03; D052): packs are committed.**
+     A pack is published only when the post PR commits it as `data/digest_packs/<end-date>.json` on
+     `main`, and the next issue reads the previous issue's pack from there. `build_digest_pack.py`
+     writes drafts and back-issues to the gitignored `data/digest_packs/drafts/` by default, so an
+     unpublished pack never looks like a published one. Packs hold article titles, URLs and short
+     excerpts, which the public `esg_news.json` feed already publishes; `LICENSE` and
+     `LICENSE-prose.md` exclude third-party text.
    - A "turnaround" claim is causal and the data is thin. The prompt states only what coverage
      showed, with n on both sides ("coverage shifted from 4 negative to 3 positive items after X
      launched"), never why a brand changed, and a change below a minimum n is not reported as a

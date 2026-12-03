@@ -4,6 +4,18 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-03: The digest data pack (#311, D052)
+
+`scripts/build_digest_pack.py` builds the JSON a Sportswear Sustainability Review issue states its numbers from; #312's prompt reads numbers from it and never counts rows.
+
+- **Contents:** the window; the funnel (every status, `skipped` split judged/unjudged/unattributed by `derive_label_source`); labeled articles deduplicated with the scorecard's dedup, each with per-brand, per-category sentiment and its top excerpts by rerank score; distinct (article, brand, category) tallies; the ESG share; 90- and 60-day trend tables keyed by brand then category, each with its own `label_duplicates`, per-brand shares for brands with at least `--min-n` judged articles, and scorecard rank movement from stored 14-day snapshots (refused when a snapshot ranks two spellings of one brand); positive items, falling back to the longest trend window; provenance (arguments, query fields, row counts, prompt versions of LLM-written labels with a `spans_promotion` flag, and counts of rows a person wrote and of LLM rows with no recorded version). Dedup settings and removed pairs are in each `dedup` section.
+- **Units (D052):** categories and sentiments come from the `brand_labels` columns of `labeled` articles only, so a stale label on another status is never counted. A brand with duplicate label rows (#201) counts once per category and is listed in `label_duplicates`; disagreeing sentiments count `conflicting`. Pack tallies therefore differ from the scorecard's per-row points wherever duplicates exist.
+- **ESG share:** denominator `labeled` or `skipped` articles with a judgment whose content type is sportswear per `CONTENT_TYPE_RULES`; numerator the labeled ones among them; labeled articles outside it reported apart as `labeled_without_judgment` (no judgment row) and `labeled_judged_not_sportswear` (every judgment not sportswear); `null`, not 0, when nothing was judged.
+- **Determinism:** the same database state, arguments and environment (embedding model and library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes. Canonical JSON (sorted keys, rounded floats, every list built in a fixed order with ids breaking ties), no build time or builder commit in the hashed body, the loader in one repeatable-read read-only transaction, `--end` a complete UTC day (default yesterday; today or later refused; `--start` and `--days` are alternatives).
+- **Storage:** a pack is published only when the post PR commits it as `data/digest_packs/<end>.json` on `main`; drafts and back-issues go to the gitignored `data/digest_packs/drafts/`, the CLI's default, and an existing file is not overwritten without `--force`.
+- **Refactor:** `deduplicate_articles` and `get_article_labels` moved to `src/scorecard/dedup.py`, re-exported by `scripts/export_website_feed.py`, with an optional `embed` and `removed_pairs`; behavior unchanged.
+- **Tests:** `tests/test_digest_pack.py`, a unit tier on plain records with an injected embedder and a `RUN_DB_TESTS` tier on fixture rows.
+
 ### 2026-12-03: `pages-sync` keeps no persisted credential, and a dry run cannot cancel a publish (#318, D051)
 
 Hardening deferred from #317's review, landed before the first post (#314). The publisher's logic is unchanged; the workflow now differs from `claude-code-loop`'s, and a re-port must keep these changes.
