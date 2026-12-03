@@ -42,10 +42,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          # The site's Node major (its own Node jobs pin 22); Node 20 is past
-          # end of life. Prettier's output does not depend on the Node major.
+          # setup-node v7, as the Pages site uses. Node 22 is a supported LTS
+          # (Node 20 is past end of life); the site's Prettier job pins no Node,
+          # and Prettier's output does not depend on the Node major.
           node-version: 22
           cache: npm
 

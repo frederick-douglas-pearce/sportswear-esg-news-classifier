@@ -21,8 +21,8 @@ The refusal has two halves, and each can break while the other stays green:
   run or a refused dispatch from another ref cannot replace a pending real publish.
   The pinned expression is also evaluated over every trigger case.
 * **`TestCredentialShape`** -- no checkout in the four ported workflows persists a
-  credential, the secret is named only where it is needed, the Publish script unsets
-  it before anything else, and every workflow uses one major per action.
+  credential, the secret is named only where it is needed, the Publish script copies and
+  unsets it, and every workflow uses one major per action.
 * **`TestPublishCredentials`** -- the Publish script, as committed, runs against a
   local bare "Pages" remote with a stub `python3` and a `git` wrapper on `PATH`, the
   first push rejected so the reconcile path runs. It checks which child processes saw
@@ -286,7 +286,6 @@ def _code_lines(script: str) -> list[str]:
     ]
 
 
-_USES = re.compile(r"""^\s*-?\s*uses:\s*["']?(actions/[\w.-]+)@([^\s"'#]*)""", re.MULTILINE)
 _MAJOR = re.compile(r"v(\d+)(?:\.\d+)*")
 
 
@@ -296,7 +295,9 @@ class TestCredentialShape:
     @pytest.mark.parametrize("name", _PORTED)
     def test_no_checkout_persists_a_credential(self, name: str) -> None:
         checkouts = [
-            s for s in _all_steps(_ported(name)) if str(s.get("uses", "")).startswith("actions/checkout@")
+            s
+            for s in _all_steps(_ported(name))
+            if str(s.get("uses", "")).casefold().startswith("actions/checkout@")
         ]
         assert checkouts, name
         for step in checkouts:
@@ -357,14 +358,25 @@ class TestCredentialShape:
             assert not re.search(r"\bgit\s+(push|fetch|pull|ls-remote|clone)\b", line), line
 
     def test_every_workflow_uses_one_major_per_action(self) -> None:
+        # Every `uses` value, read from the parsed YAML (job-level reusable-workflow
+        # calls and steps), so flow style and quoted keys cannot hide one.
         majors: dict[str, set[str]] = {}
         paths = sorted([*_WORKFLOWS.glob("*.yml"), *_WORKFLOWS.glob("*.yaml")])
         for path in paths:
-            for action, ref in _USES.findall(path.read_text(encoding="utf-8")):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            uses = [job.get("uses") for job in workflow["jobs"].values()]
+            uses += [step.get("uses") for step in _all_steps(workflow)]
+            for value in (str(u) for u in uses if u is not None):
+                target, _, ref = value.partition("@")
+                parts = target.casefold().split("/")
+                if parts[0] != "actions":
+                    continue
+                # Keyed on owner/repo, so a subpath action counts against its repo.
+                action = "/".join(parts[:2])
                 # Fail closed: a ref this test cannot read a major from (a SHA pin,
-                # a branch) is a failure, never a line it skips.
+                # a branch, none at all) is a failure, never a value it skips.
                 version = _MAJOR.fullmatch(ref)
-                assert version, f"{path.name}: cannot read a major from {action}@{ref}"
+                assert version, f"{path.name}: cannot read a major from {value!r}"
                 majors.setdefault(action, set()).add(version.group(1))
         assert {"actions/checkout", "actions/setup-python", "actions/setup-node"} <= set(majors)
         mixed = {action: sorted(found) for action, found in majors.items() if len(found) > 1}

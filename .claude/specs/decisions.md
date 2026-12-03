@@ -3748,7 +3748,7 @@ action majors than the rest of the repo, on Node 20.
 1. Every checkout in the four ported workflows sets `persist-credentials: false`. The Pages
    checkout still takes the PAT as `token:` for the clone.
 2. The Publish step receives the PAT in its `env`, copies it into an unexported shell variable and
-   unsets it in its first two lines, so no child process inherits it. After the dry-run exit it
+   unsets it, so no child process inherits it. After the dry-run exit it
    builds the auth header (`base64 -w0`, masked) and passes it only to `git push` and the reconcile
    `git fetch`, as `GIT_CONFIG_*` environment on that one command (not argv). Splitting push into
    its own step was rejected: the reconcile loop re-runs the publisher between pushes.
@@ -3767,13 +3767,14 @@ action majors than the rest of the repo, on Node 20.
    (the guard still refuses it). A re-run keeps its original `github.sha`, so re-running an old
    failed publish can still replace a pending newer one; `posts/README.md` says to dispatch from
    `main` instead, and a guard is #320.
-4. checkout and setup-python are on the repo's current major, v6; setup-node is on v6, the same
-   generation (no other workflow here used setup-node), with Node 22, which the site's Node jobs
-   pin. `TestCredentialShape.test_every_workflow_uses_one_major_per_action`
-   (`tests/test_pages_sync_guard.py`) holds every `actions/*` reference in `.github/workflows/` to
-   one major per action and fails on any it cannot parse.
+4. checkout and setup-python are on the repo's current major, v6. setup-node is on v7, as the Pages
+   site uses (no other workflow here used setup-node), with Node 22, a supported LTS.
+   `TestCredentialShape.test_every_workflow_uses_one_major_per_action`
+   (`tests/test_pages_sync_guard.py`) reads every `uses` value from the parsed workflows, holds
+   every `actions/*` reference to one major per action, and fails on any whose major it cannot
+   read.
 5. The workflow now diverges from claude-code-loop's. Re-porting the publisher fix
-   (claude-code-loop#432) touches only `tooling/publish-to-pages.py` and must leave these workflow
+   (claude-code-loop#432) touches the publisher and its tests, not `.github/workflows/`, and must leave these workflow
    changes in place. Mirroring them to loop and the siblings is to be filed after merge, with the
    owner's OK.
 

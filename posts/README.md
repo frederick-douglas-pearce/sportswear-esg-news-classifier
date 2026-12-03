@@ -217,8 +217,8 @@ create it with no branch restriction.
 
 The token reaches three places: the preflight's presence check, the Pages clone, and the Publish
 step. No checkout persists a credential (`persist-credentials: false`), so nothing under
-`pages/.git/` or `source/.git/` holds one. The Publish step unsets the token before anything else
-runs, so no child process inherits it, and passes it, as a masked auth header in one command's
+`pages/.git/` or `source/.git/` holds one. The Publish step copies the token into a shell variable and
+unsets it, so no child process inherits it, and passes it, as a masked auth header in one command's
 environment, only to `git push` and the reconcile `git fetch`. That guards against accidents, not
 hostile code: a process running as the same user in that step can still read the step shell's
 starting environment from `/proc/<pid>/environ`. The boundary against hostile code is step 1's
