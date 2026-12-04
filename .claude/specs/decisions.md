@@ -3945,8 +3945,9 @@ ruled on scope; the owner decided at the plan gate.
    deduplicated counts in the same post; rule 1 names one exception where rule 6 is a second;
    line 5 omits the judged-articles gate on `brand_esg_share`; nothing covers a null trend-window
    share; and the `share` values and `previous_issue` reach the prompt with no rule using them
-   (watched: no draft misused them). They are fixed together in v0.2.2 (#331), which blocks the first digest (#314); no
-   digest publishes before then. The methods footer (code, outside the request hash) names the
+   (no draft misused them). The first four are fixed together in v0.2.2 (#331), which blocks the
+   first digest (#314); the fifth is watched there and changes the view only if a v0.2.2 draft
+   misuses them; no digest publishes before then. The methods footer (code, outside the request hash) names the
    labeling prompt versions behind the trend window as well as the issue's window, since the
    trend window's labels span more versions.
 8. **Evidence correction (PR #330's review; the owner reconfirmed the decision).** The plan gate
