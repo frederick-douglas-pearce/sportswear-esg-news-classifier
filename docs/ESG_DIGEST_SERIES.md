@@ -203,7 +203,7 @@ prompt change testable: the same pack under two prompt versions isolates the pro
 ### 2. A versioned summarization prompt
 
 `prompts/digest/` with the same layout as `prompts/labeling/`: `registry.json` with a `production`
-pointer and `model_recommendations`, and `vX.Y.Z/` directories holding `system_prompt.txt`,
+pointer (each version's `config.json` pins its model, max_tokens and effort, D053), and `vX.Y.Z/` directories holding `system_prompt.txt`,
 `user_prompt.txt`, `config.json`. `PromptManager` already takes a `prompts_dir`, so it can load
 these without changes.
 
@@ -320,8 +320,9 @@ different risk: it summarizes news, much of it negative, about named companies.
 
    **Revised in #312 (owner, 2026-12-04; D054): for the MVP the section reports current levels
    over the trend window, not changes since the previous issue.** The back-issue packs below
-   showed that consecutive 90-day windows overlap by about 85%, so every issue-to-issue change was
-   at most 2 items or 1.5 percentage points, at every grouping: noise a post would narrate as news.
+   showed that consecutive 90-day windows overlap by about 85%: between consecutive packs,
+   no sentiment bucket of any row or category moved by more than 2 items and no row or category total by more than 3 (Nike, social went 7 to 10 and back to 7), and the industry ESG share moved by 0.2 to 1.5 percentage points. That
+   is noise a post would narrate as news.
    Digest prompt v0.2.1 (production; v0.2.0 with tighter citation rules) states, from
    code-computed and gated rows: categories across all brands and
    (brand, category) rows with at least `min_n` items; the industry-wide ESG share of coverage; a
@@ -340,9 +341,9 @@ different risk: it summarizes news, much of it negative, about named companies.
 
    **Back-issue evidence** (five packs for 14-day windows ending 2026-10-08, 10-22, 11-05, 11-19 and
    12-03, built 2026-12-04, not published). Labeled articles per window: 4 to 18; deduplicated
-   labeled articles in the trend window: 19 to 21 at 60 days, 25 to 33 at 90. (Brand, category)
-   rows reaching each minimum, and rows whose counts changed from the previous pack, at 60 / 90
-   days:
+   labeled articles in the trend window: 18 to 22 at 60 days, 25 to 33 at 90. (Brand, category)
+   rows reaching each minimum, and rows at or above it in both packs whose counts changed from the
+   previous pack (rows crossing the minimum are not counted), at 60 / 90 days:
 
    | Issue ending | Rows ≥ 3 | Changed at 3 | Rows ≥ 5 | Changed at 5 | Rows ≥ 8 |
    |---|---|---|---|---|---|
@@ -351,11 +352,13 @@ different risk: it summarizes news, much of it negative, about named companies.
    | 2026-11-19 | 1 / 2 | 1 / 2 | 1 / 1 | 1 / 1 | 0 / 0 |
    | 2026-12-03 | 2 / 4 | 1 / 1 | 0 / 1 | 0 / 1 | 0 / 0 |
 
-   At 90 days the one row at minimum 5 was Nike, social, in every issue. Across all brands,
+   At 90 days the one row at minimum 5 was Nike, social, in each issue in the table (the 10-08 pack,
+   used only as a predecessor, also had Nike, governance). Across all brands,
    social had 16 to 19 items, governance 8 to 11, environmental 4 to 6 and digital 0 to 6; between
-   consecutive packs no category bucket moved by more than 2 items, and the industry ESG share moved
-   by 0.2 to 1.5 percentage points. Brands with at least 5 judged articles whose labeled articles
-   reached 3: 5 or 6 per issue (Nike, Adidas, Converse, Puma, Lululemon, Under Armour).
+   consecutive packs no sentiment bucket moved by more than 2 items, a category total by up to 3
+   (social 19 to 16, digital 3 to 6), and the industry ESG share by 0.2 to 1.5 percentage points.
+   Brands with at least 5 judged articles whose labeled articles reached 3: 5 or 6 in each issue in
+   the table, 4 in the 10-08 pack (Nike, Adidas, Converse, Puma, Lululemon, Under Armour).
 6. **MIT `LICENSE` for the repo,** with `LICENSE-prose.md` (CC BY 4.0) for `posts/`, as in the
    siblings.
 7. **A short first-person note opens each issue, with some optimism.** The optimism has to be

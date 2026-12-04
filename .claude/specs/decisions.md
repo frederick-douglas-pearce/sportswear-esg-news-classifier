@@ -3891,10 +3891,11 @@ must keep the digest fields.
 
 **Context.** #312's second PR settles the trend window and minimum n (decisions 4 and 5 in
 `docs/ESG_DIGEST_SERIES.md`) from back-issue packs, and answers D053 §6. Five packs (14-day
-windows ending 2026-10-08 to 12-03) gave 0 to 1 (brand, category) rows at or above n 5 per issue at
-60 and at 90 days, always Nike, social. Consecutive 90-day windows overlap by about 85%, so every
-issue-to-issue change at every grouping (brand and category, category across brands, ESG share)
-was at most 2 items or 1.5 percentage points. The architect reviewed the plan twice and the PM
+windows ending 2026-10-08 to 12-03) were built; the four issues with a predecessor (10-22 to 12-03)
+each had 0 or 1 (brand, category) rows at or above n 5 at 60 days and exactly 1 at 90 days (Nike,
+social); the 10-08 pack, used only as a predecessor, had 2 at 90 days (Nike, social and
+governance). Consecutive 90-day windows overlap by about 85%: between consecutive packs,
+no sentiment bucket of any row or category moved by more than 2 items and no row or category total by more than 3 (Nike, social went 7 to 10 to 7), and the industry ESG share moved by 0.2 to 1.5 percentage points. The architect reviewed the plan twice and the PM
 ruled on scope; the owner decided at the plan gate.
 
 **Decision.**
@@ -3902,14 +3903,14 @@ ruled on scope; the owner decided at the plan gate.
    existing pack's own arguments still govern (D053 §2). `min_n` gates both a trend row's
    deduplicated items and a brand's judged articles for its share.
 2. **Levels for the MVP (owner).** Digest prompts v0.2.0 and v0.2.1 state where coverage stood over the
-   trend window and compares nothing with the previous issue. `trend_levels`
+   trend window and compare nothing with the previous issue. `trend_levels`
    (`src/digest/changes.py`, pure) computes from the current pack's trend table only: (brand,
    category) rows and the tally's `categories` rows with at least `min_n` brand items (one per
    (article, brand, category) tuple after dedup, so a two-brand article counts once for each); the
    industry ESG share as one number with its judged and labeled article counts (no sentiment split:
    its tuples are counted before dedup, unlike the rows; owner); a per-brand share only where the
-   brand's labeled articles reach `share_min_labeled` (3, pinned in v0.2.0's `config.json`, not a
-   pack default; owner), which shows well-covered brands and leaves out a measured low share; and
+   brand's labeled articles reach `share_min_labeled` (3, pinned in each view-2 version's
+   `config.json`, v0.2.0 and v0.2.1, not a pack default; owner), which shows well-covered brands and leaves out a measured low share; and
    counts of what each gate left out (brands judged below `min_n`, brands below the labeled
    minimum, rows below `min_n`). Shares are of judged coverage before dedup, not of stories.
 3. **Views fixed by version.** A digest version's `config.json` `"view"` selects the values its
@@ -3939,9 +3940,23 @@ ruled on scope; the owner decided at the plan gate.
    had generated drafts, D053 §4); its five re-drafts fixed the citation and outside-detail
    slips and reduced the rest. The owner promoted v0.2.1 to `production`; the remaining slips are
    what the per-post `claims_verified` attestation checks.
+7. **Known gaps of v0.2.1, shipped as production (owner, after PR #330's review).** Rule 7 still
+   states the 14-day share's sentiment split, counted before dedup, so it can disagree with the
+   deduplicated counts in the same post; rule 1 names one exception where rule 6 is a second;
+   line 5 omits the judged-articles gate on `brand_esg_share`; nothing covers a null trend-window
+   share. They are fixed together in v0.2.2 (#331), which blocks the first digest (#314); no
+   digest publishes before then. The methods footer (code, outside the request hash) names the
+   labeling prompt versions behind the trend window as well as the issue's window, since the
+   trend window's labels span more versions.
+8. **Evidence correction (PR #330's review; the owner reconfirmed the decision).** The plan gate
+   was told every issue-to-issue change was at most 2 items. That holds per sentiment bucket;
+   row and category totals moved by up to 3, as the Context above now states. The owner kept
+   levels: the largest move, Nike, social 7 to 10 to 7, rose and came back.
 
 **Consequences.** Change narration returns as a new prompt version, over view 1's
-`trend_changes` or a view 3, once a measured issue-to-issue change exceeds noise.
+`trend_changes` or a view 3, once a measured issue-to-issue change exceeds the movement measured
+here (up to 3 items in a row or category total, 2 in a sentiment bucket, 1.5 percentage points in
+the industry share).
 `labels_may_differ` does nothing under view 2, and it never saw relabels that replace
 `brand_judgments` rows, which move a share's denominator (#328). A pack schema change, such as
 distinct articles per category, costs no comparability only until #314 commits the first pack.

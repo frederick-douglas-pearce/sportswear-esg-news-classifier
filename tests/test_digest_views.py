@@ -19,7 +19,7 @@ from src.digest.changes import (
     prompt_view_v2,
     trend_levels,
 )
-from src.digest.draft import DigestPrompt, build_request, load_prompt, request_sha256
+from src.digest.draft import DigestPrompt, build_request, load_prompt, methods_footer, request_sha256
 from src.digest.pack import DEFAULT_MIN_N, DEFAULT_TREND_DAYS, canonical_json, content_hash
 
 # request_sha256 of each version over golden_pack() with and without golden_previous().
@@ -128,9 +128,13 @@ class TestTrendLevels:
         brands = copy.deepcopy(pack["trends"]["90"]["tallies"]["brands"])
         brands["Nike"]["categories"]["social"] = _row(negative=5)  # n = 5 = min_n
         brands["Adidas"]["categories"]["social"] = _row(negative=4)  # n = 4
-        tallies = {"brands": brands, "categories": {"social": _row(negative=9), "governance": _row(negative=4)}}
+        # Category rows at min_n (5) and one below it (4)
+        tallies = {"brands": brands, "categories": {"social": _row(negative=5), "governance": _row(negative=4)}}
         levels = _levels(pack=_with_trend(pack, tallies=tallies))
-        assert [(r["brand"], r["category"]) for r in levels["brand_category"]] == [("Nike", "social")]
+        assert levels["brand_category"] == [{
+            "brand": "Nike", "category": "social", "brand_items_deduplicated": 5,
+            "by_sentiment": {"positive": 0, "neutral": 0, "negative": 5, "conflicting": 0},
+        }]
         assert [r["category"] for r in levels["industry_by_category"]] == ["social"]
         assert levels["below_gates"]["brand_category_rows_below_min_n"] == 2
 
@@ -138,10 +142,12 @@ class TestTrendLevels:
         pack = golden_pack()
         body = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
         body["provenance"]["arguments"]["min_n"] = 7
+        body["trends"]["90"]["tallies"]["categories"]["governance"] = _row(negative=6)
         levels = _levels(pack={**body, "content_sha256": content_hash(body)})
         assert levels["min_n"] == 7
         assert levels["brand_category"] == []  # Nike social is 6
-        assert [r["category"] for r in levels["industry_by_category"]] == ["social"]  # 10
+        # Social (10) reaches 7; governance (6) would pass a default of 5 but not the pack's 7
+        assert [r["category"] for r in levels["industry_by_category"]] == ["social"]
 
     def test_industry_rows_are_the_tally_categories_in_brand_items(self):
         # An article naming Nike and Adidas in social is one item for each brand: the category
@@ -205,11 +211,27 @@ class TestTrendLevels:
         with pytest.raises(DigestInputError, match="content_sha256"):
             _levels(previous=prev)
 
-    def test_a_trend_table_without_shares_is_refused(self):
+    @pytest.mark.parametrize(
+        "path",
+        [
+            ("esg_share_by_brand",),
+            ("below_min_n",),
+            ("tallies", "categories"),
+            ("tallies", "brands"),
+            ("esg_share", "judged_articles"),
+            ("esg_share", "share"),
+            ("esg_share_by_brand", "Nike", "labeled_judged_articles"),
+        ],
+    )
+    def test_a_trend_table_missing_a_field_it_reads_is_refused(self, path):
+        # A missing field is refused, never read as an empty list or a null count
         pack = golden_pack()
         body = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
-        del body["trends"]["90"]["esg_share_by_brand"]
-        with pytest.raises(DigestInputError, match="esg_share_by_brand"):
+        node = body["trends"]["90"]
+        for key in path[:-1]:
+            node = node[key]
+        del node[path[-1]]
+        with pytest.raises(DigestInputError, match=path[-1]):
             _levels(pack={**body, "content_sha256": content_hash(body)})
 
 
@@ -297,3 +319,12 @@ class TestVersionViews:
 def test_pack_defaults_are_the_settled_trend_window_and_min_n():
     # Decisions 4 and 5 (docs/ESG_DIGEST_SERIES.md, D054); a built pack's own arguments govern it
     assert (DEFAULT_TREND_DAYS, DEFAULT_MIN_N) == ((90,), 5)
+
+
+def test_the_footer_names_the_trend_windows_labeling_prompts():
+    # The trend window's labels can span more labeling prompt versions than the issue's window (D054)
+    body = copy.deepcopy({k: v for k, v in golden_pack().items() if k != "content_sha256"})
+    body["trends"]["90"]["prompt_versions"] = {"versions": ["v1.10.0", "v1.14.0"], "spans_promotion": True}
+    pack = {**body, "content_sha256": content_hash(body)}
+    footer = methods_footer(pack, load_prompt("v0.2.1"), 90)
+    assert "labeling prompt v1.14.0 in this window; v1.10.0, v1.14.0 across the 90-day trend window" in footer

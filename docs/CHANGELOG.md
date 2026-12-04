@@ -6,14 +6,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ### 2026-12-04: Digest trend window, minimum n and trend levels (#312 PR2, D054)
 
-Back-issue packs settle the trend window (90 days) and minimum n (5), and digest prompt v0.2.1, now production, reports the trend window's current levels rather than changes since the previous issue: consecutive 90-day windows overlap by about 85%, so every change between issues was at most 2 items or 1.5 percentage points. Evidence and decisions: `docs/ESG_DIGEST_SERIES.md` (decisions 4 and 5).
+Back-issue packs settle the trend window (90 days) and minimum n (5), and digest prompt v0.2.1, now production, reports the trend window's current levels rather than changes since the previous issue: consecutive 90-day windows overlap by about 85%, so changes between issues were small: at most 2 items in a sentiment bucket, 3 in a row or category total, and 1.5 percentage points in the industry share. Evidence and decisions: `docs/ESG_DIGEST_SERIES.md` (decisions 4 and 5).
 
 - **Views fixed by version:** a digest version's `config.json` `"view"` selects what its user template reads (absent = 1, unknown refused). View 1 (v0.1.0) is unchanged: the pack view and `trend_changes`. View 2 (v0.2.0, v0.2.1) sends `prompt_view_v2` (the trend table without `tallies`, `esg_share`, `esg_share_by_brand`, `below_min_n` or `rank_movement`) and `trend_levels_json`.
 - **Trend levels:** `trend_levels` in `src/digest/changes.py` (pure) gives (brand, category) and category rows with at least `min_n` deduplicated brand items, the industry ESG share with its judged and labeled article counts, per-brand shares where labeled articles reach `share_min_labeled` (3, pinned in the version's `config.json`), and counts of what each gate left out.
 - **Previous pack:** under view 2 it is checked as the series predecessor (`check_predecessor`) and only its window reaches the prompt; `digest_previous_pack_sha256` stays required on digest posts.
 - **Defaults:** `DEFAULT_TREND_DAYS = (90,)`, `DEFAULT_MIN_N = 5` (`src/digest/pack.py`); a built pack's own arguments still govern.
 - **Tests:** `tests/test_digest_views.py` pins v0.1.0's, v0.2.0's and v0.2.1's request sha256 on fixed packs (v0.1.0's taken on the code before this change), and covers levels gates, view selection and refusals.
-- **Prompt v0.2.1 is production:** v0.2.0 with citation rules tightened after a claim check of the back-issue drafts (no counting of list entries, Bright spots cited with their source, nothing from outside the input, quotes and qualifiers kept). The owner promoted it after reading its drafts; v0.1.0 and v0.2.0 are superseded and still regenerate.
+- **Prompt v0.2.1 is production:** v0.2.0 with citation rules tightened after a claim check of the back-issue drafts (no counting of list entries, Bright spots cited with their source, nothing from outside the input, quotes and qualifiers kept). The owner promoted it after reading its drafts; v0.1.0 and v0.2.0 are superseded and still regenerate. v0.2.1's known gaps (rule 7's 14-day sentiment split is counted before dedup, and three rule wordings) are fixed in v0.2.2 (#331), which blocks the first digest.
+- **Methods footer** names the labeling prompt versions behind the trend window as well as the issue's window.
 
 ### 2026-12-04: Digest prompt v0.1.0 and the draft script (#312 PR1, D053)
 

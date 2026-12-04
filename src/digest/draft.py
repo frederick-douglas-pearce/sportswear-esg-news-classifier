@@ -193,11 +193,21 @@ def reply_problem(reply: ApiReply) -> str | None:
     return None
 
 
-def methods_footer(pack: dict[str, Any], prompt: DigestPrompt) -> str:
-    """The methods footer, written from the pack rather than by the model."""
+def _versions_text(versions: list[str]) -> str:
+    return ", ".join(versions) if versions else "no recorded version"
+
+
+def methods_footer(pack: dict[str, Any], prompt: DigestPrompt, trend_days: int) -> str:
+    """The methods footer, written from the pack rather than by the model.
+
+    It names the labeling prompt versions behind the issue's window and, separately, behind the
+    trend table in use, since the longer window's labels can span more versions (D054).
+    """
     window = pack["window"]
     versions = pack.get("provenance", {}).get("prompt_versions", {}).get("versions", [])
-    labeling = ", ".join(versions) if versions else "no recorded version"
+    labeling = _versions_text(versions)
+    trend = pack["trends"][str(trend_days)]
+    trend_labeling = _versions_text((trend.get("prompt_versions") or {}).get("versions") or [])
     return (
         "---\n\n"
         f"*Methods.* This issue covers articles published {window['start']} to {window['end']} "
@@ -205,7 +215,8 @@ def methods_footer(pack: dict[str, Any], prompt: DigestPrompt) -> str:
         f"tracked brand and labeled {pack['dedup']['after']} as ESG news after removing "
         "near-duplicate stories. Collection uses GDELT and NewsData.io with brand-name queries, "
         "so this is a sample of the coverage, not all of it. Categories and sentiment are labels "
-        f"a language model assigned (labeling prompt {labeling}), not judgments of the brands. "
+        f"a language model assigned (labeling prompt {labeling} in this window; {trend_labeling} "
+        f"across the {trend['days']}-day trend window), not judgments of the brands. "
         f"This draft was written by {prompt.model} under digest prompt {prompt.version} from data "
         f"pack `{pack['content_sha256'][:12]}`. "
         f"[Live feed]({ESG_NEWS_URL}) · [Source]({REPO_URL})\n"

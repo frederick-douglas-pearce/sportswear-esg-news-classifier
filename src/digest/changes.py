@@ -165,7 +165,11 @@ def trend_levels(
     - ``industry_esg_share``: judged and labeled articles over the trend window, before dedup.
     - ``brand_esg_share``: brands in the pack's per-brand shares (judged articles >= ``min_n``)
       whose labeled articles reach ``share_min_labeled`` (the version's setting).
-    - ``below_gates``: how many brands or rows each gate left out, so the post can say so.
+    - ``below_gates``: how many brands or (brand, category) rows the brand gates left out (brands
+      judged below ``min_n``, brands below ``share_min_labeled``, (brand, category) rows below
+      ``min_n``), so the post can say so. Category rows below ``min_n`` are not counted.
+
+    A trend table missing any field these read is refused, never read as empty.
     """
     check_pack(current, "current pack")
     min_n = pack_min_n(current)
@@ -176,14 +180,21 @@ def trend_levels(
         check_predecessor(previous, current)
     trend = current["trends"][key]
     try:
-        tallies = trend["tallies"]
-        share = trend["esg_share"]
-        brand_shares = trend["esg_share_by_brand"]
+        categories = trend["tallies"]["categories"]
+        rows = {
+            (brand, category): {bucket: int(counts.get(bucket, 0)) for bucket in (*BUCKETS, "n")}
+            for brand, entry in trend["tallies"]["brands"].items()
+            for category, counts in entry["categories"].items()
+        }
+        share = {key: trend["esg_share"][key] for key in ("judged_articles", "labeled_judged_articles", "share")}
+        brand_shares = {
+            brand: {key: entry[key] for key in ("judged_articles", "labeled_judged_articles", "share")}
+            for brand, entry in trend["esg_share_by_brand"].items()
+        }
         below = trend["below_min_n"]
     except KeyError as e:
         raise DigestInputError(f"current pack's {trend_days}-day trend table has no {e.args[0]}") from e
 
-    rows = _category_counts(current, trend_days)
     brand_category = [
         {"brand": brand, "category": category, "brand_items_deduplicated": counts["n"],
          "by_sentiment": _sentiment(counts)}
@@ -193,7 +204,7 @@ def trend_levels(
     industry = [
         {"category": category, "brand_items_deduplicated": int(counts.get("n", 0)),
          "by_sentiment": _sentiment(counts)}
-        for category, counts in sorted(tallies.get("categories", {}).items())
+        for category, counts in sorted(categories.items())
         if int(counts.get("n", 0)) >= min_n
     ]
     shown = {
@@ -208,9 +219,9 @@ def trend_levels(
         "brand_category": brand_category,
         "industry_by_category": industry,
         "industry_esg_share": {
-            "judged_articles": share.get("judged_articles"),
-            "labeled_articles": share.get("labeled_judged_articles"),
-            "share": share.get("share"),
+            "judged_articles": share["judged_articles"],
+            "labeled_articles": share["labeled_judged_articles"],
+            "share": share["share"],
         },
         "brand_esg_share": [
             {"brand": brand, "judged_articles": entry["judged_articles"],
