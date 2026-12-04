@@ -17,6 +17,7 @@ from src.digest.changes import (
     check_predecessor,
     prompt_view,
     prompt_view_v2,
+    trend_changes,
     trend_levels,
 )
 from src.digest.draft import DigestPrompt, build_request, load_prompt, methods_footer, request_sha256
@@ -265,6 +266,18 @@ class TestPromptViews:
         check_predecessor(golden_previous(), golden_pack())
         with pytest.raises(DigestInputError, match="not before"):
             check_predecessor(golden_pack(), golden_previous())
+
+    def test_a_previous_window_ending_on_the_current_start_day_is_refused(self):
+        # Windows are inclusive date ranges, so ending on the start day overlaps by one day;
+        # the day before (golden_previous ends 2026-11-18, golden_pack starts 2026-11-19) is accepted
+        overlapping = _golden("2026-11-06", "2026-11-19", _row(negative=5), _row(neutral=2))
+        with pytest.raises(DigestInputError, match="not before"):
+            check_predecessor(overlapping, golden_pack())
+        with pytest.raises(DigestInputError, match="not before"):
+            trend_levels(overlapping, golden_pack(), 90, 3)
+        with pytest.raises(DigestInputError, match="not before"):
+            trend_changes(overlapping, golden_pack(), 90)
+        check_predecessor(golden_previous(), golden_pack())
 
 
 class TestVersionViews:
