@@ -125,6 +125,9 @@ sessions → vote (#132) → loop. Each repo's `posts/README.md` is the authorit
 | `tooling/attestation.py` (loop only)     | One definition of the `vX.Y.Z`-or-`none` grammar shared by the frontmatter test and the humanizer guard                                                                            | Imported                                                           |
 | `tests/test_posts_frontmatter.py` (loop) | Every field required and non-empty, date matches filename                                                                                                                          | The repo's required test job                                       |
 
+This repo extends the loop's frontmatter test: digest posts also chain by date through the packs
+committed under `data/digest_packs/` (#329, D055).
+
 Supporting files: `package.json` + `package-lock.json` (Prettier and
 `@shopify/prettier-plugin-liquid` pinned exactly), `.prettierrc`, a `.prettierignore` that ignores
 everything except `posts/`, `AI-DISCLOSURE.md`, `LICENSE-prose.md` (CC BY 4.0 for `posts/`, with the

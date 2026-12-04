@@ -3962,3 +3962,44 @@ the industry share).
 `labels_may_differ` does nothing under view 2, and it never saw relabels that replace
 `brand_judgments` rows, which move a share's denominator (#328). A pack schema change, such as
 distinct articles per category, costs no comparability only until #314 commits the first pack.
+
+## D055: Digest Posts Chain by Date Through Committed Packs, Each Pack Claimed by Exactly One Post (#329)
+
+**Context.** D053 §5 put `digest_pack_sha256` and `digest_previous_pack_sha256` on digest posts
+and left checking them against the packs committed under `data/digest_packs/` to #329. The open
+question was whether the previous hash must be the real predecessor, and whether `none` is
+refused once an earlier pack exists. The architect ruled (on #329, 2026-12-04; the owner
+accepted), and the plan-time architect review (approve with changes, no blocking) settled the
+implementation's edges.
+
+**Decision.**
+1. **One rule about the series, not a per-post lookup.** Digest posts are ordered by `date` with
+   its UTC offset; the first says `none`; each later post's `digest_previous_pack_sha256` is the
+   previous post's `digest_pack_sha256`; along the chain the previous pack's `window.end` is before
+   the current pack's `window.start` (`check_predecessor`'s rule; a gap is allowed); every
+   committed pack is the `digest_pack_sha256` of exactly one digest post. Chaining by post date
+   means a new valid post can never make an older one fail, and a back-filled or overlapping issue
+   is refused at the PR that adds it.
+2. **This tightens D052 §6.** A pack is published only with its post: a committed pack no post
+   claims fails CI.
+3. **A pack is verified by recomputing `src.digest.pack.content_hash`**, the builder's own
+   definition, not by `check_pack`, whose schema-version gate would fail published history if a
+   later schema stops reading an old pack. A pack is verified by its values: the parsed body
+   must have no duplicate keys and no float digits past `FLOAT_DIGITS`, and must hash to
+   `content_sha256`, so every value a reader sees is a value hashed. Formatting and key order
+   are not checked, so a change to `render_pack`'s layout cannot fail published packs (a
+   byte-exact check was ruled out for that reason). Window dates must be strict `YYYY-MM-DD`
+   with `start <= end`, the filename `<window.end>.json`, and the entry a regular file (a
+   symlink could point into `drafts/`).
+4. **Fail closed.** A pack that fails is reported and matches no post; if any digest post cannot
+   be placed (an unparseable date, or two posts at one instant), the order-dependent checks are
+   skipped for the whole series and the run still fails.
+5. **Placement.** The check is `_digest_series_problems` in `tests/test_posts_frontmatter.py`,
+   beside the frontmatter contract, run by `ci.yml`'s `test` job; its `src.digest` imports sit
+   inside functions so `check_post` and loading the module stay stdlib. `load_pack`, which
+   drafting uses, reads packs leniently (duplicate keys, float residue); one strict pack reader
+   in `src/digest/` for both is #334, and this check keeps its own until then.
+
+**Consequences.** No series reset: a non-first post cannot say `none` (a schema break that needs
+one is its own decision and field). A published issue cannot be withdrawn without breaking the
+chain. #314's PR, which adds the first post and its pack, is the check's first live run.

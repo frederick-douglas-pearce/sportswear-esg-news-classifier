@@ -14,16 +14,33 @@ that are checked by hand are attested by frontmatter fields instead (``humanizer
 a missing one. A contract that only checks for the fields it knows about silently
 accepts a typo'd key name (``claims_verifed``) while the real field goes missing.
 
-**The battery at the bottom is the load-bearing part, and it is why a green run means
-something while ``posts/`` is empty.** Every test above it passes vacuously with no
-posts on disk -- a check that cannot fail. ``CheckerBatteryTests`` runs the checker
-against synthetic posts that are each wrong in one specific way and asserts it
-complains. Do not delete it to make a refactor easier; it is the only evidence the
-checker works at all.
+**The batteries at the bottom are the load-bearing part, and they are why a green run
+means something while ``posts/`` and ``data/digest_packs/`` are empty.** The live tests
+pass vacuously with nothing on disk -- a check that cannot fail. ``CheckerBatteryTests``
+runs ``check_post`` against synthetic posts that are each wrong in one specific way, and
+``DigestSeriesBatteryTests`` runs the series check against synthetic packs and posts; each
+asserts the checker complains. Do not delete them to make a refactor easier; they are the
+only evidence the checkers work at all.
 
 Stdlib only, as in claude-code-loop, which this contract is ported from -- no
 PyYAML. The frontmatter subset used here is flat ``key: value`` lines plus JSON-style inline lists, which is all the contract
 permits.
+
+**The digest series check is the one exception, and it imports inside its functions**
+(#329, D055). ``_digest_series_problems`` checks the digest posts together against the packs
+committed under ``data/digest_packs/``: each post's hashes name a committed pack, every
+committed pack belongs to exactly one post, and the posts chain by date (the first says
+``none``, each later one points back to the previous post's pack, and windows advance). It
+verifies a pack by recomputing ``src.digest.pack.content_hash``, the builder's own definition
+of the hash, so there is no second canonicalization here to drift from it. That definition
+rounds floats and ``json.loads`` keeps the last of two duplicate keys, so a hash match alone
+would pass an edit that adds digits past ``FLOAT_DIGITS`` or a duplicated key; both are refused
+(the body must equal its canonical form, and duplicate keys fail to parse). Formatting and key
+order are not checked, so a change to ``render_pack``'s layout cannot fail published packs. It does
+not call ``src.digest.changes.check_pack``, whose schema-version gate is the drafting code's
+concern and would fail published history if a later schema stops reading an old pack. The
+``src.digest`` imports sit inside the functions that need them, so loading this module (three
+other test modules load it by path) and ``check_post`` stay stdlib.
 
 Run with:
     uv run pytest tests/test_posts_frontmatter.py
@@ -31,10 +48,12 @@ Run with:
 
 from __future__ import annotations
 
+import datetime
 import importlib.util
 import json
 import pathlib
 import re
+import tempfile
 import unittest
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -74,6 +93,8 @@ _DIGEST_FIELDS = frozenset({
     "digest_previous_pack_sha256",
 })
 _DIGEST_PROMPTS_DIR = _REPO_ROOT / "prompts" / "digest"
+# Published packs (D052 §6); drafts/ beneath it is gitignored and never read (#329).
+_PACKS_DIR = _REPO_ROOT / "data" / "digest_packs"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PROMPT_VERSION_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 
@@ -301,6 +322,225 @@ def check_post(filename, text):
     return problems
 
 
+def _pack_window(pack):
+    """The pack's window as ``(start, end)`` dates and ``None``, or ``None`` and the reason.
+
+    Dates must be strict ``YYYY-MM-DD``: ``date.fromisoformat`` alone also takes ``20261204``
+    (Python 3.11+). The filename check would then accept ``20261204.json``, which is not D052 §6's
+    ``<end-date>.json``, and ``check_predecessor``'s string comparison would misorder it against
+    dashed dates.
+    """
+    window = pack.get("window")
+    if not isinstance(window, dict):
+        return None, "has no window object"
+    days = []
+    for key in ("start", "end"):
+        value = window.get(key)
+        if not isinstance(value, str) or not _ISO_DAY_RE.match(value):
+            return None, "window.%s must be a YYYY-MM-DD date, got %r" % (key, value)
+        try:
+            days.append(datetime.date.fromisoformat(value))
+        except ValueError:
+            return None, "window.%s %r is not a calendar date" % (key, value)
+    if days[0] > days[1]:
+        return None, "window starts %s, after it ends %s" % (days[0], days[1])
+    return (days[0], days[1]), None
+
+
+def _committed_pack_problems(packs_dir):
+    """Check every committed pack. Returns ``(problems, verified, failed)``.
+
+    A committed pack is a ``*.json`` file directly in ``packs_dir`` (``drafts/`` is never
+    read). It must parse as a JSON object, its ``content_sha256`` must equal the hash
+    recomputed from its body, its window must be valid, and its filename must be
+    ``<window.end>.json`` (D052 §6). It must be a regular file, not a symlink (which could point
+    into ``drafts/``) or a directory. Its values are checked, not its bytes: no duplicate keys,
+    and the body must equal its canonical (float-rounded) form, so every value read is a value
+    hashed. ``verified`` maps each passing pack's hash to its file and window; ``failed`` maps
+    the hash a failing pack records (when it parsed as an object and records a string hash) to
+    its file, so a post naming it is told which file failed rather than that none exists. Two
+    files cannot share a body: the body's ``window.end`` is the filename.
+    """
+    from src.digest.pack import canonical_json, content_hash
+
+    def refuse_duplicate_keys(pairs):
+        seen = {}
+        for key, value in pairs:
+            if key in seen:
+                raise ValueError("duplicate key %r" % key)
+            seen[key] = value
+        return seen
+
+    problems, verified, failed = [], {}, {}
+    packs_dir = pathlib.Path(packs_dir)
+    paths = sorted(packs_dir.glob("*.json")) if packs_dir.is_dir() else []
+    for path in paths:
+        # Reported, not filtered: a symlink can point into drafts/, and a dangling one or a
+        # directory named like a pack is a committed entry that is not a pack.
+        if path.is_symlink():
+            problems.append("pack %s is a symlink; a committed pack is a regular file" % path.name)
+            continue
+        if not path.is_file():
+            problems.append("pack %s is not a regular file" % path.name)
+            continue
+        try:
+            pack = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=refuse_duplicate_keys)
+        except (OSError, ValueError) as e:
+            problems.append("pack %s does not parse as JSON: %s" % (path.name, e))
+            continue
+        if not isinstance(pack, dict):
+            problems.append("pack %s is not a JSON object" % path.name)
+            continue
+        recorded = pack.get("content_sha256")
+        reasons = []
+        body = {k: v for k, v in pack.items() if k != "content_sha256"}
+        # Every value read must be a value hashed: content_hash rounds floats, so a body with
+        # digits past FLOAT_DIGITS would hash the same as the rounded one. (A NaN also fails
+        # this, since NaN != NaN; the builder writes null, never NaN.)
+        if json.loads(canonical_json(body)) != body:
+            reasons.append("its values are not in canonical form (a float carries digits past "
+                           "FLOAT_DIGITS); the file was changed after it was built")
+        actual = content_hash(pack)
+        if recorded != actual:
+            reasons.append(
+                "content_sha256 %r does not match its body (%s); the file was changed after it "
+                "was built" % (recorded, actual)
+            )
+        window, why = _pack_window(pack)
+        if why:
+            reasons.append(why)
+        elif path.stem != pack["window"]["end"]:
+            reasons.append("filename must be <window.end>.json (%s.json)" % pack["window"]["end"])
+        if reasons:
+            problems.extend("pack %s: %s" % (path.name, r) for r in reasons)
+            if isinstance(recorded, str):
+                failed[recorded] = path.name
+            continue
+        verified[recorded] = {"file": path.name, "start": window[0], "end": window[1]}
+    return problems, verified, failed
+
+
+def _digest_series_problems(posts, packs_dir):
+    """Return the digest series' violations over ``posts`` (``(stem, text)`` pairs) and packs.
+
+    Only posts tagged ``digest`` take part; ``check_post`` reports each post's own fields, and a
+    missing or malformed hash here simply matches no pack. The chain (D055, the ruling on #329):
+    digest posts ordered by ``date`` with its UTC offset; the first says ``none``; each later
+    post's ``digest_previous_pack_sha256`` is the previous post's ``digest_pack_sha256``; along
+    the chain the previous pack's window ends before the current one starts (a gap is allowed);
+    every committed pack is the ``digest_pack_sha256`` of exactly one digest post.
+    """
+    problems, verified, failed = _committed_pack_problems(packs_dir)
+
+    digests = []
+    for stem, text in posts:
+        body = _split_frontmatter(text)
+        if body is None:
+            continue
+        fields = _parse_frontmatter(body)
+        if isinstance(fields.get("tags"), list) and "digest" in fields["tags"]:
+            digests.append((stem, fields))
+
+    def unmatched(stem, field, value):
+        if value in failed:
+            return "post %s: %s %s names pack %s, which failed verification" % (
+                stem, field, value, failed[value])
+        return "post %s: %s %s matches no committed pack under data/digest_packs/" % (
+            stem, field, value)
+
+    claims = {}
+    for stem, fields in digests:
+        pack_hash = str(fields.get("digest_pack_sha256", ""))
+        if pack_hash in verified:
+            claims.setdefault(pack_hash, []).append(stem)
+        else:
+            problems.append(unmatched(stem, "digest_pack_sha256", pack_hash))
+        previous = str(fields.get("digest_previous_pack_sha256", ""))
+        if previous != _DECLINED and previous not in verified:
+            problems.append(unmatched(stem, "digest_previous_pack_sha256", previous))
+
+    for pack_hash, info in sorted(verified.items(), key=lambda kv: kv[1]["file"]):
+        stems = claims.get(pack_hash, [])
+        if not stems:
+            problems.append(
+                "pack %s is not the digest_pack_sha256 of any digest post; a pack is published "
+                "with its post" % info["file"]
+            )
+        elif len(stems) > 1:
+            problems.append(
+                "pack %s is the digest_pack_sha256 of more than one digest post: %s"
+                % (info["file"], ", ".join(sorted(stems)))
+            )
+
+    placed, unplaceable = [], False
+    for stem, fields in digests:
+        try:
+            instant = datetime.datetime.strptime(str(fields.get("date", "")), "%Y-%m-%d %H:%M:%S%z")
+        except ValueError:
+            problems.append(
+                "cannot place post %s in the series: date %r is not 'YYYY-MM-DD HH:MM:SS+ZZZZ'"
+                % (stem, fields.get("date"))
+            )
+            unplaceable = True
+            continue
+        placed.append((instant, stem, fields))
+    placed.sort(key=lambda p: (p[0], p[1]))
+    for (a_instant, a_stem, _), (b_instant, b_stem, _) in zip(placed, placed[1:]):
+        if a_instant == b_instant:
+            problems.append(
+                "posts %s and %s are dated the same instant; the series cannot order them"
+                % (a_stem, b_stem)
+            )
+            unplaceable = True
+    if unplaceable:
+        # The order-dependent checks below would name the wrong neighbors. The pack, per-post
+        # hash and orphan checks above still ran, and the run already fails.
+        problems.append("series chain not checked: every digest post needs a distinct, parseable date")
+        return problems
+
+    for i, (_, stem, fields) in enumerate(placed):
+        previous = str(fields.get("digest_previous_pack_sha256", ""))
+        if i == 0:
+            if previous != _DECLINED:
+                problems.append(
+                    "post %s is the first digest post, so its digest_previous_pack_sha256 must be "
+                    "%s, got %s" % (stem, _DECLINED, previous)
+                )
+            continue
+        _, before_stem, before = placed[i - 1]
+        expected = str(before.get("digest_pack_sha256", ""))
+        if previous == _DECLINED:
+            problems.append(
+                "post %s says digest_previous_pack_sha256: %s, but it follows %s; it should point "
+                "back to that post's pack %s" % (stem, _DECLINED, before_stem, expected)
+            )
+        elif previous != expected:
+            older = [s for _, s, f in placed[:i - 1] if str(f.get("digest_pack_sha256", "")) == previous]
+            if older:
+                problems.append(
+                    "post %s points back to an older pack (%s's), not the previous post %s's pack %s"
+                    % (stem, older[0], before_stem, expected)
+                )
+            else:
+                problems.append(
+                    "post %s: digest_previous_pack_sha256 %s is not the digest_pack_sha256 %s of "
+                    "the previous post %s" % (stem, previous, expected, before_stem)
+                )
+        # The same rule as src.digest.changes.check_predecessor, which is not called because it
+        # runs check_pack's schema gate. A pair with an unverified pack is skipped: every
+        # unverified pack is already a problem above, and so is every post naming one, so the
+        # run fails anyway. Relaxing _committed_pack_problems would open this check.
+        current_pack = verified.get(str(fields.get("digest_pack_sha256", "")))
+        before_pack = verified.get(expected)
+        if current_pack and before_pack and not before_pack["end"] < current_pack["start"]:
+            problems.append(
+                "windows do not advance from post %s to post %s: %s ends %s, not before %s starts %s"
+                % (before_stem, stem, before_pack["file"], before_pack["end"],
+                   current_pack["file"], current_pack["start"])
+            )
+    return problems
+
+
 def _live_posts():
     if not _POSTS_DIR.is_dir():
         return []
@@ -329,6 +569,22 @@ class LivePostTests(unittest.TestCase):
         # The contract doc lives in the same directory and would fail every check.
         # Pinned because widening _POST_GLOB is an easy, silent way to break this.
         self.assertNotIn("README.md", [p.name for p in _live_posts()])
+
+
+class LiveSeriesTests(unittest.TestCase):
+    """The digest posts on disk chain through the packs committed under data/digest_packs/.
+
+    Vacuous while both are empty; DigestSeriesBatteryTests below is the evidence the check works.
+    """
+
+    def test_digest_series_chains_through_committed_packs(self) -> None:
+        posts = [(p.stem, p.read_text(encoding="utf-8")) for p in _live_posts()]
+        problems = _digest_series_problems(posts, _PACKS_DIR)
+        self.assertEqual(
+            problems,
+            [],
+            "the digest series violates the chain rule (D055):\n  - %s" % "\n  - ".join(problems),
+        )
 
 
 _GOOD = """---
@@ -362,21 +618,8 @@ _GOOD_DIGEST = _GOOD.replace('"launch"]', '"digest"]', 1).replace(
 )
 
 
-class CheckerBatteryTests(unittest.TestCase):
-    """The checker complains about posts that are each wrong in one way.
-
-    Without this, every assertion in LivePostTests passes on an empty directory and
-    the module certifies nothing. Each case below mutates exactly one thing in _GOOD.
-    """
-
-    def test_the_control_conforms(self) -> None:
-        # If this fails, every negative case below is meaningless -- they would be
-        # "detecting" a fixture that was already broken.
-        self.assertEqual(check_post(_GOOD_STEM, _GOOD), [])
-
-    def _mutated(self, old, new, stem=_GOOD_STEM):
-        self.assertIn(old, _GOOD, "fixture drifted; %r no longer present" % old)
-        return check_post(stem, _GOOD.replace(old, new, 1))
+class _ComplaintAssertions:
+    """The needle discipline, shared by the post battery and the series battery."""
 
     def _assert_complains(self, problems, *needles):
         """The complaint must name the thing that was broken.
@@ -392,6 +635,23 @@ class CheckerBatteryTests(unittest.TestCase):
                 any(needle in p for p in problems),
                 "no complaint mentioning %r; got %r" % (needle, problems),
             )
+
+
+class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
+    """The checker complains about posts that are each wrong in one way.
+
+    Without this, every assertion in LivePostTests passes on an empty directory and
+    the module certifies nothing. Each case below mutates exactly one thing in _GOOD.
+    """
+
+    def test_the_control_conforms(self) -> None:
+        # If this fails, every negative case below is meaningless -- they would be
+        # "detecting" a fixture that was already broken.
+        self.assertEqual(check_post(_GOOD_STEM, _GOOD), [])
+
+    def _mutated(self, old, new, stem=_GOOD_STEM):
+        self.assertIn(old, _GOOD, "fixture drifted; %r no longer present" % old)
+        return check_post(stem, _GOOD.replace(old, new, 1))
 
     def test_missing_field_is_caught(self) -> None:
         self._assert_complains(
@@ -576,6 +836,308 @@ class CheckerBatteryTests(unittest.TestCase):
         self._assert_complains(
             self._mutated("Body.", "Body.", stem="sustainability-review-launch"),
             "is not YYYY-MM-DD-lowercase-slug",
+        )
+
+
+# Fortnightly windows for the series battery, each issue posted the day after its window ends.
+_W1 = ("2026-11-17", "2026-11-30")
+_W2 = ("2026-12-01", "2026-12-14")
+_W3 = ("2026-12-15", "2026-12-28")
+_W4 = ("2026-12-29", "2027-01-11")  # follows _W3; after _W2 it skips a fortnight
+
+
+class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
+    """The series check complains about digest posts and packs that are each wrong in one way.
+
+    LiveSeriesTests passes vacuously until the first digest ships; these cases are the evidence
+    the series check works. Packs are written by the builder's own render_pack into a temp dir.
+    """
+
+    def setUp(self) -> None:
+        from src.digest.pack import render_pack
+
+        self._render_pack = render_pack
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.packs = pathlib.Path(tmp.name)
+
+    def _pack(self, window, name=None, directory=None):
+        start, end = window
+        body = {"schema_version": "1.0", "window": {"start": start, "end": end, "days": 14}, "tallies": {"n": 1}}
+        text = self._render_pack(body)
+        (directory or self.packs).joinpath(name or end + ".json").write_text(text, encoding="utf-8")
+        return json.loads(text)["content_sha256"]
+
+    def _post(self, day, pack, previous, clock="09:00:00-0800"):
+        """A digest post dated ``day``, from _GOOD_DIGEST with its hashes and date replaced."""
+        for old in ("date: 2026-12-15 09:00:00-0800", "a" * 64, "b" * 64):
+            self.assertIn(old, _GOOD_DIGEST, "fixture drifted; %r no longer present" % old)
+        text = (
+            _GOOD_DIGEST.replace("date: 2026-12-15 09:00:00-0800", "date: %s %s" % (day, clock), 1)
+            .replace("a" * 64, pack, 1)
+            .replace("b" * 64, previous, 1)
+        )
+        return ("%s-sustainability-review" % day, text)
+
+    def _check(self, *posts):
+        return _digest_series_problems(list(posts), self.packs)
+
+    def _chain(self, *windows):
+        """Packs for ``windows`` and the valid posts that chain through them."""
+        posts, previous = [], "none"
+        for window in windows:
+            pack = self._pack(window)
+            day = (datetime.date.fromisoformat(window[1]) + datetime.timedelta(days=1)).isoformat()
+            posts.append(self._post(day, pack, previous))
+            previous = pack
+        return posts
+
+    # -- valid series --------------------------------------------------------------------------
+
+    def test_nothing_committed_is_clean(self) -> None:
+        self.assertEqual(self._check(), [])
+        self.assertEqual(self._check((_GOOD_STEM, _GOOD)), [])  # a launch post takes no part
+
+    def test_valid_chains_of_one_two_and_three_pass(self) -> None:
+        for windows in ((_W1,), (_W1, _W2), (_W1, _W2, _W3), (_W1, _W2, _W4)):
+            with self.subTest(windows=windows):
+                for path in self.packs.glob("*.json"):
+                    path.unlink()
+                posts = self._chain(*windows)
+                for stem, text in posts:
+                    self.assertEqual(check_post(stem, text), [], "fixture post %s broke check_post" % stem)
+                self.assertEqual(self._check(*posts, (_GOOD_STEM, _GOOD)), [])
+
+    def test_posts_are_ordered_by_instant_not_input_order(self) -> None:
+        self.assertEqual(self._check(*reversed(self._chain(_W1, _W2, _W3))), [])
+
+    def test_posts_are_ordered_by_instant_not_by_filename_or_date_string(self) -> None:
+        # A is 2026-12-15 16:00Z, B is 2026-12-16 04:00Z, but B's filename and date string sort
+        # first. A string or stem sort would make B the first post.
+        one, two = self._pack(_W1), self._pack(_W2)
+        a = self._post("2026-12-16", one, "none", clock="01:00:00+0900")
+        b = self._post("2026-12-15", two, one, clock="20:00:00-0800")
+        self.assertEqual(self._check(b, a), [])
+
+    def test_a_skipped_fortnight_is_allowed(self) -> None:
+        # _W2 -> _W4 leaves _W3 unpublished; the predecessor is still the last published pack.
+        self.assertEqual(self._check(*self._chain(_W2, _W4)), [])
+
+    # -- committed packs ----------------------------------------------------------------------
+
+    def test_packs_without_posts_are_orphans(self) -> None:
+        self._pack(_W1)
+        self._assert_complains(self._check(), "pack 2026-11-30.json is not the digest_pack_sha256 of any digest post")
+
+    def test_a_pack_that_is_not_json_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").write_text("{not json", encoding="utf-8")
+        self._assert_complains(self._check(), "pack 2026-11-30.json does not parse as JSON")
+
+    def test_a_pack_that_is_not_an_object_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").write_text("[1, 2]", encoding="utf-8")
+        self._assert_complains(self._check(), "pack 2026-11-30.json is not a JSON object")
+
+    def test_a_pack_edited_after_it_was_built_is_refused(self) -> None:
+        (post,) = self._chain(_W1)
+        path = self.packs / "2026-11-30.json"
+        pack = json.loads(path.read_text(encoding="utf-8"))
+        pack["tallies"]["n"] = 2  # body edited, content_sha256 left alone
+        path.write_text(json.dumps(pack), encoding="utf-8")
+        self._assert_complains(
+            self._check(post),
+            "pack 2026-11-30.json: content_sha256",
+            "does not match its body",
+            "names pack 2026-11-30.json, which failed verification",
+        )
+
+    def test_a_pack_not_named_for_its_window_end_is_refused(self) -> None:
+        self._pack(_W1, name="2026-12-01.json")
+        self._assert_complains(self._check(), "filename must be <window.end>.json (2026-11-30.json)")
+
+    def test_a_compact_window_date_is_refused(self) -> None:
+        # date.fromisoformat accepts 20261130 (Python 3.11+), and so would the filename check
+        # alone (20261130.json); D052 §6's <end-date>.json and check_predecessor's string
+        # comparison need YYYY-MM-DD, which the strict regex enforces.
+        self._pack(("20261117", "20261130"))
+        self._assert_complains(self._check(), "window.start must be a YYYY-MM-DD date")
+
+    def test_an_inverted_window_is_refused(self) -> None:
+        self._pack(("2026-12-14", "2026-11-30"))
+        self._assert_complains(self._check(), "window starts 2026-12-14, after it ends 2026-11-30")
+
+    def test_an_end_date_that_is_not_strict_is_refused(self) -> None:
+        self._pack(("2026-11-17", "20261130"))
+        self._assert_complains(self._check(), "window.end must be a YYYY-MM-DD date")
+
+    def test_a_window_that_is_not_a_calendar_date_is_refused(self) -> None:
+        self._pack(("2026-02-01", "2026-02-30"))
+        self._assert_complains(self._check(), "window.end '2026-02-30' is not a calendar date")
+
+    def test_a_pack_with_no_window_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").write_text(self._render_pack({"schema_version": "1.0"}), encoding="utf-8")
+        self._assert_complains(self._check(), "pack 2026-11-30.json: has no window object")
+
+    def test_a_duplicated_key_is_refused(self) -> None:
+        # json.loads keeps the last copy, so the file would show a value the hash does not cover.
+        (post,) = self._chain(_W1)
+        path = self.packs / "2026-11-30.json"
+        path.write_text(path.read_text(encoding="utf-8").replace('"tallies":', '"tallies": {"n": 99},\n  "tallies":', 1), encoding="utf-8")
+        self._assert_complains(self._check(post), "pack 2026-11-30.json does not parse as JSON: duplicate key 'tallies'")
+
+    def test_float_digits_past_the_rounding_are_refused(self) -> None:
+        # content_hash rounds floats, so this edit keeps the hash; the canonical-form check catches it.
+        from src.digest.pack import FLOAT_DIGITS
+
+        body = {"schema_version": "1.0", "window": {"start": _W1[0], "end": _W1[1], "days": 14}, "share": 0.5}
+        path = self.packs / "2026-11-30.json"
+        path.write_text(self._render_pack(body), encoding="utf-8")
+        pack = json.loads(path.read_text(encoding="utf-8"))
+        pack["share"] = 0.5 + 10 ** -(FLOAT_DIGITS + 2)
+        path.write_text(json.dumps(pack), encoding="utf-8")
+        problems = self._check()
+        self._assert_complains(problems, "pack 2026-11-30.json: its values are not in canonical form")
+        self.assertFalse(any("does not match its body" in p for p in problems), "the hash should still match: %r" % problems)
+
+    def test_a_symlink_into_drafts_is_refused(self) -> None:
+        drafts = self.packs / "drafts"
+        drafts.mkdir()
+        pack = self._pack(_W1, directory=drafts)
+        (self.packs / "2026-11-30.json").symlink_to(drafts / "2026-11-30.json")
+        problems = self._check(self._post("2026-12-01", pack, "none"))
+        self._assert_complains(
+            problems,
+            "pack 2026-11-30.json is a symlink",
+            "digest_pack_sha256 %s matches no committed pack" % pack,
+        )
+
+    def test_a_directory_named_like_a_pack_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").mkdir()
+        self._assert_complains(self._check(), "pack 2026-11-30.json is not a regular file")
+
+    def test_the_packs_dir_is_the_one_the_builder_publishes_to(self) -> None:
+        # The live test reads _PACKS_DIR; a drifted copy would read nothing and stay green.
+        spec = importlib.util.spec_from_file_location(
+            "build_digest_pack_for_contract", _REPO_ROOT / "scripts" / "build_digest_pack.py"
+        )
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        self.assertEqual(_PACKS_DIR.resolve(), builder.PUBLISHED_DIR.resolve())
+        self.assertEqual(_PACKS_DIR.resolve(), builder.DRAFTS_DIR.parent.resolve())
+
+    def test_a_pack_under_drafts_is_not_matched(self) -> None:
+        drafts = self.packs / "drafts"
+        drafts.mkdir()
+        pack = self._pack(_W1, directory=drafts)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", pack, "none")),
+            "digest_pack_sha256 %s matches no committed pack" % pack,
+        )
+
+    # -- per post ------------------------------------------------------------------------------
+
+    def test_a_post_naming_no_committed_pack_is_refused(self) -> None:
+        self._assert_complains(
+            self._check(self._post("2026-12-01", "c" * 64, "none")),
+            "post 2026-12-01-sustainability-review: digest_pack_sha256 %s matches no committed pack" % ("c" * 64),
+        )
+
+    def test_a_previous_hash_naming_no_committed_pack_is_refused(self) -> None:
+        one, two = self._pack(_W1), self._pack(_W2)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", one, "none"), self._post("2026-12-15", two, "d" * 64)),
+            "post 2026-12-15-sustainability-review: digest_previous_pack_sha256 %s matches no committed pack" % ("d" * 64),
+        )
+
+    # -- series --------------------------------------------------------------------------------
+
+    def test_two_posts_claiming_one_pack_are_refused(self) -> None:
+        pack = self._pack(_W1)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", pack, "none"), self._post("2026-12-02", pack, pack)),
+            "pack 2026-11-30.json is the digest_pack_sha256 of more than one digest post",
+        )
+
+    def test_two_posts_at_the_same_instant_are_refused(self) -> None:
+        # Different offsets, one instant: ordering is by instant, not by the string.
+        one, two = self._pack(_W1), self._pack(_W2)
+        problems = self._check(
+            self._post("2026-12-15", one, "none", clock="23:00:00-0800"),
+            self._post("2026-12-16", two, one, clock="07:00:00+0000"),
+        )
+        self._assert_complains(problems, "are dated the same instant", "series chain not checked")
+
+    def test_a_post_whose_date_does_not_parse_is_not_placed(self) -> None:
+        pack = self._pack(_W1)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", pack, "none", clock="25:00:00-0800")),
+            "cannot place post 2026-12-01-sustainability-review in the series",
+            "series chain not checked",
+        )
+
+    def test_an_unplaceable_post_stops_the_order_dependent_checks(self) -> None:
+        # Were the chain to run on, the second post would be taken as first and wrongly told
+        # to say none.
+        one, two = self._pack(_W1), self._pack(_W2)
+        problems = self._check(
+            self._post("2026-12-01", one, "none", clock="25:00:00-0800"),
+            self._post("2026-12-15", two, one),
+        )
+        self._assert_complains(problems, "cannot place post 2026-12-01-sustainability-review", "series chain not checked")
+        self.assertFalse(any("is the first digest post" in p for p in problems), problems)
+
+    def test_the_first_post_must_say_none(self) -> None:
+        one, two = self._pack(_W1), self._pack(_W2)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", one, two), self._post("2026-12-15", two, one)),
+            "post 2026-12-01-sustainability-review is the first digest post",
+        )
+
+    def test_a_later_post_saying_none_names_its_predecessor(self) -> None:
+        one, two = self._pack(_W1), self._pack(_W2)
+        self._assert_complains(
+            self._check(self._post("2026-12-01", one, "none"), self._post("2026-12-15", two, "none")),
+            "post 2026-12-15-sustainability-review says digest_previous_pack_sha256: none, but it "
+            "follows 2026-12-01-sustainability-review",
+        )
+
+    def test_pointing_back_to_an_older_pack_is_refused(self) -> None:
+        # Membership passes here (the older pack is committed); only the chain rule catches it.
+        one, two, three = self._pack(_W1), self._pack(_W2), self._pack(_W3)
+        self._assert_complains(
+            self._check(
+                self._post("2026-12-01", one, "none"),
+                self._post("2026-12-15", two, one),
+                self._post("2026-12-29", three, one),
+            ),
+            "post 2026-12-29-sustainability-review points back to an older pack",
+        )
+
+    def test_pointing_back_to_a_later_pack_is_refused(self) -> None:
+        one, two, three = self._pack(_W1), self._pack(_W2), self._pack(_W3)
+        self._assert_complains(
+            self._check(
+                self._post("2026-12-01", one, "none"),
+                self._post("2026-12-15", two, three),
+                self._post("2026-12-29", three, two),
+            ),
+            "post 2026-12-15-sustainability-review: digest_previous_pack_sha256 %s is not the "
+            "digest_pack_sha256" % three,
+        )
+
+    def test_overlapping_windows_are_refused(self) -> None:
+        one, two = self._pack(_W1), self._pack(("2026-11-30", "2026-12-13"))
+        self._assert_complains(
+            self._check(self._post("2026-12-01", one, "none"), self._post("2026-12-14", two, one)),
+            "windows do not advance from post 2026-12-01-sustainability-review to post "
+            "2026-12-14-sustainability-review",
+        )
+
+    def test_a_back_filled_issue_is_refused(self) -> None:
+        # Posted after _W2's issue, but its window is earlier than _W2's.
+        one, two = self._pack(_W2), self._pack(_W1)
+        self._assert_complains(
+            self._check(self._post("2026-12-15", one, "none"), self._post("2026-12-16", two, one)),
+            "windows do not advance from post 2026-12-15-sustainability-review",
         )
 
 
