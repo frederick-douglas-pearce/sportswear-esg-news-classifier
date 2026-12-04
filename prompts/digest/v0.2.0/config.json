@@ -1,0 +1,21 @@
+{
+  "version": "v0.2.0",
+  "system_prompt_file": "system_prompt.txt",
+  "user_prompt_file": "user_prompt.txt",
+  "view": 2,
+  "share_min_labeled": 3,
+  "variables": {
+    "system": [],
+    "user": [
+      "window_start",
+      "window_end",
+      "pack_json",
+      "trend_levels_json"
+    ]
+  },
+  "model_config": {
+    "model": "claude-sonnet-5-5",
+    "max_tokens": 16000,
+    "effort": "medium"
+  }
+}

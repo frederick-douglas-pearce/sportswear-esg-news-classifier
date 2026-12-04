@@ -1,4 +1,4 @@
-"""Tests for the digest prompt v0.1.0 and scripts/draft_digest.py (#312, D053). No network."""
+"""Tests for the digest prompts and scripts/draft_digest.py (#312, D053, D054). No network."""
 
 import importlib.util
 import json
@@ -76,9 +76,8 @@ def run(argv, client=None):
 
 
 class TestPromptV010:
-    def test_the_registry_production_is_v0_1_0_with_hashes_pinned(self):
-        prompt = load_prompt()
-        assert prompt.version == "v0.1.0"
+    def test_v0_1_0_hashes_are_pinned(self):
+        prompt = load_prompt("v0.1.0")
         assert (prompt.system_hash, prompt.user_hash) == (V0_1_0_SYSTEM_HASH, V0_1_0_USER_HASH)
 
     def test_the_version_pins_the_request_surface(self):
@@ -87,7 +86,12 @@ class TestPromptV010:
 
     def test_the_model_is_pinned_once(self):
         registry = json.loads((ROOT / "prompts" / "digest" / "registry.json").read_text())
-        assert "model_recommendations" not in registry["versions"]["v0.1.0"]
+        for entry in registry["versions"].values():
+            assert "model_recommendations" not in entry
+
+    def test_production_is_v0_2_1(self):
+        # Promoted by the owner after reading its back-issue drafts (#312 PR2, D054)
+        assert load_prompt().version == "v0.2.1"
 
     def test_template_placeholders_are_the_declared_variables(self):
         prompt = load_prompt("v0.1.0")
@@ -142,7 +146,7 @@ class TestBuildRequest:
         assert "temperature" not in request
 
     def test_user_message_carries_the_prompt_view_and_changes(self):
-        request = build_request(load_prompt(), make_pack(), None, 90)
+        request = build_request(load_prompt("v0.1.0"), make_pack(), None, 90)
         user = request["messages"][0]["content"]
         assert "removed_pairs" not in user and "row_counts" not in user
         assert '"previous":null' in user
@@ -238,7 +242,7 @@ class TestCli:
         assert fields["digest_model"] == "claude-sonnet-5-5"
         assert fields["digest_request_sha256"] == request_sha256(client.messages.create.call_args.kwargs)
         assert "## This fortnight in numbers" in text
-        assert "*Methods.*" in text and "v0.1.0" in text.split("*Methods.*")[1]
+        assert "*Methods.*" in text and "v0.2.1" in text.split("*Methods.*")[1]
 
     @pytest.mark.parametrize(
         "response",

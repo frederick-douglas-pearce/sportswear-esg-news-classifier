@@ -15,7 +15,7 @@ Usage:
     uv run python scripts/build_digest_pack.py --dry-run                 # Summary only, writes nothing
     uv run python scripts/build_digest_pack.py                           # 14 days ending yesterday (UTC)
     uv run python scripts/build_digest_pack.py --start 2026-11-01 --end 2026-11-14
-    uv run python scripts/build_digest_pack.py --days 14 --end 2026-11-14 --trend-days 90,60 --min-n 5
+    uv run python scripts/build_digest_pack.py --days 14 --end 2026-11-14 --trend-days 90 --min-n 5
 """
 
 import argparse
@@ -73,8 +73,8 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
     parser.add_argument("--start", type=date.fromisoformat, help="First day of the window (UTC)")
     parser.add_argument("--end", type=date.fromisoformat, help="Last day of the window, inclusive (default: yesterday UTC)")
     parser.add_argument("--days", type=int, help=f"Window length ending --end (default {DEFAULT_WINDOW_DAYS}); not with --start")
-    parser.add_argument("--trend-days", type=_trend_days, default=DEFAULT_TREND_DAYS, help="Trend windows, comma-separated (default: 90,60)")
-    parser.add_argument("--min-n", type=int, default=DEFAULT_MIN_N, help="Judged articles a brand needs for a per-brand share")
+    parser.add_argument("--trend-days", type=_trend_days, default=DEFAULT_TREND_DAYS, help="Trend windows, comma-separated (default: 90)")
+    parser.add_argument("--min-n", type=int, default=DEFAULT_MIN_N, help="Judged articles a brand needs for a per-brand share; the digest also reports only trend rows with at least this many items (default: 5)")
     parser.add_argument("--top-evidence", type=int, default=DEFAULT_TOP_EVIDENCE, help="Excerpts per brand and category")
     parser.add_argument("-o", "--output", type=Path, help="Output file (default: data/digest_packs/drafts/<end>.json)")
     parser.add_argument("--stdout", action="store_true", help="Print the pack instead of writing a file")

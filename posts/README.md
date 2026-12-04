@@ -81,7 +81,7 @@ filename.
 and refused on the `launch` post:
 
 ```yaml
-digest_prompt_version: v0.1.0
+digest_prompt_version: v0.2.1
 digest_model: claude-sonnet-5-5
 digest_trend_days: 90
 digest_pack_sha256: <the pack's 64-hex content_sha256>
