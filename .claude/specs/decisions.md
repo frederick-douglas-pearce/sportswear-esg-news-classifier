@@ -3984,14 +3984,23 @@ implementation's edges.
    claims fails CI.
 3. **A pack is verified by recomputing `src.digest.pack.content_hash`**, the builder's own
    definition, not by `check_pack`, whose schema-version gate would fail published history if a
-   later schema stops reading an old pack. Window dates must be strict `YYYY-MM-DD` with
-   `start <= end`, and the filename `<window.end>.json`.
-4. **Fail closed.** A pack that fails is reported and matches no post (a post naming it is told
-   which file failed); if any digest post cannot be placed (an unparseable date, or two posts at
-   one instant), the order-dependent checks are skipped and the run still fails.
+   later schema stops reading an old pack. A pack is verified by its values: the parsed body
+   must have no duplicate keys and no float digits past `FLOAT_DIGITS`, and must hash to
+   `content_sha256`, so every value a reader sees is a value hashed. Formatting and key order
+   are not checked, so a change to `render_pack`'s layout cannot fail published packs (a
+   byte-exact check was ruled out for that reason). Window dates must be strict `YYYY-MM-DD`
+   with `start <= end`, the filename `<window.end>.json`, and the entry a regular file (a
+   symlink could point into `drafts/`).
+4. **Fail closed.** A pack that fails is reported and matches no post (a post naming the hash a
+   failing pack records is told which file failed; a pack that does not parse, or records no
+   hash, can only be reported as no match); if any digest post cannot be placed (an unparseable
+   date, or two posts at one instant), the order-dependent checks are skipped for the whole
+   series and the run still fails.
 5. **Placement.** The check is `_digest_series_problems` in `tests/test_posts_frontmatter.py`,
    beside the frontmatter contract, run by `ci.yml`'s `test` job; its `src.digest` imports sit
-   inside functions so `check_post` and loading the module stay stdlib.
+   inside functions so `check_post` and loading the module stay stdlib. `check_pack`, which
+   drafting uses, reads packs leniently (duplicate keys, float residue); one strict pack reader
+   in `src/digest/` for both is #334, and this check keeps its own until then.
 
 **Consequences.** No series reset: a non-first post cannot say `none` (a schema break that needs
 one is its own decision and field). A published issue cannot be withdrawn without breaking the

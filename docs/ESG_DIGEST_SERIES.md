@@ -123,7 +123,10 @@ sessions → vote (#132) → loop. Each repo's `posts/README.md` is the authorit
 | `tooling/check-humanizer-pass.py`        | PR guard: every post records `humanizer_pass: vX.Y.Z` or `none`                                                                                                                    | `humanizer-guard.yml`                                              |
 | `tooling/render-og-card.py`              | Renders a 1200×630 card from a committed TOML brief (PEP 723 header, Inkscape on PATH)                                                                                             | By hand, before the PR                                             |
 | `tooling/attestation.py` (loop only)     | One definition of the `vX.Y.Z`-or-`none` grammar shared by the frontmatter test and the humanizer guard                                                                            | Imported                                                           |
-| `tests/test_posts_frontmatter.py` (loop) | Every field required and non-empty, date matches filename; digest posts chain by date through the packs committed under `data/digest_packs/` (#329, D055) | The repo's required test job                                       |
+| `tests/test_posts_frontmatter.py` (loop) | Every field required and non-empty, date matches filename                                                                                                                          | The repo's required test job                                       |
+
+This repo extends the loop's frontmatter test: digest posts also chain by date through the packs
+committed under `data/digest_packs/` (#329, D055).
 
 Supporting files: `package.json` + `package-lock.json` (Prettier and
 `@shopify/prettier-plugin-liquid` pinned exactly), `.prettierrc`, a `.prettierignore` that ignores

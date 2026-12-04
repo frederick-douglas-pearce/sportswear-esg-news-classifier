@@ -14,12 +14,13 @@ that are checked by hand are attested by frontmatter fields instead (``humanizer
 a missing one. A contract that only checks for the fields it knows about silently
 accepts a typo'd key name (``claims_verifed``) while the real field goes missing.
 
-**The battery at the bottom is the load-bearing part, and it is why a green run means
-something while ``posts/`` is empty.** Every test above it passes vacuously with no
-posts on disk -- a check that cannot fail. ``CheckerBatteryTests`` runs the checker
-against synthetic posts that are each wrong in one specific way and asserts it
-complains. Do not delete it to make a refactor easier; it is the only evidence the
-checker works at all.
+**The batteries at the bottom are the load-bearing part, and they are why a green run
+means something while ``posts/`` and ``data/digest_packs/`` are empty.** The live tests
+pass vacuously with nothing on disk -- a check that cannot fail. ``CheckerBatteryTests``
+runs ``check_post`` against synthetic posts that are each wrong in one specific way, and
+``DigestSeriesBatteryTests`` runs the series check against synthetic packs and posts; each
+asserts the checker complains. Do not delete them to make a refactor easier; they are the
+only evidence the checkers work at all.
 
 Stdlib only, as in claude-code-loop, which this contract is ported from -- no
 PyYAML. The frontmatter subset used here is flat ``key: value`` lines plus JSON-style inline lists, which is all the contract
@@ -31,8 +32,11 @@ committed under ``data/digest_packs/``: each post's hashes name a committed pack
 committed pack belongs to exactly one post, and the posts chain by date (the first says
 ``none``, each later one points back to the previous post's pack, and windows advance). It
 verifies a pack by recomputing ``src.digest.pack.content_hash``, the builder's own definition
-of the hash, so there is no second canonicalization here to drift from it (that definition
-rounds floats, so an edit that only adds digits past ``FLOAT_DIGITS`` keeps the hash). It does
+of the hash, so there is no second canonicalization here to drift from it. That definition
+rounds floats and ``json.loads`` keeps the last of two duplicate keys, so a hash match alone
+would pass an edit that adds digits past ``FLOAT_DIGITS`` or a duplicated key; both are refused
+(the body must equal its canonical form, and duplicate keys fail to parse). Formatting and key
+order are not checked, so a change to ``render_pack``'s layout cannot fail published packs. It does
 not call ``src.digest.changes.check_pack``, whose schema-version gate is the drafting code's
 concern and would fail published history if a later schema stops reading an old pack. The
 ``src.digest`` imports sit inside the functions that need them, so loading this module (three
@@ -321,8 +325,10 @@ def check_post(filename, text):
 def _pack_window(pack):
     """The pack's window as ``(start, end)`` dates and ``None``, or ``None`` and the reason.
 
-    Dates must be strict ``YYYY-MM-DD``: ``date.fromisoformat`` alone also takes ``20261204``,
-    which would break the filename rule and ``check_predecessor``'s string comparison.
+    Dates must be strict ``YYYY-MM-DD``: ``date.fromisoformat`` alone also takes ``20261204``
+    (Python 3.11+). The filename check would then accept ``20261204.json``, which is not D052 §6's
+    ``<end-date>.json``, and ``check_predecessor``'s string comparison would misorder it against
+    dashed dates.
     """
     window = pack.get("window")
     if not isinstance(window, dict):
@@ -347,19 +353,38 @@ def _committed_pack_problems(packs_dir):
     A committed pack is a ``*.json`` file directly in ``packs_dir`` (``drafts/`` is never
     read). It must parse as a JSON object, its ``content_sha256`` must equal the hash
     recomputed from its body, its window must be valid, and its filename must be
-    ``<window.end>.json`` (D052 §6). ``verified`` maps each passing pack's hash to its file and
-    window; ``failed`` maps the hash a failing pack records to its file, so a post naming it is
-    told which file failed rather than that none exists. Two files cannot share a body: the
-    body's ``window.end`` is the filename.
+    ``<window.end>.json`` (D052 §6). It must be a regular file, not a symlink (which could point
+    into ``drafts/``) or a directory. Its values are checked, not its bytes: no duplicate keys,
+    and the body must equal its canonical (float-rounded) form, so every value read is a value
+    hashed. ``verified`` maps each passing pack's hash to its file and window; ``failed`` maps
+    the hash a failing pack records (when it parsed as an object and records a string hash) to
+    its file, so a post naming it is told which file failed rather than that none exists. Two
+    files cannot share a body: the body's ``window.end`` is the filename.
     """
-    from src.digest.pack import content_hash
+    from src.digest.pack import canonical_json, content_hash
+
+    def refuse_duplicate_keys(pairs):
+        seen = {}
+        for key, value in pairs:
+            if key in seen:
+                raise ValueError("duplicate key %r" % key)
+            seen[key] = value
+        return seen
 
     problems, verified, failed = [], {}, {}
     packs_dir = pathlib.Path(packs_dir)
-    paths = sorted(p for p in packs_dir.glob("*.json") if p.is_file()) if packs_dir.is_dir() else []
+    paths = sorted(packs_dir.glob("*.json")) if packs_dir.is_dir() else []
     for path in paths:
+        # Reported, not filtered: a symlink can point into drafts/, and a dangling one or a
+        # directory named like a pack is a committed entry that is not a pack.
+        if path.is_symlink():
+            problems.append("pack %s is a symlink; a committed pack is a regular file" % path.name)
+            continue
+        if not path.is_file():
+            problems.append("pack %s is not a regular file" % path.name)
+            continue
         try:
-            pack = json.loads(path.read_text(encoding="utf-8"))
+            pack = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=refuse_duplicate_keys)
         except (OSError, ValueError) as e:
             problems.append("pack %s does not parse as JSON: %s" % (path.name, e))
             continue
@@ -368,6 +393,13 @@ def _committed_pack_problems(packs_dir):
             continue
         recorded = pack.get("content_sha256")
         reasons = []
+        body = {k: v for k, v in pack.items() if k != "content_sha256"}
+        # Every value read must be a value hashed: content_hash rounds floats, so a body with
+        # digits past FLOAT_DIGITS would hash the same as the rounded one. (A NaN also fails
+        # this, since NaN != NaN; the builder writes null, never NaN.)
+        if json.loads(canonical_json(body)) != body:
+            reasons.append("its values are not in canonical form (a float carries digits past "
+                           "FLOAT_DIGITS); the file was changed after it was built")
         actual = content_hash(pack)
         if recorded != actual:
             reasons.append(
@@ -876,6 +908,17 @@ class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
                     self.assertEqual(check_post(stem, text), [], "fixture post %s broke check_post" % stem)
                 self.assertEqual(self._check(*posts, (_GOOD_STEM, _GOOD)), [])
 
+    def test_posts_are_ordered_by_instant_not_input_order(self) -> None:
+        self.assertEqual(self._check(*reversed(self._chain(_W1, _W2, _W3))), [])
+
+    def test_posts_are_ordered_by_instant_not_by_filename_or_date_string(self) -> None:
+        # A is 2026-12-15 16:00Z, B is 2026-12-16 04:00Z, but B's filename and date string sort
+        # first. A string or stem sort would make B the first post.
+        one, two = self._pack(_W1), self._pack(_W2)
+        a = self._post("2026-12-16", one, "none", clock="01:00:00+0900")
+        b = self._post("2026-12-15", two, one, clock="20:00:00-0800")
+        self.assertEqual(self._check(b, a), [])
+
     def test_a_skipped_fortnight_is_allowed(self) -> None:
         # _W2 -> _W4 leaves _W3 unpublished; the predecessor is still the last published pack.
         self.assertEqual(self._check(*self._chain(_W2, _W4)), [])
@@ -912,13 +955,74 @@ class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
         self._assert_complains(self._check(), "filename must be <window.end>.json (2026-11-30.json)")
 
     def test_a_compact_window_date_is_refused(self) -> None:
-        # date.fromisoformat accepts 20261130; the filename rule and check_predecessor do not.
+        # date.fromisoformat accepts 20261130 (Python 3.11+), and so would the filename check
+        # alone (20261130.json); D052 §6's <end-date>.json and check_predecessor's string
+        # comparison need YYYY-MM-DD, which the strict regex enforces.
         self._pack(("20261117", "20261130"))
         self._assert_complains(self._check(), "window.start must be a YYYY-MM-DD date")
 
     def test_an_inverted_window_is_refused(self) -> None:
         self._pack(("2026-12-14", "2026-11-30"))
         self._assert_complains(self._check(), "window starts 2026-12-14, after it ends 2026-11-30")
+
+    def test_an_end_date_that_is_not_strict_is_refused(self) -> None:
+        self._pack(("2026-11-17", "20261130"))
+        self._assert_complains(self._check(), "window.end must be a YYYY-MM-DD date")
+
+    def test_a_window_that_is_not_a_calendar_date_is_refused(self) -> None:
+        self._pack(("2026-02-01", "2026-02-30"))
+        self._assert_complains(self._check(), "window.end '2026-02-30' is not a calendar date")
+
+    def test_a_pack_with_no_window_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").write_text(self._render_pack({"schema_version": "1.0"}), encoding="utf-8")
+        self._assert_complains(self._check(), "pack 2026-11-30.json: has no window object")
+
+    def test_a_duplicated_key_is_refused(self) -> None:
+        # json.loads keeps the last copy, so the file would show a value the hash does not cover.
+        (post,) = self._chain(_W1)
+        path = self.packs / "2026-11-30.json"
+        path.write_text(path.read_text(encoding="utf-8").replace('"tallies":', '"tallies": {"n": 99},\n  "tallies":', 1), encoding="utf-8")
+        self._assert_complains(self._check(post), "pack 2026-11-30.json does not parse as JSON: duplicate key 'tallies'")
+
+    def test_float_digits_past_the_rounding_are_refused(self) -> None:
+        # content_hash rounds floats, so this edit keeps the hash; the canonical-form check catches it.
+        from src.digest.pack import FLOAT_DIGITS
+
+        body = {"schema_version": "1.0", "window": {"start": _W1[0], "end": _W1[1], "days": 14}, "share": 0.5}
+        path = self.packs / "2026-11-30.json"
+        path.write_text(self._render_pack(body), encoding="utf-8")
+        pack = json.loads(path.read_text(encoding="utf-8"))
+        pack["share"] = 0.5 + 10 ** -(FLOAT_DIGITS + 2)
+        path.write_text(json.dumps(pack), encoding="utf-8")
+        problems = self._check()
+        self._assert_complains(problems, "pack 2026-11-30.json: its values are not in canonical form")
+        self.assertFalse(any("does not match its body" in p for p in problems), "the hash should still match: %r" % problems)
+
+    def test_a_symlink_into_drafts_is_refused(self) -> None:
+        drafts = self.packs / "drafts"
+        drafts.mkdir()
+        pack = self._pack(_W1, directory=drafts)
+        (self.packs / "2026-11-30.json").symlink_to(drafts / "2026-11-30.json")
+        problems = self._check(self._post("2026-12-01", pack, "none"))
+        self._assert_complains(
+            problems,
+            "pack 2026-11-30.json is a symlink",
+            "digest_pack_sha256 %s matches no committed pack" % pack,
+        )
+
+    def test_a_directory_named_like_a_pack_is_refused(self) -> None:
+        (self.packs / "2026-11-30.json").mkdir()
+        self._assert_complains(self._check(), "pack 2026-11-30.json is not a regular file")
+
+    def test_the_packs_dir_is_the_one_the_builder_publishes_to(self) -> None:
+        # The live test reads _PACKS_DIR; a drifted copy would read nothing and stay green.
+        spec = importlib.util.spec_from_file_location(
+            "build_digest_pack_for_contract", _REPO_ROOT / "scripts" / "build_digest_pack.py"
+        )
+        builder = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(builder)
+        self.assertEqual(_PACKS_DIR.resolve(), builder.PUBLISHED_DIR.resolve())
+        self.assertEqual(_PACKS_DIR.resolve(), builder.DRAFTS_DIR.parent.resolve())
 
     def test_a_pack_under_drafts_is_not_matched(self) -> None:
         drafts = self.packs / "drafts"
@@ -969,6 +1073,17 @@ class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
             "cannot place post 2026-12-01-sustainability-review in the series",
             "series chain not checked",
         )
+
+    def test_an_unplaceable_post_stops_the_order_dependent_checks(self) -> None:
+        # Were the chain to run on, the second post would be taken as first and wrongly told
+        # to say none.
+        one, two = self._pack(_W1), self._pack(_W2)
+        problems = self._check(
+            self._post("2026-12-01", one, "none", clock="25:00:00-0800"),
+            self._post("2026-12-15", two, one),
+        )
+        self._assert_complains(problems, "cannot place post 2026-12-01-sustainability-review", "series chain not checked")
+        self.assertFalse(any("is the first digest post" in p for p in problems), problems)
 
     def test_the_first_post_must_say_none(self) -> None:
         one, two = self._pack(_W1), self._pack(_W2)
