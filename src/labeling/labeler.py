@@ -28,6 +28,7 @@ from .config import (
     llm_cost_usd,
 )
 from .models import BrandAnalysis, CategoryLabel, LabelingResponse
+from .messages import ApiReply, messages_request, reply_from_response
 from .prompt_manager import PromptManager, PromptVersion
 
 logger = logging.getLogger(__name__)
@@ -78,18 +79,6 @@ class LabelingResult:
     prompt_user_hash: str = ""
     # The API's stop_reason, when it answered: "max_tokens" is a truncated reply
     stop_reason: str | None = None
-
-
-@dataclass
-class ApiReply:
-    """What one Messages API call returned that the labeler uses."""
-
-    text: str
-    input_tokens: int
-    output_tokens: int
-    stop_reason: str | None
-    # stop_details.category of a refusal, when the API gave one
-    refusal_category: str | None = None
 
 
 def classify_api_error(error: Exception) -> tuple[str, str]:
@@ -438,48 +427,22 @@ class ArticleLabeler:
         return truncated + "\n\n[Content truncated...]"
 
     def _request_params(self, user_prompt: str, system_prompt: str) -> dict:
-        """The Messages API request for this labeler's model.
-
-        Haiku 4.5 takes temperature and errors on effort; Haiku 5.5 returns a 400 for a
-        non-default temperature and takes effort. A prompt version with a reply schema is called
-        with structured outputs (D037). The pinned SDK predates output_config as a named
-        argument, so it goes in extra_body (#216).
-        """
-        params: dict = {
-            "model": self.model,
-            "max_tokens": self.max_tokens,
-            "system": system_prompt,
-            "messages": [{"role": "user", "content": user_prompt}],
-        }
-        if self.model_spec.accepts_sampling:
-            params["temperature"] = self.temperature
-        # Built up so later output_config fields (a reply schema) join effort rather than replace it
-        output_config: dict = {}
-        if self.model_spec.accepts_effort:
-            output_config["effort"] = self.effort
-        if self.reply_schema is not None:
-            output_config["format"] = {"type": "json_schema", "schema": self.reply_schema}
-        if output_config:
-            params["extra_body"] = {"output_config": output_config}
-        return params
+        """The Messages API request for this labeler's model (`messages.messages_request`)."""
+        return messages_request(
+            spec=self.model_spec,
+            model=self.model,
+            max_tokens=self.max_tokens,
+            system=system_prompt,
+            user=user_prompt,
+            temperature=self.temperature,
+            effort=self.effort,
+            reply_schema=self.reply_schema,
+        )
 
     @staticmethod
     def _reply_from_response(response) -> ApiReply:
-        """Read a response by block type: a model that thinks can start with thinking blocks."""
-        text = "".join(block.text for block in response.content if block.type == "text")
-        # The pinned SDK may not model stop_details, in which case it arrives as an extra dict
-        stop_details = getattr(response, "stop_details", None)
-        if isinstance(stop_details, dict):
-            category = stop_details.get("category")
-        else:
-            category = getattr(stop_details, "category", None)
-        return ApiReply(
-            text=text,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
-            stop_reason=response.stop_reason,
-            refusal_category=category,
-        )
+        """Read a response by block type (`messages.reply_from_response`)."""
+        return reply_from_response(response)
 
     def _call_api_with_retry(self, user_prompt: str, system_prompt: str) -> ApiReply:
         """Call Claude API with automatic retry for rate limits and transient errors.

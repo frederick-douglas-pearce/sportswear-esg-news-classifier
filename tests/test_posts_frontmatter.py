@@ -60,6 +60,23 @@ _REQUIRED_FIELDS = frozenset({
     "claims_verified",
 })
 
+# Required on a `digest` post only, and absent on a `launch` post (#312, D053): the digest's
+# provenance (prompt version, model, the trend table's length in days, and the content_sha256
+# of the issue's pack and of the previous issue's pack, or `none` for the first issue). With
+# the committed packs they identify the inputs scripts/draft_digest.py drafted from. The prompt
+# version must be in prompts/digest/registry.json and the model the one its config.json pins.
+# Stripped on publish: they are also in DROP_FIELDS in tooling/publish-to-pages.py.
+_DIGEST_FIELDS = frozenset({
+    "digest_prompt_version",
+    "digest_model",
+    "digest_trend_days",
+    "digest_pack_sha256",
+    "digest_previous_pack_sha256",
+})
+_DIGEST_PROMPTS_DIR = _REPO_ROOT / "prompts" / "digest"
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_PROMPT_VERSION_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+
 # Exactly one of these must appear in `tags`. Closed set: see posts/README.md.
 # `launch` is the one post that introduces the series; `digest` is each biweekly issue.
 # DO NOT GROW THIS to make a post pass -- a kind vocabulary that admits every post
@@ -126,6 +143,32 @@ def _parse_frontmatter(body):
     return fields
 
 
+def _digest_version_problems(fields, prompts_dir=None):
+    """The prompt version must be registered, and the model the one its config.json pins."""
+    prompts_dir = prompts_dir or _DIGEST_PROMPTS_DIR
+    if "digest_prompt_version" not in fields:
+        return []
+    version = str(fields["digest_prompt_version"])
+    if not _PROMPT_VERSION_RE.match(version):
+        return ["digest_prompt_version must be a vX.Y.Z digest prompt version, got %r" % version]
+    registry = json.loads((prompts_dir / "registry.json").read_text(encoding="utf-8"))
+    if version not in registry.get("versions", {}):
+        return [
+            "digest_prompt_version %r is not in prompts/digest/registry.json (%s)"
+            % (version, ", ".join(sorted(registry.get("versions", {}))))
+        ]
+    if "digest_model" not in fields:
+        return []
+    config = json.loads((prompts_dir / version / "config.json").read_text(encoding="utf-8"))
+    pinned = config.get("model_config", {}).get("model")
+    if str(fields["digest_model"]) != pinned:
+        return [
+            "digest_model %r is not the model digest prompt %s pins (%r)"
+            % (fields["digest_model"], version, pinned)
+        ]
+    return []
+
+
 def check_post(filename, text):
     """Return a list of contract violations. Empty list means the post conforms.
 
@@ -148,9 +191,11 @@ def check_post(filename, text):
         problems.append("unparseable frontmatter line: %r" % bad)
 
     present = frozenset(fields)
-    for missing in sorted(_REQUIRED_FIELDS - present):
+    is_digest = isinstance(fields.get("tags"), list) and "digest" in fields["tags"]
+    expected = _REQUIRED_FIELDS | _DIGEST_FIELDS if is_digest else _REQUIRED_FIELDS
+    for missing in sorted(expected - present):
         problems.append("missing field: %s" % missing)
-    for extra in sorted(present - _REQUIRED_FIELDS):
+    for extra in sorted(present - expected):
         problems.append(
             "unrecognized field: %s -- the field set is closed; a typo'd key "
             "reads as one of these" % extra
@@ -216,6 +261,26 @@ def check_post(filename, text):
                 "og_card_source must be a repo-relative path that does not escape the "
                 "repo, got %r" % src
             )
+
+    if is_digest:
+        problems.extend(_digest_version_problems(fields))
+        if "digest_trend_days" in fields and not re.match(r"^[1-9]\d*$", str(fields["digest_trend_days"])):
+            problems.append(
+                "digest_trend_days must be a positive whole number of days, got %r"
+                % (fields["digest_trend_days"],)
+            )
+        if "digest_pack_sha256" in fields and not _SHA256_RE.match(str(fields["digest_pack_sha256"])):
+            problems.append(
+                "digest_pack_sha256 must be the pack's 64-hex content_sha256, got %r"
+                % (fields["digest_pack_sha256"],)
+            )
+        if "digest_previous_pack_sha256" in fields:
+            value = str(fields["digest_previous_pack_sha256"])
+            if value != _DECLINED and not _SHA256_RE.match(value):
+                problems.append(
+                    "digest_previous_pack_sha256 must be the previous pack's 64-hex "
+                    "content_sha256, or %r for the first issue, got %r" % (_DECLINED, value)
+                )
 
     if "humanizer_pass" in fields:
         value = str(fields["humanizer_pass"])
@@ -284,6 +349,17 @@ Body.
 """
 
 _GOOD_STEM = "2026-12-15-sustainability-review-launch"
+
+_GOOD_DIGEST = _GOOD.replace('"launch"]', '"digest"]', 1).replace(
+    "featured: false\n",
+    "featured: false\n"
+    "digest_prompt_version: v0.1.0\n"
+    "digest_model: claude-sonnet-5-5\n"
+    "digest_trend_days: 90\n"
+    "digest_pack_sha256: " + "a" * 64 + "\n"
+    "digest_previous_pack_sha256: " + "b" * 64 + "\n",
+    1,
+)
 
 
 class CheckerBatteryTests(unittest.TestCase):
@@ -363,7 +439,74 @@ class CheckerBatteryTests(unittest.TestCase):
         self._assert_complains(self._mutated('"launch"', '"trends"'), "found none")
 
     def test_digest_is_the_other_kind_tag(self) -> None:
-        self.assertEqual(self._mutated('"launch"', '"digest"'), [])
+        self.assertEqual(check_post(_GOOD_STEM, _GOOD_DIGEST), [])
+
+    def test_digest_post_missing_its_provenance_is_caught(self) -> None:
+        # Retagging the launch control as a digest without the four fields: each is named
+        problems = self._mutated('"launch"', '"digest"')
+        self._assert_complains(problems, *("missing field: %s" % f for f in sorted(_DIGEST_FIELDS)))
+
+    def test_digest_field_on_a_launch_post_is_caught(self) -> None:
+        self._assert_complains(
+            self._mutated("featured: false\n", "featured: false\ndigest_model: claude-sonnet-5-5\n"),
+            "unrecognized field: digest_model",
+        )
+
+    def test_digest_pack_hash_must_be_a_sha256(self) -> None:
+        self._assert_complains(
+            check_post(_GOOD_STEM, _GOOD_DIGEST.replace("digest_pack_sha256: " + "a" * 64, "digest_pack_sha256: abc123", 1)),
+            "digest_pack_sha256 must be",
+        )
+
+    def test_digest_previous_pack_accepts_none_and_refuses_other_words(self) -> None:
+        old = "digest_previous_pack_sha256: " + "b" * 64
+        self.assertEqual(check_post(_GOOD_STEM, _GOOD_DIGEST.replace(old, "digest_previous_pack_sha256: none", 1)), [])
+        self._assert_complains(
+            check_post(_GOOD_STEM, _GOOD_DIGEST.replace(old, "digest_previous_pack_sha256: first", 1)),
+            "digest_previous_pack_sha256 must be",
+        )
+
+    def test_digest_prompt_version_must_be_registered(self) -> None:
+        self._assert_complains(
+            check_post(_GOOD_STEM, _GOOD_DIGEST.replace("digest_prompt_version: v0.1.0", "digest_prompt_version: v9.9.9", 1)),
+            "is not in prompts/digest/registry.json",
+        )
+
+    def test_digest_model_must_be_the_one_the_version_pins(self) -> None:
+        self._assert_complains(
+            check_post(_GOOD_STEM, _GOOD_DIGEST.replace("digest_model: claude-sonnet-5-5", "digest_model: claude-haiku-5-5", 1)),
+            "is not the model digest prompt v0.1.0 pins",
+        )
+
+    def test_digest_model_check_reads_the_versions_config(self) -> None:
+        # The pinned model comes from the version's config.json, not a constant: a registry
+        # whose v0.1.0 pins another model must accept that model and refuse sonnet
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "v0.1.0").mkdir()
+            (root / "registry.json").write_text(json.dumps({"versions": {"v0.1.0": {}}}))
+            (root / "v0.1.0" / "config.json").write_text(json.dumps({"model_config": {"model": "claude-haiku-5-5"}}))
+            self.assertEqual(
+                _digest_version_problems({"digest_prompt_version": "v0.1.0", "digest_model": "claude-haiku-5-5"}, root), []
+            )
+            self.assertTrue(
+                _digest_version_problems({"digest_prompt_version": "v0.1.0", "digest_model": "claude-sonnet-5-5"}, root)
+            )
+
+    def test_digest_trend_days_must_be_a_positive_number(self) -> None:
+        for bad in ("0", "ninety", "-90", "90.5"):
+            with self.subTest(value=bad):
+                self._assert_complains(
+                    check_post(_GOOD_STEM, _GOOD_DIGEST.replace("digest_trend_days: 90", "digest_trend_days: " + bad, 1)),
+                    "digest_trend_days must be",
+                )
+
+    def test_digest_prompt_version_must_be_versioned(self) -> None:
+        self._assert_complains(
+            check_post(_GOOD_STEM, _GOOD_DIGEST.replace("digest_prompt_version: v0.1.0", "digest_prompt_version: latest", 1)),
+            "digest_prompt_version must be",
+        )
 
     def test_a_loop_series_field_is_unrecognized(self) -> None:
         # claude-code-loop's contract has claude_code_version_verified; this series

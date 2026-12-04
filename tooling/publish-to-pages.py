@@ -34,7 +34,8 @@ sync commit subject from.
 What it does, per post:
 
 1. **Transform frontmatter.** Strip this repo's upstream-only fields
-   (`og_card_source`, `humanizer_pass`, `claims_verified` — see DROP_FIELDS); copy the body and every other field
+   (`og_card_source`, `humanizer_pass`, `claims_verified`, and a digest post's five
+   `digest_*` provenance fields — see DROP_FIELDS); copy the body and every other field
    byte-for-byte. The strip is line-level, not a YAML round-trip, so the source
    formatting survives unchanged (a round-trip would reflow the frontmatter for
    no benefit).
@@ -151,14 +152,25 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # that a manual step was performed, a fact about how the post was produced and
 # not content for the published page. claude-code-loop also strips
 # `claude_code_version_verified`, which this series' contract does not have.
+#   digest_prompt_version, digest_model, digest_trend_days,
+#   digest_pack_sha256, digest_previous_pack_sha256
+#                   — a digest post's provenance (#312, D053): the prompt,
+#                     model, trend length and packs it was drafted from
 #
-# A new upstream-only field (#312's per-digest provenance, for one) must be added
-# here AND to `_REQUIRED_FIELDS` in tests/test_posts_frontmatter.py, or it either
-# fails the contract or ships to the site.
+# A new upstream-only field must be added here AND to the frontmatter contract
+# in tests/test_posts_frontmatter.py (`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS`
+# for a field only a digest post carries), or it either fails the contract or
+# ships to the site. The digest fields make this set differ from
+# claude-code-loop's; a re-port must keep them.
 DROP_FIELDS = {
     "og_card_source",
     "humanizer_pass",
     "claims_verified",
+    "digest_prompt_version",
+    "digest_model",
+    "digest_trend_days",
+    "digest_pack_sha256",
+    "digest_previous_pack_sha256",
 }
 
 

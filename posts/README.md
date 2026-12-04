@@ -77,11 +77,25 @@ claims_verified: YYYY-MM-DD | none
 `date` carries a time and a UTC offset, not a bare date, and its date part must match the
 filename.
 
-**Adding a field** (for example #312's per-digest provenance: prompt version, model, pack hash)
-means editing both `_REQUIRED_FIELDS` in `tests/test_posts_frontmatter.py` and, if the field must
-not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`. The field set is closed and
-every field is required, so #312 also decides whether the launch post carries the field as `none`
-or the contract makes it required for `digest` posts only.
+**A `digest` post also carries its provenance** (#312, D053), required on `digest` posts only
+and refused on the `launch` post:
+
+```yaml
+digest_prompt_version: v0.1.0
+digest_model: claude-sonnet-5-5
+digest_trend_days: 90
+digest_pack_sha256: <the pack's 64-hex content_sha256>
+digest_previous_pack_sha256: <the previous issue's pack's content_sha256> | none
+```
+
+Copy them from the raw draft's frontmatter (`scripts/draft_digest.py`). With the packs committed
+under `data/digest_packs/`, they identify the inputs the post was drafted from. The contract checks
+that the prompt version is in `prompts/digest/registry.json` and that the model is the one its
+`config.json` pins; the raw draft also records the request's sha256, which `--from-draft` checks.
+
+**Adding a field** means editing the contract in `tests/test_posts_frontmatter.py`
+(`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS` for a field only a digest carries) and, if the field must
+not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`. The field set is closed.
 
 ### Where an OG card lives
 
@@ -166,7 +180,8 @@ reconcile-retry push; the script owns the frontmatter transform, the OG-card res
 content-compare that makes re-runs idempotent. **The script never formats anything**: the body is
 copied byte-for-byte.
 
-**Upstream-only fields are stripped on publish**: `og_card_source` and the two attestations.
+**Upstream-only fields are stripped on publish**: `og_card_source`, the two attestations, and a
+digest's five `digest_*` provenance fields.
 
 **`pages-sync` publishes from `main` only.** A run from any other ref must be a `dry_run` dispatch,
 or its first step fails (`tests/test_pages_sync_guard.py`).

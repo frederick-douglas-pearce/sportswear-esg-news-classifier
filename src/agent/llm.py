@@ -357,24 +357,24 @@ class LabelingAnalyzer:
         """The Messages API request for this analyzer's model, built from the model's spec.
 
         Haiku 4.5 takes temperature and errors on effort; Haiku 5.5 returns a 400 for a
-        non-default temperature and takes effort. The pinned SDK predates output_config as a
-        named argument, so it goes in extra_body (#216). A model with no spec raises ValueError.
+        non-default temperature and takes effort (`src.labeling.messages.messages_request`). A
+        model with no spec raises ValueError.
         """
         # Imported here, not at module level (#211, #252)
         from src.labeling.config import labeling_model_spec
 
+        from src.labeling.messages import messages_request
+
         spec = labeling_model_spec(self.model)
-        params: dict[str, Any] = {
-            "model": self.model,
-            "max_tokens": max(ANALYSIS_MAX_TOKENS, spec.default_max_tokens),
-            "system": system_prompt,
-            "messages": [{"role": "user", "content": user_prompt}],
-        }
-        if spec.accepts_sampling:
-            params["temperature"] = 0.0
-        if spec.accepts_effort:
-            params["extra_body"] = {"output_config": {"effort": ANALYSIS_EFFORT}}
-        return params
+        return messages_request(
+            spec=spec,
+            model=self.model,
+            max_tokens=max(ANALYSIS_MAX_TOKENS, spec.default_max_tokens),
+            system=system_prompt,
+            user=user_prompt,
+            temperature=0.0,
+            effort=ANALYSIS_EFFORT,
+        )
 
     def _call_api(self, user_prompt: str, system_prompt: str) -> AnalysisResult:
         """Call Claude API with retry logic."""
