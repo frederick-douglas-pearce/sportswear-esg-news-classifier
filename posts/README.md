@@ -97,7 +97,7 @@ that the prompt version is in `prompts/digest/registry.json` and that the model 
 `data/digest_packs/drafts/`), and the contract checks the digest posts together against the
 committed packs (#329, D055): each pack's `content_sha256` must match its body and its filename
 its `window.end`; each post's `digest_pack_sha256`, and its `digest_previous_pack_sha256` unless
-`none`, must name a committed pack that passes those checks; every committed pack must be
+`none`, must name a committed pack that passes verification (D055 §3); every committed pack must be
 the `digest_pack_sha256` of exactly one digest post; ordered by `date`, the first digest post says
 `none` and each later one names the previous post's pack, and each pack's window starts after
 the previous one ends (a skipped fortnight is fine).

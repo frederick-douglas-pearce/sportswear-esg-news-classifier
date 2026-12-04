@@ -3991,14 +3991,12 @@ implementation's edges.
    byte-exact check was ruled out for that reason). Window dates must be strict `YYYY-MM-DD`
    with `start <= end`, the filename `<window.end>.json`, and the entry a regular file (a
    symlink could point into `drafts/`).
-4. **Fail closed.** A pack that fails is reported and matches no post (a post naming the hash a
-   failing pack records is told which file failed; a pack that does not parse, or records no
-   hash, can only be reported as no match); if any digest post cannot be placed (an unparseable
-   date, or two posts at one instant), the order-dependent checks are skipped for the whole
-   series and the run still fails.
+4. **Fail closed.** A pack that fails is reported and matches no post; if any digest post cannot
+   be placed (an unparseable date, or two posts at one instant), the order-dependent checks are
+   skipped for the whole series and the run still fails.
 5. **Placement.** The check is `_digest_series_problems` in `tests/test_posts_frontmatter.py`,
    beside the frontmatter contract, run by `ci.yml`'s `test` job; its `src.digest` imports sit
-   inside functions so `check_post` and loading the module stay stdlib. `check_pack`, which
+   inside functions so `check_post` and loading the module stay stdlib. `load_pack`, which
    drafting uses, reads packs leniently (duplicate keys, float residue); one strict pack reader
    in `src/digest/` for both is #334, and this check keeps its own until then.
 
