@@ -190,8 +190,8 @@ listed in `label_duplicates`, and disagreeing rows count `conflicting`. The funn
 by `derive_label_source`. The ESG share's denominator is `labeled` or `skipped` articles with a
 sportswear `brand_judgments` row, its numerator the labeled ones among them, `null` when none was
 judged; labeled articles outside the denominator are counted apart. Per-brand shares appear only
-in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (90 and
-60 days until decision 5 settles) are keyed by brand then category, with scorecard rank movement
+in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (90 days by
+default since decision 5 settled, D054; a pack can hold several) are keyed by brand then category, with scorecard rank movement
 read from stored snapshots, which are frozen when saved while the rest of the pack is recomputed
 over current labels. The same database state, arguments and environment (embedding model and
 library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`.
@@ -266,8 +266,8 @@ different risk: it summarizes news, much of it negative, about named companies.
   (`esg`, `sustainability`, `trends`, brand names). `trends` is a section of every digest, so it is
   a topic tag rather than a kind (#310).
 - **Sections:** a short first-person note; the funnel; what happened (by ESG category, brands named,
-  cited); notable trend changes since the previous issue over the trend window (90 days as a
-  placeholder, decision 5; narrative, with n, below-threshold changes left out); a methods footer (window, collection sources, prompt
+  cited); bright spots; where coverage stood over the 90-day trend window (levels, not changes,
+  for the MVP: decisions 4 and 5); a methods footer (window, collection sources, prompt
   version, link to the live `/esg-news` page and the repo).
 - **Charts:** the site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts
   can be data in the markdown, with no image assets for the publisher to handle. The publisher
@@ -317,10 +317,45 @@ different risk: it summarizes news, much of it negative, about named companies.
      showed, with n on both sides ("coverage shifted from 4 negative to 3 positive items after X
      launched"), never why a brand changed, and a change below a minimum n is not reported as a
      trend. The minimum is to be set from the packs.
-5. **Trend window length is unsettled; 90 days is a placeholder.** 90 days is a quarter but shifts
-   only about 15% between biweekly issues; 60 days shifts about 25%, so changes surface sooner, and
-   it is simpler to explain. The trade-off is roughly two-thirds the n per brand. Decide from back-issue
-   packs generated at both lengths.
+
+   **Revised in #312 (owner, 2026-12-04; D054): for the MVP the section reports current levels
+   over the trend window, not changes since the previous issue.** The back-issue packs below
+   showed that consecutive 90-day windows overlap by about 85%, so every issue-to-issue change was
+   at most 2 items or 1.5 percentage points, at every grouping: noise a post would narrate as news.
+   Digest prompt v0.2.1 (production; v0.2.0 with tighter citation rules) states, from
+   code-computed and gated rows: categories across all brands and
+   (brand, category) rows with at least `min_n` items; the industry-wide ESG share of coverage; a
+   per-brand share for brands with at least 3 labeled articles (`share_min_labeled`, pinned in the
+   version's `config.json`; this shows well-covered brands and leaves out brands with a measured
+   low share, which the post counts); and how many brands or rows each gate left out. The previous
+   issue's pack is still checked as the predecessor and only its window reaches the prompt. Change
+   narration returns as a new prompt version once a measured issue-to-issue change exceeds noise;
+   the comparison code (`trend_changes`, view 1) stays for it.
+5. **Trend window 90 days, minimum n 5 (settled in #312, owner, 2026-12-04; D054).** 60 days had
+   less n and reached the minimum in no row that 90 days missed (evidence below). A minimum of 3
+   lets one- or two-item rows through; 8 leaves the section empty. `min_n` gates both a trend row's
+   items and a brand's judged articles for its share; it is read from each pack, so the defaults
+   (`DEFAULT_TREND_DAYS = (90,)`, `DEFAULT_MIN_N = 5` in `src/digest/pack.py`) govern new packs
+   only.
+
+   **Back-issue evidence** (five packs for 14-day windows ending 2026-10-08, 10-22, 11-05, 11-19 and
+   12-03, built 2026-12-04, not published). Labeled articles per window: 4 to 18; deduplicated
+   labeled articles in the trend window: 19 to 21 at 60 days, 25 to 33 at 90. (Brand, category)
+   rows reaching each minimum, and rows whose counts changed from the previous pack, at 60 / 90
+   days:
+
+   | Issue ending | Rows ≥ 3 | Changed at 3 | Rows ≥ 5 | Changed at 5 | Rows ≥ 8 |
+   |---|---|---|---|---|---|
+   | 2026-10-22 | 2 / 2 | 2 / 2 | 1 / 1 | 1 / 1 | 0 / 0 |
+   | 2026-11-05 | 2 / 2 | 1 / 1 | 1 / 1 | 1 / 1 | 0 / 1 |
+   | 2026-11-19 | 1 / 2 | 1 / 2 | 1 / 1 | 1 / 1 | 0 / 0 |
+   | 2026-12-03 | 2 / 4 | 1 / 1 | 0 / 1 | 0 / 1 | 0 / 0 |
+
+   At 90 days the one row at minimum 5 was Nike, social, in every issue. Across all brands,
+   social had 16 to 19 items, governance 8 to 11, environmental 4 to 6 and digital 0 to 6; between
+   consecutive packs no category bucket moved by more than 2 items, and the industry ESG share moved
+   by 0.2 to 1.5 percentage points. Brands with at least 5 judged articles whose labeled articles
+   reached 3: 5 or 6 per issue (Nike, Adidas, Converse, Puma, Lululemon, Under Armour).
 6. **MIT `LICENSE` for the repo,** with `LICENSE-prose.md` (CC BY 4.0) for `posts/`, as in the
    siblings.
 7. **A short first-person note opens each issue, with some optimism.** The optimism has to be
@@ -335,4 +370,5 @@ different risk: it summarizes news, much of it negative, about named companies.
 
 ## Still open
 
-- **Trend window length** (decision 5).
+- **Change narration** (decision 4, revised): when issue-to-issue changes exceed noise, as a new
+  prompt version over view 1's `trend_changes`.

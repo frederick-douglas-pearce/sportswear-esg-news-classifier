@@ -47,8 +47,8 @@ from src.scorecard.dedup import deduplicate_articles
 SCHEMA_VERSION = "1.0"
 
 DEFAULT_WINDOW_DAYS = 14  # the scorecard's default period (decision 3)
-DEFAULT_TREND_DAYS = (90, 60)  # both built until #312 settles the length (decision 5)
-DEFAULT_MIN_N = 5  # placeholder; #312 sets it from back-issue packs
+DEFAULT_TREND_DAYS = (90,)  # decision 5, settled from the back-issue packs (#312, D054)
+DEFAULT_MIN_N = 5  # judged articles for a per-brand share; the digest also gates trend rows on it (D054)
 DEFAULT_TOP_EVIDENCE = 3
 SNAPSHOT_PERIOD_DAYS = 14  # scorecard snapshots read for rank movement
 FLOAT_DIGITS = 6

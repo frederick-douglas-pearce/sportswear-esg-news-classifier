@@ -1,8 +1,9 @@
 """Draft one Sportswear Sustainability Review issue from its pack with a pinned prompt (#312, D053).
 
 A digest prompt version pins its model, max_tokens and effort in its ``config.json``; the draft
-cannot override them, so a version names one request surface. The request is built from the
-version, the pack's prompt view and the code-computed trend changes; its sha256
+cannot override them, so a version names one request surface. It also selects the view the
+request is built from (``"view"`` in its ``config.json``, D054): the trend changes since the
+previous issue (view 1, v0.1.0) or the trend window's current levels (view 2). The request's sha256
 (``digest_request_sha256``) is recorded in the draft's frontmatter beside the version, the model
 and both packs' ``content_sha256``. Regenerating a draft rebuilds the request from that
 frontmatter and refuses any hash that no longer matches: a pack rebuilt with other data, or a
@@ -20,7 +21,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.digest.changes import DigestInputError, prompt_view, trend_changes
+from src.digest.changes import (
+    DigestInputError,
+    prompt_view,
+    prompt_view_v2,
+    trend_changes,
+    trend_levels,
+)
 from src.digest.pack import canonical_json
 from src.labeling.config import labeling_model_spec, worst_case_call_cost_usd
 from src.labeling.messages import ApiReply, messages_request
@@ -66,6 +73,10 @@ class DigestPrompt:
     max_tokens: int
     effort: str | None
     user_variables: tuple[str, ...]
+    # What the version reads from the packs (D054): 1 = trend changes (v0.1.0), 2 = trend levels
+    view: int = 1
+    # View 2: the labeled articles a brand needs for its ESG share to be stated
+    share_min_labeled: int | None = None
 
 
 def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_DIR) -> DigestPrompt:
@@ -77,6 +88,18 @@ def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_D
     for key in ("model", "max_tokens"):
         if key not in model_config:
             raise DigestInputError(f"digest prompt {loaded.version} pins no {key} in config.json")
+    view = config.get("view", 1)
+    if type(view) is not int or view not in VIEWS:
+        raise DigestInputError(
+            f"digest prompt {loaded.version} declares view {view!r}; this draft reads {sorted(VIEWS)}"
+        )
+    share_min_labeled = config.get("share_min_labeled")
+    if view == 2 and (
+        isinstance(share_min_labeled, bool) or not isinstance(share_min_labeled, int) or share_min_labeled < 1
+    ):
+        raise DigestInputError(
+            f"digest prompt {loaded.version} (view 2) needs a positive integer share_min_labeled in config.json"
+        )
     return DigestPrompt(
         version=loaded.version,
         system_template=loaded.system_prompt,
@@ -87,6 +110,8 @@ def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_D
         max_tokens=int(model_config["max_tokens"]),
         effort=model_config.get("effort"),
         user_variables=tuple(config.get("variables", {}).get("user", [])),
+        view=view,
+        share_min_labeled=share_min_labeled,
     )
 
 
@@ -96,14 +121,8 @@ def build_request(
     previous: dict[str, Any] | None,
     trend_days: int,
 ) -> dict[str, Any]:
-    """The Messages API request for one draft: the prompt over the pack and its trend changes."""
-    changes = trend_changes(previous, pack, trend_days)
-    values = {
-        "window_start": pack["window"]["start"],
-        "window_end": pack["window"]["end"],
-        "pack_json": canonical_json(prompt_view(pack, trend_days)),
-        "trend_changes_json": canonical_json(changes),
-    }
+    """The Messages API request for one draft: the prompt over the values its view supplies."""
+    values = VIEWS[prompt.view](prompt, pack, previous, trend_days)
     if set(values) != set(prompt.user_variables):
         raise DigestInputError(
             f"digest prompt {prompt.version} declares user variables {sorted(prompt.user_variables)}, "
@@ -117,6 +136,37 @@ def build_request(
         user=prompt.user_template.format(**values),
         effort=prompt.effort,
     )
+
+
+def _view_1_values(
+    prompt: DigestPrompt, pack: dict[str, Any], previous: dict[str, Any] | None, trend_days: int
+) -> dict[str, str]:
+    """View 1 (v0.1.0): the pack view and the trend changes since the previous issue (D053)."""
+    changes = trend_changes(previous, pack, trend_days)
+    return {
+        "window_start": pack["window"]["start"],
+        "window_end": pack["window"]["end"],
+        "pack_json": canonical_json(prompt_view(pack, trend_days)),
+        "trend_changes_json": canonical_json(changes),
+    }
+
+
+def _view_2_values(
+    prompt: DigestPrompt, pack: dict[str, Any], previous: dict[str, Any] | None, trend_days: int
+) -> dict[str, str]:
+    """View 2: the pack view without raw trend counts, and the trend window's levels (D054)."""
+    levels = trend_levels(previous, pack, trend_days, prompt.share_min_labeled)
+    return {
+        "window_start": pack["window"]["start"],
+        "window_end": pack["window"]["end"],
+        "pack_json": canonical_json(prompt_view_v2(pack, trend_days)),
+        "trend_levels_json": canonical_json(levels),
+    }
+
+
+# Each view supplies every value its versions' user template reads (D054); a version selects
+# one with "view" in its config.json (absent = 1)
+VIEWS = {1: _view_1_values, 2: _view_2_values}
 
 
 def request_sha256(request: dict[str, Any]) -> str:

@@ -46,6 +46,10 @@ def make_pack(
             "tallies": copy.deepcopy(tallies),
             "label_duplicates": copy.deepcopy(duplicates),
             "prompt_versions": {"versions": list(versions), "spans_promotion": False},
+            # Read by view 2's trend_levels (D054)
+            "esg_share": {"judged_articles": 50, "labeled_judged_articles": 5, "share": 0.1},
+            "esg_share_by_brand": {"Nike": {"judged_articles": 30, "labeled_judged_articles": 3, "share": 0.1}},
+            "below_min_n": {"Puma": 1},
         }
         for days in trend_days
     }

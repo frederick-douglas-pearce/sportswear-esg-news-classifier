@@ -3886,3 +3886,62 @@ code first, the back-issues and the two settings second.
 well as new coverage; the block's `prompt_versions` let the post say so. `LABELING_MODELS` is the
 model table for every LLM caller. `DROP_FIELDS` now differs from claude-code-loop's, and a re-port
 must keep the digest fields.
+
+## D054: The MVP Digest Reports Current Trend-Window Levels, Not Changes Since the Previous Issue; 90 Days, min n 5, Views Fixed by Prompt Version (#312)
+
+**Context.** #312's second PR settles the trend window and minimum n (decisions 4 and 5 in
+`docs/ESG_DIGEST_SERIES.md`) from back-issue packs, and answers D053 §6. Five packs (14-day
+windows ending 2026-10-08 to 12-03) gave 0 to 1 (brand, category) rows at or above n 5 per issue at
+60 and at 90 days, always Nike, social. Consecutive 90-day windows overlap by about 85%, so every
+issue-to-issue change at every grouping (brand and category, category across brands, ESG share)
+was at most 2 items or 1.5 percentage points. The architect reviewed the plan twice and the PM
+ruled on scope; the owner decided at the plan gate.
+
+**Decision.**
+1. **Trend window 90 days, `min_n` 5** (`DEFAULT_TREND_DAYS = (90,)`, `DEFAULT_MIN_N = 5`). An
+   existing pack's own arguments still govern (D053 §2). `min_n` gates both a trend row's
+   deduplicated items and a brand's judged articles for its share.
+2. **Levels for the MVP (owner).** Digest prompts v0.2.0 and v0.2.1 state where coverage stood over the
+   trend window and compares nothing with the previous issue. `trend_levels`
+   (`src/digest/changes.py`, pure) computes from the current pack's trend table only: (brand,
+   category) rows and the tally's `categories` rows with at least `min_n` brand items (one per
+   (article, brand, category) tuple after dedup, so a two-brand article counts once for each); the
+   industry ESG share as one number with its judged and labeled article counts (no sentiment split:
+   its tuples are counted before dedup, unlike the rows; owner); a per-brand share only where the
+   brand's labeled articles reach `share_min_labeled` (3, pinned in v0.2.0's `config.json`, not a
+   pack default; owner), which shows well-covered brands and leaves out a measured low share; and
+   counts of what each gate left out (brands judged below `min_n`, brands below the labeled
+   minimum, rows below `min_n`). Shares are of judged coverage before dedup, not of stories.
+3. **Views fixed by version.** A digest version's `config.json` `"view"` selects the values its
+   user template reads (absent = 1; an unknown view, or view 2 without a positive integer
+   `share_min_labeled`, is refused): view 1 is D053's pack view and `trend_changes` (v0.1.0), view 2
+   is `prompt_view_v2` and `trend_levels_json` (v0.2.0, v0.2.1). `prompt_view_v2` drops the trend table's
+   `tallies`, `esg_share`, `esg_share_by_brand`, `below_min_n` and `rank_movement` (all kept in the
+   pack), so the prompt has one source for the trends section, behind its gates. `rank_movement`
+   leaves the prompt: scorecard snapshots can disagree with recomputed labels, and ranks of brands
+   with a few items invite causal stories. Golden tests pin each version's `request_sha256` on
+   fixed packs (`tests/test_digest_views.py`); v0.1.0's were taken on the code PR1 merged, so view 1
+   is unchanged byte for byte.
+4. **The previous pack under view 2** is still taken and checked as the series predecessor
+   (`check_predecessor`: hash, schema, window strictly before) and only its window reaches the
+   prompt. D053 §5's `digest_previous_pack_sha256` stays required on digest posts and now means the
+   series predecessor, not a comparison baseline, so #329's chain is unchanged. The equal-`min_n`
+   and same-trend-table checks belong to the change view only.
+5. **D053 §6 answered.** No notability rule: levels have no change to rank. `rank_movement` is
+   dropped from the prompt; `esg_share_by_brand` and `below_min_n` reach it only through
+   `trend_levels`, gated and counted.
+6. **Back-issues and promotion.** v0.1.0 and v0.2.0 ran on the same packs (`--trend-days 90`),
+   with each window's predecessor and once with none; no pack was rebuilt, and none is published.
+   A claim check of each draft against its exact input found every v0.2.0 trend-section number
+   exact, and prose slips the rules allowed: counting list entries, Bright spots cited by title
+   only, detail from outside the input (a job title, a fuller source name), dropped qualifiers.
+   v0.2.1 is v0.2.0's view with rules against those (prompt text only, a new version since v0.2.0
+   had generated drafts, D053 §4); its five re-drafts fixed the citation and outside-detail
+   slips and reduced the rest. The owner promoted v0.2.1 to `production`; the remaining slips are
+   what the per-post `claims_verified` attestation checks.
+
+**Consequences.** Change narration returns as a new prompt version, over view 1's
+`trend_changes` or a view 3, once a measured issue-to-issue change exceeds noise.
+`labels_may_differ` does nothing under view 2, and it never saw relabels that replace
+`brand_judgments` rows, which move a share's denominator (#328). A pack schema change, such as
+distinct articles per category, costs no comparability only until #314 commits the first pack.

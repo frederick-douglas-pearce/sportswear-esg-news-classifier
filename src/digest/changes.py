@@ -1,8 +1,9 @@
-"""What the digest prompt reads from a pack, and the trend changes between two issues (#312, D053).
+"""What the digest prompt reads from a pack: the trend changes between two issues (view 1, D053)
+or the trend window's current levels (view 2, D054).
 
 The series rule is that the prompt receives numbers and never computes them (D052). Comparing
-the previous issue's trend table with this one's, and deciding which changes clear the minimum
-n, is counting, so it happens here. Everything in this module but ``load_pack`` (which reads a
+the previous issue's trend table with this one's, deciding which rows clear the minimum n, and
+counting what a gate left out is counting, so it happens here. Everything in this module but ``load_pack`` (which reads a
 file) is pure: it reads pack dicts and returns dicts.
 
 A pack is checked before use: its ``schema_version`` must be one this module reads, and its
@@ -113,6 +114,117 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     return view
 
 
+# The trend-table fields view 2's prompt reads only through ``trend_levels`` (D054): left in the
+# pack view they would hand the prompt the same numbers again, without the gates
+V2_TREND_FIELDS_DROPPED = ("tallies", "esg_share", "esg_share_by_brand", "below_min_n", "rank_movement")
+
+
+def prompt_view_v2(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
+    """View 2's pack: ``prompt_view`` without the trend table's raw counts.
+
+    The trend table keeps its window, dedup counts, label-duplicate count and prompt versions;
+    everything the trends section states comes from ``trend_levels``. ``rank_movement`` is left
+    out of the prompt (it stays in the pack): scorecard snapshots can disagree with the
+    recomputed labels, and ranks of brands with a few items invite causal stories.
+    """
+    view = prompt_view(pack, trend_days)
+    trend = view["trends"][str(trend_days)]
+    for key in V2_TREND_FIELDS_DROPPED:
+        trend.pop(key, None)
+    return view
+
+
+def check_predecessor(previous: dict[str, Any], current: dict[str, Any]) -> None:
+    """Refuse a previous issue's pack that is not a valid predecessor of the current one."""
+    check_pack(previous, "previous pack")
+    if not previous["window"]["end"] < current["window"]["start"]:
+        raise DigestInputError(
+            f"previous window ends {previous['window']['end']}, which is not before the current "
+            f"window's start {current['window']['start']}"
+        )
+
+
+def _sentiment(counts: dict[str, Any]) -> dict[str, int]:
+    return {bucket: int(counts.get(bucket, 0)) for bucket in BUCKETS}
+
+
+def trend_levels(
+    previous: dict[str, Any] | None,
+    current: dict[str, Any],
+    trend_days: int,
+    share_min_labeled: int,
+) -> dict[str, Any]:
+    """The trend window's current levels, for view 2's trends section (D054).
+
+    Computed from the current pack's trend table only; the previous pack is checked as the
+    series predecessor and contributes only its window. ``min_n`` is the pack's own.
+
+    - ``brand_category``: (brand, category) rows whose deduplicated brand items reach ``min_n``.
+    - ``industry_by_category``: the trend tally's ``categories`` rows reaching ``min_n``. A brand
+      item is one (article, brand, category) tuple, so an article naming two brands counts twice.
+    - ``industry_esg_share``: judged and labeled articles over the trend window, before dedup.
+    - ``brand_esg_share``: brands in the pack's per-brand shares (judged articles >= ``min_n``)
+      whose labeled articles reach ``share_min_labeled`` (the version's setting).
+    - ``below_gates``: how many brands or rows each gate left out, so the post can say so.
+    """
+    check_pack(current, "current pack")
+    min_n = pack_min_n(current)
+    key = str(trend_days)
+    if key not in current.get("trends", {}):
+        raise DigestInputError(f"current pack has no {trend_days}-day trend table")
+    if previous is not None:
+        check_predecessor(previous, current)
+    trend = current["trends"][key]
+    try:
+        tallies = trend["tallies"]
+        share = trend["esg_share"]
+        brand_shares = trend["esg_share_by_brand"]
+        below = trend["below_min_n"]
+    except KeyError as e:
+        raise DigestInputError(f"current pack's {trend_days}-day trend table has no {e.args[0]}") from e
+
+    rows = _category_counts(current, trend_days)
+    brand_category = [
+        {"brand": brand, "category": category, "brand_items_deduplicated": counts["n"],
+         "by_sentiment": _sentiment(counts)}
+        for (brand, category), counts in sorted(rows.items())
+        if counts["n"] >= min_n
+    ]
+    industry = [
+        {"category": category, "brand_items_deduplicated": int(counts.get("n", 0)),
+         "by_sentiment": _sentiment(counts)}
+        for category, counts in sorted(tallies.get("categories", {}).items())
+        if int(counts.get("n", 0)) >= min_n
+    ]
+    shown = {
+        brand: entry for brand, entry in brand_shares.items()
+        if int(entry["labeled_judged_articles"]) >= share_min_labeled
+    }
+    return {
+        "trend_window": {"start": trend["start"], "end": trend["end"], "days": trend["days"]},
+        "min_n": min_n,
+        "share_min_labeled": share_min_labeled,
+        "previous_issue": None if previous is None else {"window": previous["window"]},
+        "brand_category": brand_category,
+        "industry_by_category": industry,
+        "industry_esg_share": {
+            "judged_articles": share.get("judged_articles"),
+            "labeled_articles": share.get("labeled_judged_articles"),
+            "share": share.get("share"),
+        },
+        "brand_esg_share": [
+            {"brand": brand, "judged_articles": entry["judged_articles"],
+             "labeled_articles": entry["labeled_judged_articles"], "share": entry["share"]}
+            for brand, entry in sorted(shown.items())
+        ],
+        "below_gates": {
+            "brands_judged_below_min_n": len(below),
+            "brands_labeled_below_share_min": len(brand_shares) - len(shown),
+            "brand_category_rows_below_min_n": sum(1 for c in rows.values() if c["n"] < min_n),
+        },
+    }
+
+
 def _category_counts(pack: dict[str, Any], trend_days: int) -> dict[tuple[str, str], dict[str, int]]:
     table = pack["trends"][str(trend_days)]["tallies"].get("brands", {})
     return {
@@ -177,11 +289,7 @@ def trend_changes(
         )
     if str(trend_days) not in previous.get("trends", {}):
         raise DigestInputError(f"previous pack has no {trend_days}-day trend table")
-    if not previous["window"]["end"] < current["window"]["start"]:
-        raise DigestInputError(
-            f"previous window ends {previous['window']['end']}, which is not before the current "
-            f"window's start {current['window']['start']}"
-        )
+    check_predecessor(previous, current)
     result["previous"] = _side(previous, trend_days)
     result["labels_may_differ"] = _versions(result["previous"]) != _versions(result["current"])
 
