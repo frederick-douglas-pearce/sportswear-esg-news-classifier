@@ -71,7 +71,7 @@ def packs(tmp_path):
 
 def run(argv, client=None):
     client = client or _client()
-    code = draft_digest.main(argv, client_factory=lambda: client, now=NOW)
+    code = draft_digest.main(argv, client_factory=lambda: client, now=NOW, credentials=lambda: True)
     return code, client
 
 
@@ -249,6 +249,31 @@ class TestCli:
         code, _ = run(["--pack", str(packs[1]), "--dry-run", "-o", str(out)])
         assert code == 1 and out.read_text() == "keep"
         client.messages.create.assert_not_called()
+
+    def test_a_missing_api_key_is_refused_before_the_call_and_in_a_dry_run(self, packs, tmp_path):
+        out = tmp_path / "draft.raw.md"
+        for extra in ([], ["--dry-run"]):
+            client = _client()
+            code = draft_digest.main(
+                ["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out), *extra],
+                client_factory=lambda: client, now=NOW, credentials=lambda: False,
+            )
+            assert code == 1
+            client.messages.create.assert_not_called()
+            assert not out.exists()
+
+    def test_the_credential_check_reads_the_key_setting(self, monkeypatch):
+        import src.labeling.config as labeling_config
+
+        # The settings object is frozen, so the module attribute is replaced
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        monkeypatch.setattr(labeling_config, "labeling_settings", SimpleNamespace(anthropic_api_key=""))
+        assert draft_digest.has_api_key() is False
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token")
+        assert draft_digest.has_api_key() is True
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN")
+        monkeypatch.setattr(labeling_config, "labeling_settings", SimpleNamespace(anthropic_api_key="sk-test"))
+        assert draft_digest.has_api_key() is True
 
     def test_an_api_error_has_its_own_exit_code_and_writes_nothing(self, packs, tmp_path):
         out = tmp_path / "draft.raw.md"

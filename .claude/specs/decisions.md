@@ -3869,8 +3869,8 @@ code first, the back-issues and the two settings second.
    and a model other than the one its `config.json` pins. With the committed packs they identify
    the inputs; the request itself also depends on code, which the raw draft's
    `digest_request_sha256` detects (the owner chose not to put that hash on posts). Checking the
-   pack hashes against packs committed under `data/digest_packs/` is left to an issue that must
-   land before the first digest post.
+   pack hashes against packs committed under `data/digest_packs/` is #329, which blocks the first
+   digest post (#314).
 6. **Back-issues (second PR).** Back-issues compare against the previous back-issue pack. They are
    an unpublished iteration set, and a predecessor built the same day understates relabel drift;
    one back-issue is drafted with no previous pack. The trend window and minimum n are recorded in

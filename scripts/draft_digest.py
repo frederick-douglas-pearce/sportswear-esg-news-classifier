@@ -9,7 +9,7 @@ both packs' `content_sha256` and the request's sha256. A truncated, refused or e
 writes nothing.
 
 Exit codes: 0 written (or a dry run that would proceed); 1 refused before any call (inputs,
-cost, an existing output), and a dry run that would be refused; 2 the reply was unusable
+cost, an existing output, no API key), and a dry run that would be refused; 2 the reply was unusable
 (truncated, refused, empty); 3 the API call failed; 4 the reply could not be written (its text
 is printed to stderr so the paid reply is kept).
 
@@ -85,7 +85,16 @@ def make_client():
     return anthropic.Anthropic(api_key=labeling_settings.anthropic_api_key or None)
 
 
-def main(argv: list[str] | None = None, client_factory=make_client, now=None) -> int:
+def has_api_key() -> bool:
+    """Whether a credential the client reads is set (the SDK raises at call time without one)."""
+    import os
+
+    from src.labeling.config import labeling_settings
+
+    return bool(labeling_settings.anthropic_api_key or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+
+
+def main(argv: list[str] | None = None, client_factory=make_client, now=None, credentials=has_api_key) -> int:
     args = parse_args(argv)
     try:
         if args.from_draft:
@@ -130,6 +139,8 @@ def main(argv: list[str] | None = None, client_factory=make_client, now=None) ->
         refusals.append(f"worst-case cost ${bound:.4f} exceeds --max-cost ${args.max_cost:.4f}")
     if output.exists() and not args.force:
         refusals.append(f"{output} exists (pass --force)")
+    if not credentials():
+        refusals.append("no API key: set ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN)")
     if refusals:
         verb = "Would refuse" if args.dry_run else "Refused"
         for reason in refusals:

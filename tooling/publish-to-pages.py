@@ -34,7 +34,8 @@ sync commit subject from.
 What it does, per post:
 
 1. **Transform frontmatter.** Strip this repo's upstream-only fields
-   (`og_card_source`, `humanizer_pass`, `claims_verified` — see DROP_FIELDS); copy the body and every other field
+   (`og_card_source`, `humanizer_pass`, `claims_verified`, and a digest post's five
+   `digest_*` provenance fields — see DROP_FIELDS); copy the body and every other field
    byte-for-byte. The strip is line-level, not a YAML round-trip, so the source
    formatting survives unchanged (a round-trip would reflow the frontmatter for
    no benefit).
