@@ -146,6 +146,16 @@ class TestTrendChanges:
         assert row["previous"]["negative"] == 3 and row["current"]["positive"] == 2
         assert result["crossed_min_n"] == []
 
+    @pytest.mark.parametrize("bucket", ["positive", "neutral", "negative", "conflicting"])
+    def test_a_change_in_any_one_bucket_is_a_change(self, bucket):
+        # Every bucket is compared, not just some: only `bucket` moves between the two packs
+        prev = self.previous({"Nike": {"social": _counts(**{"positive": 3, "neutral": 3, "negative": 3, "conflicting": 3})}})
+        moved = {"positive": 3, "neutral": 3, "negative": 3, "conflicting": 3}
+        moved[bucket] = 6
+        cur = self.current({"Nike": {"social": _counts(**moved)}})
+        rows = trend_changes(prev, cur, 90)["changed"]
+        assert [(r["brand"], r["previous"][bucket], r["current"][bucket]) for r in rows] == [("Nike", 3, 6)]
+
     def test_an_unchanged_distribution_is_not_a_change(self):
         same = {"Nike": {"social": _counts(negative=3)}}
         assert trend_changes(self.previous(same), self.current(same), 90)["changed"] == []

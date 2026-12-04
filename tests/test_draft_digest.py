@@ -105,6 +105,15 @@ class TestBuildRequest:
         assert (request["model"], request["max_tokens"]) == ("claude-haiku-5-5", 1234)
         assert request["extra_body"] == {"output_config": {"effort": "low"}}
 
+    @pytest.mark.parametrize(
+        "declared",
+        [("window_start", "window_end", "pack_json"), ("window_start", "window_end", "pack_json", "trend_changes_json", "extra")],
+    )
+    def test_declared_variables_must_be_exactly_the_supplied_ones(self, declared):
+        prompt = DigestPrompt(**{**load_prompt().__dict__, "user_variables": declared})
+        with pytest.raises(DigestInputError, match="declares user variables"):
+            build_request(prompt, make_pack(), None, 90)
+
     def test_a_config_without_max_tokens_is_refused(self, tmp_path):
         (tmp_path / "v0.0.1").mkdir()
         (tmp_path / "registry.json").write_text(json.dumps({"production": "v0.0.1", "versions": {"v0.0.1": {}}}))
@@ -306,6 +315,31 @@ class TestCli:
         code, client = run(["--from-draft", str(bad), "--max-cost", "1", "-o", str(tmp_path / "r.md")])
         assert code == 1
         client.messages.create.assert_not_called()
+
+    def test_a_footer_failure_happens_before_the_paid_call(self, packs, tmp_path):
+        # A pack the footer cannot be written from fails before the call, so no reply is lost
+        from tests.test_digest_changes import rehash
+
+        pack = json.loads(packs[1].read_text())
+        del pack["funnel"]["collected"]
+        bad = tmp_path / "bad.json"
+        bad.write_text(render_pack(rehash(pack)))
+        client = _client()
+        with pytest.raises(KeyError):
+            run(["--pack", str(bad), "--max-cost", "1", "-o", str(tmp_path / "d.md")], client)
+        client.messages.create.assert_not_called()
+
+    def test_an_output_directory_that_cannot_be_made_is_refused_before_the_call(self, packs, tmp_path):
+        blocker = tmp_path / "file"
+        blocker.write_text("not a directory")
+        code, client = run(["--pack", str(packs[1]), "--max-cost", "1", "-o", str(blocker / "sub" / "d.md")])
+        assert code == 1
+        client.messages.create.assert_not_called()
+
+    def test_a_missing_output_directory_is_created(self, packs, tmp_path):
+        out = tmp_path / "social" / "drafts" / "d.raw.md"
+        code, _ = run(["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out)])
+        assert code == 0 and out.exists()
 
     def test_an_existing_draft_is_not_overwritten_without_force(self, packs, tmp_path):
         out = tmp_path / "draft.raw.md"
