@@ -8,8 +8,10 @@ from src.digest.claims import (
     SHORT,
     UNMATCHED,
     check_draft,
+    excerpt_context,
     names_brand,
     normalize,
+    render_context,
     render_report,
     strip_frontmatter_and_footer,
     units,
@@ -166,3 +168,59 @@ class TestReport:
         report = render_report(result)
         assert report.index("Findings: 0 unknown link(s), 1 quote finding(s)") < report.index("Every quote")
         assert "excerpt names brand: NO" in report and "excerpt names brand: Nike" in report
+
+
+ARTICLE_TEXT = (
+    "Intro about the season.\n\n"
+    "The shoes were unveiled at the Nike Freestyle Gala in Portland. "
+    "A total of $2.4 million was raised during the gala.\n\n"
+    "Other news follows. Nike also said something later."
+)
+
+
+class TestExcerptContext:
+    def test_locates_the_excerpt_and_the_nearest_brand_mention_in_its_paragraph(self):
+        ctx = excerpt_context(ARTICLE_TEXT, "A total of $2.4 million was raised during the gala.", "Nike")
+        assert ctx.found and "Freestyle Gala" in ctx.passage
+        assert ctx.nearest == "Nike" and ctx.same_paragraph
+        assert ctx.distance == ARTICLE_TEXT.index("A total") - (ARTICLE_TEXT.index("Nike") + 4)
+
+    def test_a_mention_inside_the_excerpt_is_distance_0(self):
+        ctx = excerpt_context(ARTICLE_TEXT, "unveiled at the Nike Freestyle Gala", "Nike")
+        assert ctx.distance == 0 and ctx.same_paragraph
+
+    def test_a_mention_only_in_another_paragraph_is_reported_as_such(self):
+        text = "Nike is named here.\n\nThe sportswear company announced layoffs."
+        ctx = excerpt_context(text, "The sportswear company announced layoffs.", "Nike")
+        assert ctx.nearest == "Nike" and not ctx.same_paragraph
+
+    def test_a_mention_in_the_excerpts_paragraph_beats_a_closer_one_outside_it(self):
+        ctx = excerpt_context(ARTICLE_TEXT, "A total of $2.4 million was raised during the gala.", "Nike")
+        assert ctx.same_paragraph and ctx.distance == len(" Freestyle Gala in Portland. ")
+
+    def test_the_nearest_of_several_mentions_wins(self):
+        text = "Nike first. " + "x " * 200 + "The excerpt here. Then Nike again."
+        ctx = excerpt_context(text, "The excerpt here.", "Nike")
+        assert ctx.distance == len(" Then ")
+
+    def test_quote_dash_and_spacing_differences_still_locate(self):
+        text = "Nike said “it’s  a reset” – today."
+        ctx = excerpt_context(text, "said \"it's a reset\" - today", "Nike")
+        assert ctx.found and ctx.distance == 1
+
+    def test_an_excerpt_not_in_the_text_is_not_found(self):
+        ctx = excerpt_context(ARTICLE_TEXT, "Words that never appear anywhere here", "Nike")
+        assert not ctx.found and ctx.nearest is None
+
+    def test_text_that_never_names_the_brand(self):
+        ctx = excerpt_context("The company did a thing.", "did a thing", "Nike")
+        assert ctx.found and ctx.nearest is None and ctx.distance is None
+
+    def test_render_states_where_the_brand_is(self):
+        result, quote = _only(f'[A]({NIKE_URL}) said Nike "has also announced layoffs as part of its Pace strategy".')
+        match = quote.matches[0]
+        text = "Nike cut jobs.\n\nThe sportswear company has also announced layoffs as part of its Pace strategy."
+        block = render_context(quote, match, excerpt_context(text, match.excerpt, "Nike"))
+        assert "another paragraph" in block and "| The sportswear company" in block
+        assert "not available" in render_context(quote, match, None)
+        assert "not found" in render_context(quote, match, excerpt_context("nothing", match.excerpt, "Nike"))

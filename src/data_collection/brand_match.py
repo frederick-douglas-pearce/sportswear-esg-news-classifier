@@ -112,6 +112,18 @@ def brand_span(text: str | None, brand: str) -> str | None:
     return None
 
 
+def brand_mentions(text: str | None, brand: str) -> list[tuple[int, int]]:
+    """Every (start, end) in ``text`` where one of ``brand``'s patterns matches, in text order."""
+    if not text:
+        return []
+    spans = {
+        (m.start(), m.end())
+        for pattern in BRAND_PATTERNS.get(brand, [rf"\b{re.escape(brand)}\b"])
+        for m in re.finditer(pattern, text, re.IGNORECASE)
+    }
+    return sorted(spans)
+
+
 def is_consent_notice_paragraph(paragraph: str) -> bool:
     """Whether ``paragraph`` is part of a site's cookie notice: it contains "cookie" and one of
     ``CONSENT_NOTICE_MARKERS``, both matched as substrings ignoring case."""

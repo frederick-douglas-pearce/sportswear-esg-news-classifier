@@ -13,6 +13,10 @@ evidence excerpts are checked for provenance, never for category relevance (#119
 fails it is removed in the working copy; a paraphrase may replace it once the owner has confirmed
 the company in the source article, and this module cannot see paraphrases.
 
+``excerpt_context`` gives the owner the evidence for that confirmation: where the excerpt sits in
+the article's stored text, the passage around it, and the nearest mention of the brand. It shows;
+it does not decide (a brand named nearby can still be another company's story).
+
 Numbers, attributions and qualifiers are not checked here; they take a reader (the skill's
 claim-check pass and the owner's ``claims_verified``). Pure: no I/O.
 """
@@ -24,7 +28,7 @@ import string
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.data_collection.brand_match import brand_span
+from src.data_collection.brand_match import brand_mentions, brand_span
 
 # An unmatched quoted span shorter than this many words may be a scare quote or a phrase, not a
 # quotation from an excerpt; it is listed for the owner as unchecked, not reported as a finding.
@@ -232,3 +236,76 @@ def render_report(check: DraftCheck) -> str:
             lines.append(f"      excerpt: {m.excerpt}")
             lines.append(f"      article: {m.url}")
     return "\n".join(lines)
+
+
+# Characters of article text shown before and after an excerpt
+CONTEXT_RADIUS = 600
+_PARAGRAPH = re.compile(r"\n\s*\n")
+
+
+@dataclass(frozen=True)
+class ExcerptContext:
+    found: bool  # whether the excerpt was located in the article text
+    passage: str  # the text around the excerpt (empty when not found)
+    nearest: str | None  # the span naming the brand nearest the excerpt, its own paragraph first
+    distance: int | None  # characters between that span and the excerpt (0 = inside it)
+    same_paragraph: bool  # whether that span is in the excerpt's paragraph
+
+
+def _locate(content: str, excerpt: str) -> tuple[int, int] | None:
+    start = content.find(excerpt)
+    if start >= 0:
+        return start, start + len(excerpt)
+    # Stored excerpts can differ from the text in quote or dash characters or spacing: match the
+    # excerpt's words with any whitespace between them. _TRANSLATE maps one character to one, so
+    # offsets in the translated text are offsets in the original.
+    words = [re.escape(w) for w in excerpt.translate(_TRANSLATE).split()]
+    if not words:
+        return None
+    match = re.search(r"\s+".join(words), content.translate(_TRANSLATE))
+    return (match.start(), match.end()) if match else None
+
+
+def excerpt_context(
+    content: str | None, excerpt: str, brand: str, radius: int = CONTEXT_RADIUS
+) -> ExcerptContext:
+    """Where ``excerpt`` sits in an article's stored ``content``, and the nearest mention of
+    ``brand`` to it, for the owner to judge whether the excerpt is about the brand."""
+    located = _locate(content or "", excerpt)
+    if located is None:
+        return ExcerptContext(False, "", None, None, False)
+    start, end = located
+    text = content or ""
+    passage = text[max(0, start - radius) : end + radius].strip()
+    nearest = distance = None
+    same = False
+    mentions = brand_mentions(text, brand)
+    if mentions:
+        def gap(span: tuple[int, int]) -> int:
+            s, e = span
+            return 0 if s < end and e > start else (start - e if e <= start else s - end)
+
+        def in_paragraph(span: tuple[int, int]) -> bool:
+            return not _PARAGRAPH.search(text[min(span[0], start) : max(span[1], end)])
+
+        # A mention in the excerpt's own paragraph first, then the closest anywhere
+        best = min(mentions, key=lambda span: (not in_paragraph(span), gap(span)))
+        nearest, distance, same = text[best[0] : best[1]], gap(best), in_paragraph(best)
+    return ExcerptContext(True, passage, nearest, distance, same)
+
+
+def render_context(quote: QuoteResult, match: ExcerptMatch, context: ExcerptContext | None) -> str:
+    """One quote's context block for the report."""
+    head = f'  "{quote.text}" ({match.brand} / {match.category}) {match.url}'
+    if context is None:
+        return head + "\n    article text not available"
+    if not context.found:
+        return head + "\n    excerpt not found in the stored article text"
+    where = (
+        f"nearest mention of {match.brand}: {context.nearest!r}, {context.distance} characters away, "
+        f"{'same' if context.same_paragraph else 'another'} paragraph"
+        if context.nearest is not None
+        else f"the stored article text never names {match.brand}"
+    )
+    passage = "\n".join("    | " + line for line in context.passage.splitlines() if line.strip())
+    return f"{head}\n    {where}\n{passage}"

@@ -4050,3 +4050,11 @@ proposal on #331 marks each excerpt's `names_brand` in the prompt view (a view 3
 v0.2.2+ reads, so earlier versions' request hashes stay pinned), reusing `claims.names_brand`; the
 skill's check stays as the guard either way. `predecessor` switches to #334's strict pack reader
 when it lands.
+
+**Amendment (owner, during #313's back-issue run).** The owner could not open the source articles
+to confirm a paraphrase and asked for an explicit validation step. `digest_issue.py check --context`
+reads each flagged quote's article from `articles.full_content` and prints the passage around the
+excerpt and the mention of the brand nearest it, preferring one in the excerpt's own paragraph
+(`claims.excerpt_context`). It shows evidence and decides nothing: in the run that prompted it, a
+quote from Under Armour's CISO named the company nearby and was still general advice, which the owner
+dropped.

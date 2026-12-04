@@ -15,7 +15,9 @@ defaults.
 `check` runs the quote and link check (`src/digest/claims.py`) on a draft or a post against its
 pack, refusing a pack whose hash does not match the draft's `digest_pack_sha256`. `--write-input`
 also writes the prompt input the raw draft was made from (rebuilt as `draft_digest.py --from-draft`
-rebuilds it), for the claim-check reader.
+rebuilds it), for the claim-check reader. `--context` reads each flagged quote's article text from
+the database and prints the passage around its excerpt and the nearest mention of the brand, the
+evidence the owner needs before a paraphrase replaces the quote (D056 §1); it decides nothing.
 
 Writes nothing but that copy, the `--write-input` file and stdout.
 
@@ -26,6 +28,7 @@ Usage:
     uv run python scripts/digest_issue.py check --draft social/drafts/<end>-sustainability-review.md
     uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json
     uv run python scripts/digest_issue.py check --draft <raw.md> --write-input <scratch file>
+    uv run python scripts/digest_issue.py check --draft <working copy> --context   # needs the database
 """
 
 from __future__ import annotations
@@ -50,7 +53,7 @@ from src.digest.changes import (  # noqa: E402
     pack_min_n,
     select_trend_days,
 )
-from src.digest.claims import check_draft, render_report  # noqa: E402
+from src.digest.claims import NOT_NAMING, check_draft, excerpt_context, render_context, render_report  # noqa: E402
 from src.digest.draft import (  # noqa: E402
     NONE,
     build_request,
@@ -173,7 +176,38 @@ def prompt_input(fields: dict[str, Any], pack: dict[str, Any]) -> str:
     return request["messages"][0]["content"]
 
 
-def check(draft: Path, pack_path: Path | None, write_input: Path | None) -> int:
+def fetch_article_text(article_ids: list[str]) -> dict[str, str | None]:
+    """The stored scraped text of each article (``articles.full_content``); read-only."""
+    from sqlalchemy import text
+
+    from src.data_collection.database import db
+
+    with db.get_session() as session:
+        rows = session.execute(
+            text("SELECT id::text, full_content FROM articles WHERE id::text = ANY(:ids)"),
+            {"ids": list(article_ids)},
+        ).all()
+    return {row[0]: row[1] for row in rows}
+
+
+def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]]) -> str:
+    """The context block for every quote whose excerpt does not name its brand."""
+    flagged = [(q, m) for q in result.quotes if q.status == NOT_NAMING for m in q.matches]
+    lines = ["", "Context for each quote whose excerpt does not name its brand (from the stored article text):"]
+    if not flagged:
+        return "\n".join(lines + ["  (none)"])
+    texts = fetch(sorted({m.article_id for _, m in flagged}))
+    for quote, match in flagged:
+        content = texts.get(match.article_id)
+        context = excerpt_context(content, match.excerpt, match.brand) if content else None
+        lines.append(render_context(quote, match, context))
+    return "\n".join(lines)
+
+
+def check(
+    draft: Path, pack_path: Path | None, write_input: Path | None, context: bool = False,
+    fetch: Callable[[list[str]], dict[str, str | None]] = fetch_article_text,
+) -> int:
     text = draft.read_text(encoding="utf-8")
     try:
         fields = read_frontmatter(text)
@@ -197,6 +231,8 @@ def check(draft: Path, pack_path: Path | None, write_input: Path | None) -> int:
     result = check_draft(text, pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
+    if context:
+        print(render_contexts(result, fetch))
     return EXIT_OK if result.clean else EXIT_FINDINGS
 
 
@@ -210,6 +246,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     chk.add_argument("--draft", type=Path, required=True, help="Raw draft, working copy or post")
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
     chk.add_argument("--write-input", type=Path, help="Also write the prompt input the raw draft was made from")
+    chk.add_argument("--context", action="store_true", help="Show each flagged quote's article passage and nearest brand mention (reads the database)")
     args = parser.parse_args(argv)
     if args.command == "predecessor" and args.days < 1:
         parser.error("--days must be at least 1")
@@ -220,7 +257,7 @@ def main(argv: list[str] | None = None, git: GitRunner = run_git) -> int:
     args = parse_args(argv)
     try:
         if args.command == "check":
-            return check(args.draft, args.pack, args.write_input)
+            return check(args.draft, args.pack, args.write_input, args.context)
         found = predecessor(args.end, args.days, git=git)
     except (DigestInputError, OSError, KeyError, TypeError, ValueError) as e:
         print(f"Refused: {e}", file=sys.stderr)

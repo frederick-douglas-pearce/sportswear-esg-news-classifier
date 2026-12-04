@@ -20,7 +20,9 @@ Ask for, or take from the request:
 - **Window end** (`END`, `YYYY-MM-DD`): default yesterday (UTC). Must be a complete UTC day.
 - **Mode:** `issue` (default; the next published issue) or `back-issue` (a past window for
   iteration: no predecessor from `main`, always stops before the PR, every output named
-  `backissue-<END>…` so it is never mistaken for a published issue's file).
+  `backissue-<END>…` so it is never mistaken for a published issue's file). Earlier iterations
+  left `backissue-*` files in `drafts/`; when a name below is taken, ask the owner for a suffix
+  (e.g. `-skill`, `-2`) rather than overwriting.
 - **`--max-cost`** for the draft call (default `0.5` USD; the draft's worst case is printed first).
 
 ## Step 1: Preconditions
@@ -99,7 +101,7 @@ digest prompt's evaluation signal.
 ### 6a. Links and quotes (deterministic)
 
 ```bash
-uv run python scripts/digest_issue.py check --draft WORKING_COPY \
+uv run python scripts/digest_issue.py check --draft WORKING_COPY --context \
   --write-input "$SCRATCH/digest-input-END.txt"
 ```
 
@@ -110,7 +112,9 @@ another article, or whose excerpt does not name a brand the paragraph names. The
 quote** with its brand, category, sentiment, excerpt and the matched brand text (the patterns can
 be lenient: "Columbia" in "British Columbia", "Converse" the verb). It does not check numbers.
 `--write-input` writes the prompt input the draft was made from, for 6b (`$SCRATCH` is the
-session's scratchpad directory).
+session's scratchpad directory). `--context` reads the database: for each quote whose excerpt does
+not name its brand it prints the passage around the excerpt in the article's stored text and the
+nearest mention of the brand (its own paragraph first), the evidence for 6c.
 
 ### 6b. Every other claim (a fresh reader)
 
@@ -143,8 +147,11 @@ does it support this category? Excerpts are checked for provenance, never for ca
 
 1. Remove the quotation (the marks and the quoted words) from the working copy.
 2. A paraphrase without quotation marks, still linked and attributed to the source ("Reuters
-   reported that …"), may replace it **only after the owner confirms in the source article which
-   company the passage is about**. Record the owner's confirmation per item in your report.
+   reported that …"), may replace it **only after the owner confirms which company the passage is
+   about**. Show the owner 6a's `--context` block for the quote (the article passage and where the
+   brand is named); the owner decides from it, or from the source article. A brand named nearby is
+   evidence, not proof: a CISO's general advice in an interview names the company and is still not
+   the company's action. Record the owner's ruling per item in your report.
 3. Otherwise drop the item's claim.
 
 A quote the owner rules off-category or about another brand is removed the same way, even if 6a

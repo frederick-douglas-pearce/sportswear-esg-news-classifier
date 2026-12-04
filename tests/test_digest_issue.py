@@ -221,3 +221,36 @@ class TestCheck:
         tampered.write_text(text.replace('digest_request_sha256: "', 'digest_request_sha256: "0'), encoding="utf-8")
         assert digest_issue.main(["check", "--draft", str(tampered), "--write-input", str(tmp_path / "x.txt")]) == 2
         assert not (tmp_path / "x.txt").exists()
+
+    def test_context_shows_the_article_passage_for_a_flagged_quote(self, raw_draft, capsys):
+        draft, _ = raw_draft(f'[Reuters reported]({ARTICLE_URL}) that Nike "will cut 1,000 jobs".')
+        flagged = draft.read_text(encoding="utf-8").replace("Nike said it will cut 1,000 jobs", "x")
+        assert "x" in flagged
+        calls = []
+
+        def fetch(ids):
+            calls.append(ids)
+            return {"a1": "Nike cut staff.\n\nNike said it will cut 1,000 jobs, the company said."}
+
+        assert digest_issue.check(draft, None, None, context=True, fetch=fetch) == 0
+        assert calls == []  # nothing flagged: no database read
+        assert "(none)" in capsys.readouterr().out
+
+    def test_context_reads_the_article_of_each_flagged_quote(self, tmp_path, capsys):
+        pack = _pack_with_article()
+        pack["articles"][0]["brands"]["Nike"]["social"]["excerpts"] = ["The company will cut 1,000 jobs"]
+        pack = rehash(pack)
+        pack_path = tmp_path / "flagged.json"
+        pack_path.write_text(render_pack(pack), encoding="utf-8")
+        post = tmp_path / "post.md"
+        post.write_text(f'[A]({ARTICLE_URL}) said Nike "will cut 1,000 jobs".\n')
+        calls = []
+
+        def fetch(ids):
+            calls.append(ids)
+            return {"a1": "Nike reported results.\n\nThe company will cut 1,000 jobs."}
+
+        assert digest_issue.check(post, pack_path, None, context=True, fetch=fetch) == 1
+        out = capsys.readouterr().out
+        assert calls == [["a1"]]
+        assert "nearest mention of Nike: 'Nike'" in out and "another paragraph" in out
