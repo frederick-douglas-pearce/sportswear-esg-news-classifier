@@ -4,6 +4,18 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-04: Digest prompt v0.1.0 and the draft script (#312 PR1, D053)
+
+`scripts/draft_digest.py` drafts one Sportswear Sustainability Review issue from its data pack under a versioned prompt in `prompts/digest/`.
+
+- **Pinned request:** a digest prompt version's `config.json` pins the model, max_tokens and effort (v0.1.0: `claude-sonnet-5-5`, 16000, `medium`); the script has no override. `--max-cost` is required for a paid call and refused before it when the worst case exceeds it; `--dry-run` prints the request summary and bound.
+- **Numbers from code:** the prompt reads the pack's `prompt_view` (one trend table; dedup removed pairs, duplicate lists and row counts left out) and a trend-changes block from `src/digest/changes.py`. n is the per-(brand, category) trend tally and `min_n` the packs' own; `changed` rows reach it on both sides with a different count, `crossed_min_n` rows reach it on one side only. Both packs' windows and `prompt_versions` are carried so a post can say when relabeling may explain a change. A pack with another `schema_version` or a body that does not match its `content_sha256`, two packs with different `min_n`, or a previous window that does not end first are refused.
+- **Regeneration:** the raw draft in gitignored `social/drafts/` records the version, model, both packs' paths and `content_sha256`, trend days, `min_n`, prompt hashes and the request's sha256. `--from-draft` rebuilds the request and refuses any mismatch, a prompt edited in place included. The methods footer is written by code from the pack. A truncated, refused or empty reply writes nothing.
+- **Post contract:** a `digest` post carries `digest_prompt_version`, `digest_model`, `digest_pack_sha256` and `digest_previous_pack_sha256` (`none` for the first issue), required on digest posts only and stripped on publish (`DROP_FIELDS`).
+- **Refactor:** `src/labeling/messages.py` holds the one Messages API request builder and reply reader, used by the labeler, the daily LLM analysis and the draft; their requests are unchanged.
+- **Tests:** `tests/test_digest_changes.py`, `tests/test_draft_digest.py` (mocked client; v0.1.0's prompt hashes pinned), and digest cases in `tests/test_posts_frontmatter.py` and `tests/test_publish_to_pages.py`.
+- **Next:** back-issues, the trend window and the minimum n are #312's second PR.
+
 ### 2026-12-03: The digest data pack (#311, D052)
 
 `scripts/build_digest_pack.py` builds the JSON a Sportswear Sustainability Review issue states its numbers from; #312's prompt reads numbers from it and never counts rows.

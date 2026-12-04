@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Draft one Sportswear Sustainability Review issue from its data pack (#312, D053).
+
+The digest prompt version pins the model, max_tokens and effort (`prompts/digest/<version>/
+config.json`); there is no override. The prompt reads the pack and the trend changes since the
+previous issue's pack, computed in code (`src/digest/changes.py`). The raw draft goes to the
+gitignored `social/drafts/`, with upstream-only frontmatter recording the prompt version, model,
+both packs' `content_sha256` and the request's sha256. A truncated, refused or empty reply
+writes nothing.
+
+`--from-draft` regenerates a draft from its frontmatter: it rebuilds the same request from the
+recorded packs and version, and refuses when any recorded hash no longer matches.
+
+Usage:
+    uv run python scripts/draft_digest.py --pack data/digest_packs/drafts/2026-12-02.json --dry-run
+    uv run python scripts/draft_digest.py --pack <pack> --previous-pack <prev> --max-cost 0.5
+    uv run python scripts/draft_digest.py --pack <pack> --trend-days 60 --max-cost 0.5 -o <out>
+    uv run python scripts/draft_digest.py --from-draft social/drafts/<draft>.raw.md --max-cost 0.5
+"""
+
+import argparse
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+from src.digest.changes import (  # noqa: E402
+    DigestInputError,
+    load_pack,
+    pack_min_n,
+    select_trend_days,
+)
+from src.digest.draft import (  # noqa: E402
+    DRAFTS_DIR,
+    NONE,
+    build_request,
+    check_regeneration,
+    display_path,
+    load_prompt,
+    methods_footer,
+    read_frontmatter,
+    render_draft,
+    reply_problem,
+    request_sha256,
+    resolve_recorded_path,
+    worst_case_cost,
+)
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--pack", type=Path, help="This issue's data pack")
+    source.add_argument("--from-draft", type=Path, help="Regenerate the draft from its frontmatter")
+    parser.add_argument("--previous-pack", type=Path, help="The previous issue's pack (omit for the first issue)")
+    parser.add_argument("--version", help="Digest prompt version (default: the registry's production)")
+    parser.add_argument("--trend-days", type=int, help="Trend table to use, when the pack holds several")
+    parser.add_argument("--max-cost", type=float, help="Refuse when the call's worst-case cost (USD) exceeds this; required unless --dry-run")
+    parser.add_argument("-o", "--output", type=Path, help="Draft file (default: social/drafts/<window end>-sustainability-review.raw.md)")
+    parser.add_argument("--force", action="store_true", help="Overwrite an existing output file")
+    parser.add_argument("--dry-run", action="store_true", help="Print the request summary and worst-case cost; no call, no write")
+    args = parser.parse_args(argv)
+    if args.from_draft and (args.previous_pack or args.version or args.trend_days is not None):
+        parser.error("--from-draft takes its packs, version and trend days from the draft")
+    if not args.dry_run:
+        if args.max_cost is None:
+            parser.error("--max-cost is required (or pass --dry-run)")
+        if not args.max_cost > 0:
+            parser.error("--max-cost must be positive")
+    return args
+
+
+def make_client():
+    import anthropic
+
+    from src.labeling.config import labeling_settings
+
+    return anthropic.Anthropic(api_key=labeling_settings.anthropic_api_key or None)
+
+
+def main(argv: list[str] | None = None, client_factory=make_client, now=None) -> int:
+    args = parse_args(argv)
+    try:
+        if args.from_draft:
+            fields = read_frontmatter(args.from_draft.read_text(encoding="utf-8"))
+            pack_path = resolve_recorded_path(fields["digest_pack"])
+            previous_path = (
+                None if fields["digest_previous_pack"] == NONE
+                else resolve_recorded_path(fields["digest_previous_pack"])
+            )
+            version, requested_days = fields["digest_prompt_version"], int(fields["digest_trend_days"])
+        else:
+            fields = None
+            pack_path, previous_path = args.pack, args.previous_pack
+            version, requested_days = args.version, args.trend_days
+
+        prompt = load_prompt(version)
+        pack = load_pack(pack_path, "pack")
+        previous = load_pack(previous_path, "previous pack") if previous_path else None
+        trend_days = select_trend_days(pack, requested_days)
+        request = build_request(prompt, pack, previous, trend_days)
+        if fields is not None:
+            check_regeneration(fields, prompt, pack, previous, request)
+    except (DigestInputError, OSError, KeyError, ValueError) as e:
+        print(f"Refused: {e}", file=sys.stderr)
+        return 1
+
+    bound = worst_case_cost(request)
+    if args.output:
+        output = args.output
+    elif args.from_draft:
+        output = args.from_draft.with_name(args.from_draft.name.replace(".raw.md", "") + ".regen.raw.md")
+    else:
+        output = DRAFTS_DIR / f"{pack['window']['end']}-sustainability-review.raw.md"
+
+    print(f"Digest prompt {prompt.version} on {prompt.model} (max_tokens {prompt.max_tokens}, effort {prompt.effort})")
+    print(f"Window {pack['window']['start']} .. {pack['window']['end']}; trend {trend_days} days; min n {pack_min_n(pack)}")
+    print(f"Previous pack: {display_path(previous_path) if previous_path else 'none (first issue)'}")
+    print(f"Request sha256 {request_sha256(request)}; worst case ${bound:.4f}")
+    if args.dry_run:
+        return 0
+    if bound > args.max_cost:
+        print(f"Refused: worst-case cost ${bound:.4f} exceeds --max-cost ${args.max_cost:.4f}", file=sys.stderr)
+        return 1
+    if output.exists() and not args.force:
+        print(f"Refused: {output} exists (pass --force)", file=sys.stderr)
+        return 1
+
+    from src.labeling.config import llm_cost_usd
+    from src.labeling.messages import reply_from_response
+
+    client = client_factory()
+    reply = reply_from_response(client.messages.create(**request))
+    cost = llm_cost_usd(reply.input_tokens, reply.output_tokens, prompt.model)
+    print(f"Reply: {reply.input_tokens} in, {reply.output_tokens} out, ${cost:.4f}, stop_reason {reply.stop_reason}")
+    problem = reply_problem(reply)
+    if problem:
+        print(f"No draft written: {problem}", file=sys.stderr)
+        return 2
+
+    generated = (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    frontmatter = {
+        "digest_prompt_version": prompt.version,
+        "digest_model": prompt.model,
+        "digest_pack": display_path(pack_path),
+        "digest_pack_sha256": pack["content_sha256"],
+        "digest_previous_pack": display_path(previous_path) if previous_path else NONE,
+        "digest_previous_pack_sha256": previous["content_sha256"] if previous else NONE,
+        "digest_trend_days": trend_days,
+        "digest_min_n": pack_min_n(pack),
+        "digest_system_prompt_hash": prompt.system_hash,
+        "digest_user_prompt_hash": prompt.user_hash,
+        "digest_request_sha256": request_sha256(request),
+        "generated_at": generated,
+        "input_tokens": reply.input_tokens,
+        "output_tokens": reply.output_tokens,
+        "cost_usd": round(cost, 6),
+        "stop_reason": reply.stop_reason,
+    }
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(render_draft(frontmatter, reply.text, methods_footer(pack, prompt)), encoding="utf-8")
+    print(f"Wrote {output}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

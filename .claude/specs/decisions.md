@@ -3818,3 +3818,53 @@ compares an issue with the previous issue's pack as published, so the schema is 
 
 **Consequences.** Pack tallies differ from the scorecard's per-label-row points wherever #201
 duplicates exist. #312 must check `schema_version` on the previous pack.
+
+## D053: The Digest Draft Is a Pinned-Model Call Over Code-Computed Trend Changes, Regenerable From Its Frontmatter and the Packs (#312)
+
+**Context.** #312 adds `prompts/digest/v0.1.0` and `scripts/draft_digest.py`, then back-issues
+that settle the trend window and the minimum n (decisions 4 and 5 in `docs/ESG_DIGEST_SERIES.md`).
+The series rule is that the prompt receives numbers and never computes them (D052). The architect
+reviewed the plan (approve with changes); the owner split the issue into two PRs: this decision's
+code first, the back-issues and the two settings second.
+
+**Decision.**
+1. **Trend changes are computed in code.** `src/digest/changes.py` (pure) compares the previous
+   issue's pack with this one for one trend length. n is the per-(brand, category) item count of
+   the trend tally, and `min_n` is the packs' own `provenance.arguments.min_n` (there is no
+   `--min-n` flag, and two packs built with different `min_n` are refused). A row is `changed` when
+   both sides reach `min_n` and a bucket count differs; a row where one side reaches it and the
+   other does not (a missing row counts 0) is listed in `crossed_min_n` as `entered` or `left`, with
+   both counts and no claim about sentiment. The block carries both packs' windows, schema versions,
+   `content_sha256` and `prompt_versions`, so the post can say when a change may come from
+   relabeling. No previous pack gives `"previous": null`. A pack is refused when its
+   `schema_version` is not `1.0`, its `content_sha256` does not match its body, it lacks the trend
+   table, or the previous window does not end before the current one starts.
+2. **Parameters come from the pack.** The trend table is the pack's only one, or `--trend-days`
+   when it holds several. Code defaults are never read for an existing pack, so changing
+   `DEFAULT_TREND_DAYS`/`DEFAULT_MIN_N` does not bump `schema_version`.
+3. **The version pins the request.** Model, max_tokens and effort come from the version's
+   `config.json` (`claude-sonnet-5-5`, 16000, `medium` for v0.1.0), with no override and no
+   `model_recommendations` copy in the registry. One builder, `src/labeling/messages.py`
+   `messages_request`, now builds the labeler's, the daily analysis's and the draft's requests. The
+   prompt sees `prompt_view(pack)`: one trend table, without dedup `removed_pairs`, the
+   `label_duplicates` lists or `row_counts`, as compact canonical JSON. A worst-case bound over
+   `--max-cost` is refused before any call. A truncated, refused or empty reply writes nothing.
+   No server-side refusal fallback: a fallback would change the model the version pins.
+4. **Regeneration.** The raw draft (gitignored `social/drafts/`) records the version, model, both
+   packs' paths and `content_sha256`, the trend days, `min_n`, the prompt hashes and
+   `digest_request_sha256`, the sha256 of the canonical request. `--from-draft` rebuilds the request
+   and refuses any mismatch, including a prompt edited in place. A prompt change is a new version.
+   The methods footer is appended by code from the pack.
+5. **Post contract.** A `digest`-tagged post carries `digest_prompt_version`, `digest_model`,
+   `digest_pack_sha256` and `digest_previous_pack_sha256` (`none` for the first issue); they are
+   required on digest posts only, refused on a `launch` post, and stripped on publish
+   (`DROP_FIELDS`). With the committed packs they determine the request.
+6. **Back-issues (second PR).** Back-issues compare against the previous back-issue pack. They are
+   an unpublished iteration set, and a predecessor built the same day understates relabel drift;
+   one back-issue is drafted with no previous pack. The trend window and minimum n are recorded in
+   `docs/ESG_DIGEST_SERIES.md` from their evidence, and the pack defaults follow.
+
+**Consequences.** A published issue's trend changes can reflect relabels between the two packs as
+well as new coverage; the block's `prompt_versions` let the post say so. `LABELING_MODELS` is the
+model table for every LLM caller. `DROP_FIELDS` now differs from claude-code-loop's, and a re-port
+must keep the digest fields.

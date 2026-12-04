@@ -1,0 +1,16 @@
+{
+  "prompt_type": "esg_digest",
+  "description": "Drafts one issue of the Sportswear Sustainability Review from its data pack (#312). The model and its parameters are pinned in each version's config.json, not here.",
+  "production": "v0.1.0",
+  "versions": {
+    "v0.1.0": {
+      "created_at": "2026-12-04T00:00:00Z",
+      "commit_message": "First digest prompt: editorial guardrails, pack-only facts, code-computed trend changes",
+      "description": "Writes the body of one issue from the pack and the trend-changes block: funnel, ESG share, what happened by category with cited articles, bright spots, and trend changes since the previous issue. States only what the pack holds; the methods footer is appended by scripts/draft_digest.py.",
+      "tags": {
+        "author": "system",
+        "status": "production"
+      }
+    }
+  }
+}

@@ -1,0 +1,189 @@
+"""What the digest prompt reads from a pack, and the trend changes between two issues (#312, D053).
+
+The series rule is that the prompt receives numbers and never computes them (D052). Comparing
+the previous issue's trend table with this one's, and deciding which changes clear the minimum
+n, is counting, so it happens here. Everything in this module is pure: it reads pack dicts and
+returns dicts.
+
+A pack is checked before use: its ``schema_version`` must be one this module reads, and its
+``content_sha256`` must match its body (``pack.content_hash``), so a pack edited by hand or
+truncated is refused rather than summarized.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+from typing import Any
+
+from src.digest.pack import content_hash
+
+# The pack schema versions this module reads (D052)
+READABLE_SCHEMA_VERSIONS = frozenset({"1.0"})
+
+# The sentiment buckets a trend tally counts (pack.tally)
+BUCKETS = ("positive", "neutral", "negative", "conflicting")
+
+
+class DigestInputError(ValueError):
+    """A pack, or a pair of packs, the digest refuses to draft from."""
+
+
+def check_pack(pack: dict[str, Any], label: str = "pack") -> dict[str, Any]:
+    """Refuse a pack whose schema this module does not read or whose hash does not match."""
+    version = pack.get("schema_version")
+    if version not in READABLE_SCHEMA_VERSIONS:
+        raise DigestInputError(
+            f"{label}: schema_version {version!r} is not one this draft reads "
+            f"({sorted(READABLE_SCHEMA_VERSIONS)})"
+        )
+    recorded = pack.get("content_sha256")
+    body = {k: v for k, v in pack.items() if k != "content_sha256"}
+    actual = content_hash(body)
+    if recorded != actual:
+        raise DigestInputError(
+            f"{label}: content_sha256 {recorded!r} does not match its body ({actual}); "
+            "the file was changed after it was built"
+        )
+    return pack
+
+
+def load_pack(path: Path, label: str = "pack") -> dict[str, Any]:
+    """Read and check a pack file."""
+    try:
+        pack = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise DigestInputError(f"{label}: cannot read {path}: {e}") from e
+    if not isinstance(pack, dict):
+        raise DigestInputError(f"{label}: {path} is not a JSON object")
+    return check_pack(pack, label)
+
+
+def pack_min_n(pack: dict[str, Any]) -> int:
+    """The minimum n the pack was built with; the digest never reads a code default (D053)."""
+    try:
+        return int(pack["provenance"]["arguments"]["min_n"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise DigestInputError("pack records no provenance.arguments.min_n") from e
+
+
+def select_trend_days(pack: dict[str, Any], requested: int | None) -> int:
+    """The trend table to use: the pack's only one, or ``requested`` when it holds several."""
+    available = sorted(int(days) for days in pack.get("trends", {}))
+    if not available:
+        raise DigestInputError("pack has no trend table")
+    if requested is None:
+        if len(available) > 1:
+            raise DigestInputError(
+                f"pack holds trend tables for {available} days; choose one with --trend-days"
+            )
+        return available[0]
+    if requested not in available:
+        raise DigestInputError(f"pack has no {requested}-day trend table (it has {available})")
+    return requested
+
+
+def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
+    """The pack as the prompt sees it: one trend table, without what only an auditor reads.
+
+    Left out: the dedup ``removed_pairs`` lists, the ``label_duplicates`` lists (their
+    ``label_rows_collapsed`` count stays), ``provenance.row_counts``, and every trend table but
+    the one in use. Numbers the prompt states are untouched.
+    """
+    view = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
+
+    def trim(section: dict[str, Any]) -> None:
+        dedup = section.get("dedup")
+        if isinstance(dedup, dict):
+            dedup.pop("removed_pairs", None)
+        duplicates = section.get("label_duplicates")
+        if isinstance(duplicates, dict):
+            section["label_duplicates"] = {
+                "label_rows_collapsed": duplicates.get("label_rows_collapsed", 0)
+            }
+
+    trim(view)
+    key = str(trend_days)
+    if key not in view.get("trends", {}):
+        raise DigestInputError(f"pack has no {trend_days}-day trend table")
+    view["trends"] = {key: view["trends"][key]}
+    trim(view["trends"][key])
+    view.get("provenance", {}).pop("row_counts", None)
+    return view
+
+
+def _category_counts(pack: dict[str, Any], trend_days: int) -> dict[tuple[str, str], dict[str, int]]:
+    table = pack["trends"][str(trend_days)]["tallies"].get("brands", {})
+    return {
+        (brand, category): {bucket: int(counts.get(bucket, 0)) for bucket in (*BUCKETS, "n")}
+        for brand, entry in table.items()
+        for category, counts in entry.get("categories", {}).items()
+    }
+
+
+def _side(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
+    trend = pack["trends"][str(trend_days)]
+    return {
+        "content_sha256": pack["content_sha256"],
+        "schema_version": pack["schema_version"],
+        "window": pack["window"],
+        "trend": {"start": trend["start"], "end": trend["end"], "days": trend["days"]},
+        "prompt_versions": trend.get("prompt_versions"),
+    }
+
+
+def trend_changes(
+    previous: dict[str, Any] | None, current: dict[str, Any], trend_days: int
+) -> dict[str, Any]:
+    """The changes in the trend table since the previous issue, for the prompt to state.
+
+    n is the per-(brand, category) item count of the trend tally (``n``), and ``min_n`` is the
+    packs' own. A row is ``changed`` when both sides reach ``min_n`` and any bucket count
+    differs. A row is in ``crossed_min_n`` when one side reaches ``min_n`` and the other does not
+    (a missing row counts 0): ``entered`` when only the current side does, ``left`` when only the
+    previous side does. Both lists carry both sides' counts and are sorted by brand, category.
+    """
+    check_pack(current, "current pack")
+    min_n = pack_min_n(current)
+    if str(trend_days) not in current.get("trends", {}):
+        raise DigestInputError(f"current pack has no {trend_days}-day trend table")
+    result: dict[str, Any] = {
+        "trend_days": trend_days,
+        "min_n": min_n,
+        "current": _side(current, trend_days),
+        "previous": None,
+        "changed": [],
+        "crossed_min_n": [],
+    }
+    if previous is None:
+        return result
+
+    check_pack(previous, "previous pack")
+    if pack_min_n(previous) != min_n:
+        raise DigestInputError(
+            f"previous pack was built with min_n {pack_min_n(previous)}, current with {min_n}"
+        )
+    if str(trend_days) not in previous.get("trends", {}):
+        raise DigestInputError(f"previous pack has no {trend_days}-day trend table")
+    if not previous["window"]["end"] < current["window"]["start"]:
+        raise DigestInputError(
+            f"previous window ends {previous['window']['end']}, which is not before the current "
+            f"window's start {current['window']['start']}"
+        )
+    result["previous"] = _side(previous, trend_days)
+
+    before = _category_counts(previous, trend_days)
+    after = _category_counts(current, trend_days)
+    empty = {bucket: 0 for bucket in (*BUCKETS, "n")}
+    for brand, category in sorted(set(before) | set(after)):
+        old = before.get((brand, category), empty)
+        new = after.get((brand, category), empty)
+        old_in, new_in = old["n"] >= min_n, new["n"] >= min_n
+        row = {"brand": brand, "category": category, "previous": old, "current": new}
+        if old_in and new_in:
+            if any(old[b] != new[b] for b in BUCKETS):
+                result["changed"].append(row)
+        elif old_in or new_in:
+            result["crossed_min_n"].append({**row, "direction": "entered" if new_in else "left"})
+    return result

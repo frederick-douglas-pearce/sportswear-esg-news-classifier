@@ -264,11 +264,13 @@ class TransformTests(_FixtureTree):
             "layout", "title", "date", "description", "categories", "tags", "og_image", "featured",
         }
         self.assertLessEqual(published, contract._REQUIRED_FIELDS)
-        fm, body = publish_to_pages.split_frontmatter(contract._GOOD)
+        # The digest control carries every field a launch post does plus the digest-only
+        # provenance (#312), so both sets are checked on one post's transformed bytes
+        fm, body = publish_to_pages.split_frontmatter(contract._GOOD_DIGEST)
         out = publish_to_pages.transform_bytes(fm, body).decode("utf-8")
-        for field in sorted(contract._REQUIRED_FIELDS):
+        for field in sorted(contract._REQUIRED_FIELDS | contract._DIGEST_FIELDS):
             with self.subTest(field=field):
-                self.assertIn(f"\n{field}:", contract._GOOD)
+                self.assertIn(f"\n{field}:", contract._GOOD_DIGEST)
                 if field in published:
                     self.assertIn(f"\n{field}:", out)
                 else:
