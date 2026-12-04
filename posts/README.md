@@ -83,12 +83,15 @@ and refused on the `launch` post:
 ```yaml
 digest_prompt_version: v0.1.0
 digest_model: claude-sonnet-5-5
+digest_trend_days: 90
 digest_pack_sha256: <the pack's 64-hex content_sha256>
 digest_previous_pack_sha256: <the previous issue's pack's content_sha256> | none
 ```
 
 Copy them from the raw draft's frontmatter (`scripts/draft_digest.py`). With the packs committed
-under `data/digest_packs/`, they determine the request that drafted the post.
+under `data/digest_packs/`, they identify the inputs the post was drafted from. The contract checks
+that the prompt version is in `prompts/digest/registry.json` and that the model is the one its
+`config.json` pins; the raw draft also records the request's sha256, which `--from-draft` checks.
 
 **Adding a field** means editing the contract in `tests/test_posts_frontmatter.py`
 (`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS` for a field only a digest carries) and, if the field must
@@ -178,7 +181,7 @@ content-compare that makes re-runs idempotent. **The script never formats anythi
 copied byte-for-byte.
 
 **Upstream-only fields are stripped on publish**: `og_card_source`, the two attestations, and a
-digest's four `digest_*` provenance fields.
+digest's five `digest_*` provenance fields.
 
 **`pages-sync` publishes from `main` only.** A run from any other ref must be a `dry_run` dispatch,
 or its first step fails (`tests/test_pages_sync_guard.py`).

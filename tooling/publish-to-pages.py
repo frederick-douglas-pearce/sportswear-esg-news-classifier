@@ -151,10 +151,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # that a manual step was performed, a fact about how the post was produced and
 # not content for the published page. claude-code-loop also strips
 # `claude_code_version_verified`, which this series' contract does not have.
-#   digest_prompt_version, digest_model, digest_pack_sha256,
-#   digest_previous_pack_sha256
-#                   — a digest post's provenance (#312, D053): what drafted it
-#                     and from which packs, so it can be regenerated
+#   digest_prompt_version, digest_model, digest_trend_days,
+#   digest_pack_sha256, digest_previous_pack_sha256
+#                   — a digest post's provenance (#312, D053): the prompt,
+#                     model, trend length and packs it was drafted from
 #
 # A new upstream-only field must be added here AND to the frontmatter contract
 # in tests/test_posts_frontmatter.py (`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS`
@@ -167,6 +167,7 @@ DROP_FIELDS = {
     "claims_verified",
     "digest_prompt_version",
     "digest_model",
+    "digest_trend_days",
     "digest_pack_sha256",
     "digest_previous_pack_sha256",
 }

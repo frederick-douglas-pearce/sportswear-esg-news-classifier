@@ -10,16 +10,23 @@ from unittest import mock
 
 import pytest
 
+import anthropic
+
+import src.digest.draft as draft_module
 from src.digest.changes import DigestInputError
 from src.digest.draft import (
     FRONTMATTER_KEYS,
+    DigestPrompt,
     build_request,
     check_regeneration,
     load_prompt,
     read_frontmatter,
     reply_problem,
     request_sha256,
+    resolve_recorded_path,
+    worst_case_cost,
 )
+from src.labeling.config import worst_case_call_cost_usd
 from src.digest.pack import render_pack
 from src.labeling.config import labeling_model_spec
 from src.labeling.messages import ApiReply, messages_request
@@ -32,7 +39,7 @@ _spec.loader.exec_module(draft_digest)
 
 # The v0.1.0 text the owner approved for the back-issues; an in-place edit changes these and
 # must be a new version instead (D053)
-V0_1_0_SYSTEM_HASH = "c9ffd3c56547"
+V0_1_0_SYSTEM_HASH = "5ee7d071bf4c"
 V0_1_0_USER_HASH = "f47357c6ab9b"
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
 
@@ -90,6 +97,34 @@ class TestPromptV010:
 
 
 class TestBuildRequest:
+    def test_request_reads_the_prompts_pinned_surface_not_constants(self):
+        # A prompt pinning another model, max_tokens and effort must reach the request as is
+        base = load_prompt()
+        other = DigestPrompt(**{**base.__dict__, "model": "claude-haiku-5-5", "max_tokens": 1234, "effort": "low"})
+        request = build_request(other, make_pack(), None, 90)
+        assert (request["model"], request["max_tokens"]) == ("claude-haiku-5-5", 1234)
+        assert request["extra_body"] == {"output_config": {"effort": "low"}}
+
+    def test_a_config_without_max_tokens_is_refused(self, tmp_path):
+        (tmp_path / "v0.0.1").mkdir()
+        (tmp_path / "registry.json").write_text(json.dumps({"production": "v0.0.1", "versions": {"v0.0.1": {}}}))
+        (tmp_path / "v0.0.1" / "system.txt").write_text("s")
+        (tmp_path / "v0.0.1" / "user.txt").write_text("u")
+        (tmp_path / "v0.0.1" / "config.json").write_text(json.dumps({
+            "system_prompt_file": "system.txt", "user_prompt_file": "user.txt",
+            "model_config": {"model": "claude-sonnet-5-5"},
+        }))
+        with pytest.raises(DigestInputError, match="max_tokens"):
+            load_prompt("v0.0.1", prompts_dir=tmp_path)
+
+    def test_worst_case_is_the_full_output_bound(self):
+        request = build_request(load_prompt(), make_pack(), None, 90)
+        chars = len(request["system"]) + len(request["messages"][0]["content"])
+        assert worst_case_cost(request) == worst_case_call_cost_usd(chars, 0, 16000, "claude-sonnet-5-5")
+        # Each extra output token is priced at the output rate ($10 per million on Sonnet 5.5)
+        more = {**request, "max_tokens": 26000}
+        assert worst_case_cost(more) - worst_case_cost(request) == pytest.approx(10000 * 10 / 1_000_000)
+
     def test_request_carries_the_pinned_surface_and_no_temperature(self):
         request = build_request(load_prompt(), make_pack(), None, 90)
         assert request["model"] == "claude-sonnet-5-5"
@@ -112,7 +147,9 @@ class TestBuildRequest:
 
 
 class TestSharedRequestBuilder:
-    """The labeler's and the analysis's requests are built by the same function (#312)."""
+    """`messages_request`'s model-dependent surface (#312). The labeler's and the daily analysis's
+    requests, which it now builds, are pinned in test_labeler.py, test_content_type.py and
+    test_agent_llm_current_policy.py."""
 
     def test_a_sampling_model_gets_temperature_and_no_effort(self):
         params = messages_request(
@@ -141,6 +178,7 @@ class TestReplyProblem:
         [
             (ApiReply("text", 1, 1, "max_tokens"), "max_tokens"),
             (ApiReply("", 1, 1, "refusal", "cyber"), "refused (category cyber)"),
+            (ApiReply("partial", 1, 1, "refusal", "bio"), "refused"),
             (ApiReply("  \n", 1, 1, "end_turn"), "no text"),
         ],
     )
@@ -195,13 +233,54 @@ class TestCli:
 
     @pytest.mark.parametrize(
         "response",
-        [_response(stop_reason="max_tokens"), _response(text="", stop_reason="refusal", category="bio"), _response(text=" ")],
+        [_response(stop_reason="max_tokens"), _response(text="Partial body.", stop_reason="refusal", category="bio"), _response(text=" ")],
     )
     def test_an_unusable_reply_writes_nothing(self, packs, tmp_path, response):
         out = tmp_path / "draft.raw.md"
         code, _ = run(["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out)], _client(response))
         assert code == 2
         assert not out.exists()
+
+    def test_dry_run_reports_the_refusals_a_real_run_would_make(self, packs, tmp_path):
+        out = tmp_path / "draft.raw.md"
+        code, client = run(["--pack", str(packs[1]), "--dry-run", "--max-cost", "0.0001", "-o", str(out)])
+        assert code == 1
+        out.write_text("keep")
+        code, _ = run(["--pack", str(packs[1]), "--dry-run", "-o", str(out)])
+        assert code == 1 and out.read_text() == "keep"
+        client.messages.create.assert_not_called()
+
+    def test_an_api_error_has_its_own_exit_code_and_writes_nothing(self, packs, tmp_path):
+        out = tmp_path / "draft.raw.md"
+        client = _client()
+        client.messages.create.side_effect = anthropic.RateLimitError("Rate limited", response=mock.MagicMock(), body={})
+        code, _ = run(["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out)], client)
+        assert code == 3
+        assert not out.exists()
+
+    def test_a_failed_write_keeps_the_paid_reply_on_stderr(self, packs, tmp_path, capsys):
+        out = tmp_path / "draft.raw.md"
+        real = Path.write_text
+
+        def failing(self, *a, **kw):
+            if self == out:
+                raise OSError("disk full")
+            return real(self, *a, **kw)
+
+        with mock.patch.object(Path, "write_text", failing):
+            code, client = run(["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out)])
+        assert code == 4
+        client.messages.create.assert_called_once()
+        assert "Body." in capsys.readouterr().err
+
+    def test_malformed_frontmatter_is_refused_not_a_traceback(self, packs, tmp_path):
+        draft, _ = TestRegeneration().first_draft(packs, tmp_path)
+        text = draft.read_text()
+        bad = tmp_path / "bad.raw.md"
+        bad.write_text(text.replace('digest_trend_days: 90', 'digest_trend_days: null'))
+        code, client = run(["--from-draft", str(bad), "--max-cost", "1", "-o", str(tmp_path / "r.md")])
+        assert code == 1
+        client.messages.create.assert_not_called()
 
     def test_an_existing_draft_is_not_overwritten_without_force(self, packs, tmp_path):
         out = tmp_path / "draft.raw.md"
@@ -228,6 +307,31 @@ class TestRegeneration:
         assert code == 0
         assert client.messages.create.call_args.kwargs == first
         assert read_frontmatter(regen.read_text())["digest_request_sha256"] == request_sha256(first)
+
+    def test_a_recorded_relative_path_resolves_against_the_repo_not_the_cwd(self):
+        assert resolve_recorded_path("data/x.json") == draft_module.PROJECT_ROOT / "data" / "x.json"
+        assert resolve_recorded_path("/abs/x.json") == Path("/abs/x.json")
+
+    def test_packs_inside_the_repo_round_trip_from_another_cwd(self, tmp_path, monkeypatch):
+        # Published packs live under the repo (data/digest_packs/), so the draft records them
+        # repo-relative; regeneration must resolve them against the repo, whatever the cwd
+        root = tmp_path / "repo"
+        (root / "data").mkdir(parents=True)
+        monkeypatch.setattr(draft_module, "PROJECT_ROOT", root)
+        prev, cur = root / "data" / "prev.json", root / "data" / "cur.json"
+        prev.write_text(render_pack(make_pack(start="2026-11-05", end="2026-11-18")))
+        cur.write_text(render_pack(make_pack(start="2026-11-19", end="2026-12-02")))
+        elsewhere = tmp_path / "elsewhere"
+        elsewhere.mkdir()
+        monkeypatch.chdir(elsewhere)
+        out = tmp_path / "draft.raw.md"
+        code, first = run(["--pack", str(cur), "--previous-pack", str(prev), "--max-cost", "1", "-o", str(out)])
+        assert code == 0
+        fields = read_frontmatter(out.read_text())
+        assert (fields["digest_pack"], fields["digest_previous_pack"]) == ("data/cur.json", "data/prev.json")
+        code, again = run(["--from-draft", str(out), "--max-cost", "1", "-o", str(tmp_path / "regen.md")])
+        assert code == 0
+        assert again.messages.create.call_args.kwargs == first.messages.create.call_args.kwargs
 
     def test_a_pack_rebuilt_with_other_data_is_refused(self, packs, tmp_path):
         draft, _ = self.first_draft(packs, tmp_path)

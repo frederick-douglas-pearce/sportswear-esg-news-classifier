@@ -3835,8 +3835,12 @@ code first, the back-issues and the two settings second.
    both sides reach `min_n` and a bucket count differs; a row where one side reaches it and the
    other does not (a missing row counts 0) is listed in `crossed_min_n` as `entered` or `left`, with
    both counts and no claim about sentiment. The block carries both packs' windows, schema versions,
-   `content_sha256` and `prompt_versions`, so the post can say when a change may come from
-   relabeling. No previous pack gives `"previous": null`. A pack is refused when its
+   `content_sha256` and `prompt_versions`, and a computed `labels_may_differ`: true when the two
+   sides' trend-window `prompt_versions.versions` lists differ, so the post says a change may come
+   from relabeling (owner's definition; `spans_promotion` within one side is not read). It is a
+   proxy, since the lists also differ when the window slides past an old version and a relabel
+   under the same version leaves them equal; #328 measures it once issues exist. No previous pack
+   gives `"previous": null`. A pack is refused when its
    `schema_version` is not `1.0`, its `content_sha256` does not match its body, it lacks the trend
    table, or the previous window does not end before the current one starts.
 2. **Parameters come from the pack.** The trend table is the pack's only one, or `--trend-days`
@@ -3853,16 +3857,30 @@ code first, the back-issues and the two settings second.
 4. **Regeneration.** The raw draft (gitignored `social/drafts/`) records the version, model, both
    packs' paths and `content_sha256`, the trend days, `min_n`, the prompt hashes and
    `digest_request_sha256`, the sha256 of the canonical request. `--from-draft` rebuilds the request
-   and refuses any mismatch, including a prompt edited in place. A prompt change is a new version.
-   The methods footer is appended by code from the pack.
+   and refuses any mismatch, including a prompt edited in place. v0.1.0's text was revised in
+   place during #327's review, before any draft was generated with it; it is frozen at merge, and
+   from the first generated draft any change is a new version. The methods footer is appended by
+   code from the pack, and everything that can fail without the reply (footer, output directory)
+   is done before the paid call.
 5. **Post contract.** A `digest`-tagged post carries `digest_prompt_version`, `digest_model`,
-   `digest_pack_sha256` and `digest_previous_pack_sha256` (`none` for the first issue); they are
-   required on digest posts only, refused on a `launch` post, and stripped on publish
-   (`DROP_FIELDS`). With the committed packs they determine the request.
+   `digest_trend_days`, `digest_pack_sha256` and `digest_previous_pack_sha256` (`none` for the
+   first issue); they are required on digest posts only, refused on a `launch` post, and stripped
+   on publish (`DROP_FIELDS`). The contract refuses a version not in `prompts/digest/registry.json`
+   and a model other than the one its `config.json` pins. With the committed packs they identify
+   the inputs; the request itself also depends on code, which the raw draft's
+   `digest_request_sha256` detects (the owner chose not to put that hash on posts). Checking the
+   pack hashes against packs committed under `data/digest_packs/` is left to an issue that must
+   land before the first digest post.
 6. **Back-issues (second PR).** Back-issues compare against the previous back-issue pack. They are
    an unpublished iteration set, and a predecessor built the same day understates relabel drift;
    one back-issue is drafted with no previous pack. The trend window and minimum n are recorded in
-   `docs/ESG_DIGEST_SERIES.md` from their evidence, and the pack defaults follow.
+   `docs/ESG_DIGEST_SERIES.md` from their evidence, and the pack defaults follow. PR2 also decides
+   whether `changed` needs a notability rule in code (adjacent trend windows overlap heavily, so
+   most rows at or above `min_n` differ in some bucket) or every such row is reported, and gives
+   `rank_movement`, `esg_share_by_brand` and `below_min_n` a section or drops them from
+   `prompt_view`. Prompt revisions from the back-issues are v0.2.0. Fallback bright spots are
+   cited by title and link only; adding source and excerpts to them in the pack is revisited after
+   the MVP has run a few windows.
 
 **Consequences.** A published issue's trend changes can reflect relabels between the two packs as
 well as new coverage; the block's `prompt_versions` let the post say so. `LABELING_MODELS` is the

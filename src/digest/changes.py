@@ -2,8 +2,8 @@
 
 The series rule is that the prompt receives numbers and never computes them (D052). Comparing
 the previous issue's trend table with this one's, and deciding which changes clear the minimum
-n, is counting, so it happens here. Everything in this module is pure: it reads pack dicts and
-returns dicts.
+n, is counting, so it happens here. Everything in this module but ``load_pack`` (which reads a
+file) is pure: it reads pack dicts and returns dicts.
 
 A pack is checked before use: its ``schema_version`` must be one this module reads, and its
 ``content_sha256`` must match its body (``pack.content_hash``), so a pack edited by hand or
@@ -133,6 +133,10 @@ def _side(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     }
 
 
+def _versions(side: dict[str, Any]) -> list[str]:
+    return sorted((side.get("prompt_versions") or {}).get("versions") or [])
+
+
 def trend_changes(
     previous: dict[str, Any] | None, current: dict[str, Any], trend_days: int
 ) -> dict[str, Any]:
@@ -143,6 +147,12 @@ def trend_changes(
     differs. A row is in ``crossed_min_n`` when one side reaches ``min_n`` and the other does not
     (a missing row counts 0): ``entered`` when only the current side does, ``left`` when only the
     previous side does. Both lists carry both sides' counts and are sorted by brand, category.
+
+    ``labels_may_differ`` is true when the two sides' trend-window ``prompt_versions.versions``
+    lists differ, so part of a change may come from relabeling rather than new coverage. It is a
+    proxy (#328): the lists also differ when the window slid past an old version's labels, and a
+    relabel under the same version leaves them equal. ``spans_promotion`` within one side says
+    nothing about the two packs and is not read. False when there is no previous pack.
     """
     check_pack(current, "current pack")
     min_n = pack_min_n(current)
@@ -153,6 +163,7 @@ def trend_changes(
         "min_n": min_n,
         "current": _side(current, trend_days),
         "previous": None,
+        "labels_may_differ": False,
         "changed": [],
         "crossed_min_n": [],
     }
@@ -172,6 +183,7 @@ def trend_changes(
             f"window's start {current['window']['start']}"
         )
     result["previous"] = _side(previous, trend_days)
+    result["labels_may_differ"] = _versions(result["previous"]) != _versions(result["current"])
 
     before = _category_counts(previous, trend_days)
     after = _category_counts(current, trend_days)

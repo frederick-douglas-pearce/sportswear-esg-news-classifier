@@ -181,6 +181,26 @@ class TestTrendChanges:
         assert result["previous"]["content_sha256"] == prev["content_sha256"]
         assert result["previous"]["window"]["end"] == "2026-11-04"
 
+    def test_labels_may_differ_when_the_version_lists_differ(self):
+        result = trend_changes(self.previous({}, versions=("v1.13.0", "v1.14.0")), self.current({}), 90)
+        assert result["labels_may_differ"] is True
+
+    def test_labels_may_differ_is_false_for_the_same_versions_in_another_order(self):
+        result = trend_changes(
+            self.previous({}, versions=("v1.14.0", "v1.13.0")), self.current({}, versions=("v1.13.0", "v1.14.0")), 90
+        )
+        assert result["labels_may_differ"] is False
+
+    def test_spans_promotion_on_both_sides_alone_does_not_set_the_flag(self):
+        prev, cur = self.previous({}, versions=("v1.13.0", "v1.14.0")), self.current({}, versions=("v1.13.0", "v1.14.0"))
+        for pack in (prev, cur):
+            pack["trends"]["90"]["prompt_versions"]["spans_promotion"] = True
+        prev, cur = rehash(prev), rehash(cur)
+        assert trend_changes(prev, cur, 90)["labels_may_differ"] is False
+
+    def test_no_previous_pack_means_no_relabel_flag(self):
+        assert trend_changes(None, self.current({}), 90)["labels_may_differ"] is False
+
     def test_packs_built_with_different_min_n_are_refused(self):
         with pytest.raises(DigestInputError, match="min_n"):
             trend_changes(self.previous({}, min_n=5), self.current({}, min_n=3), 90)
