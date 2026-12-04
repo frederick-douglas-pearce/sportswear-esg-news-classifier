@@ -4003,3 +4003,50 @@ implementation's edges.
 **Consequences.** No series reset: a non-first post cannot say `none` (a schema break that needs
 one is its own decision and field). A published issue cannot be withdrawn without breaking the
 chain. #314's PR, which adds the first post and its pack, is the check's first live run.
+
+## D056: The Sustainability-Review Skill Runs One Issue; Quotes Must Name Their Brand, the Predecessor Comes From main, the Claim Check Is Advisory (#313)
+
+**Context.** #313 adds `.claude/skills/sustainability-review/SKILL.md`, which runs one issue of the
+series from window to the post PR, and asks that the owner check every quoted excerpt and that an
+excerpt not naming its brand is never quoted (#119: excerpts are checked for provenance, never for
+category relevance). A read-only check of the v0.2.1 back-issue drafts found quotes taken from
+excerpts that name no brand ("The sportswear company has also announced layoffs…" under Nike). The
+plan-time architect review (approve with changes, one blocking finding) settled the edges below;
+the owner approved the plan and chose the paraphrase rule.
+
+**Decision.**
+1. **The quote rule.** A quote passes only when it is verbatim (after normalizing case, quote,
+   apostrophe and dash characters, whitespace and edge punctuation; segments split at an ellipsis
+   must all lie in one excerpt) in an excerpt of an article its paragraph links, and that excerpt
+   is stored under a brand B that both the excerpt and the paragraph name (`brand_match`
+   patterns, `src/digest/claims.py`). Naming the brand is a proxy for "about the brand": it also
+   rejects correct quotes in the company's own voice. A failing quote is removed; a paraphrase
+   without quotation marks may replace it only after the owner confirms in the source article which
+   company is meant, otherwise the claim is dropped. The check cannot see paraphrases. An unmatched
+   span under `QUOTE_MIN_WORDS` is listed unchecked rather than reported (scare quotes). The rule
+   holds on what ships because the post-PR checklist re-runs the check on the post after the
+   humanizer commit; enforcing it in CI on committed digest posts is #335.
+2. **The predecessor comes from `origin/main`'s tree.** `scripts/digest_issue.py predecessor`
+   takes the latest pack committed under `data/digest_packs/` there: on a `main` that passes
+   D055's check, that is the latest digest post's pack, so posts are not parsed. A failed fetch is a
+   refusal, never a fallback to a stale ref; an entry that is not a regular file, a `.json` not named
+   `<window.end>.json`, a pack failing `check_pack`, and a new window not starting after the pack's
+   end are refused. The copy is written to `data/digest_packs/drafts/main-<its window end>.json`,
+   named for itself so the post PR cannot copy it as the new issue's pack. Its `min_n` and trend
+   lengths are the new pack's defaults; the owner may override them explicitly (view 2 does not
+   require them equal, D054 §4). The window arithmetic is `src.digest.pack.window_start`, shared
+   with `build_digest_pack.py`.
+3. **The claim check has two halves.** The deterministic half is links and quotes (1). Numbers,
+   attributions and qualifiers go to one fresh read-only reader given the working copy and the
+   request input the draft was made from (`digest_issue.py check --write-input`, rebuilt and
+   checked as `draft_digest.py --from-draft` does), not the whole pack, since the prompt's rule is
+   "nothing from outside the input". Its findings are shown to the owner; the working copy changes
+   only for findings the owner accepts. The raw draft is never edited.
+4. **One go/no-go, on the built pack.** The skill builds the pack once and the owner decides on that
+   file's printed summary and `content_sha256`, so the pack approved is the pack drafted.
+
+**Consequences.** Removing quotes by hand each issue is manual work the prompt could avoid: a
+proposal on #331 marks each excerpt's `names_brand` in the prompt view (a view 3 or a flag only
+v0.2.2+ reads, so earlier versions' request hashes stay pinned), reusing `claims.names_brand`; the
+skill's check stays as the guard either way. `predecessor` switches to #334's strict pack reader
+when it lands.

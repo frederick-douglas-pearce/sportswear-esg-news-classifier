@@ -97,12 +97,19 @@ def brands_in_text(text: str | None, brands: list[str]) -> list[str]:
     """
     if not text:
         return []
-    found = []
-    for brand in brands:
-        patterns = BRAND_PATTERNS.get(brand, [rf"\b{re.escape(brand)}\b"])
-        if any(re.search(pattern, text, re.IGNORECASE) for pattern in patterns):
-            found.append(brand)
-    return found
+    return [brand for brand in brands if brand_span(text, brand) is not None]
+
+
+def brand_span(text: str | None, brand: str) -> str | None:
+    """The first span of ``text`` that names ``brand`` by its patterns, or None (``brands_in_text``'s
+    test for one brand, returning what matched so a reader can see a lenient match)."""
+    if not text:
+        return None
+    for pattern in BRAND_PATTERNS.get(brand, [rf"\b{re.escape(brand)}\b"]):
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            return match.group(0)
+    return None
 
 
 def is_consent_notice_paragraph(paragraph: str) -> bool:

@@ -228,7 +228,8 @@ A project skill (`.claude/skills/sustainability-review/SKILL.md`, #313) runs one
 show its summary (counts, thin categories, below-threshold brands) for a go/no-go, draft with the
 production prompt, save raw and working copies to `social/drafts/`, run the claim check against the
 pack, then hand off to the post PR. The skill holds the procedure; the prompt version holds the
-words. Putting the prompt text inside `SKILL.md` would version it only through git history, with no
+words. Built in #313 (D056): `scripts/digest_issue.py` derives the previous pack from `origin/main`
+and checks the draft's links and quotes; a quote must come from an excerpt that names its brand. Putting the prompt text inside `SKILL.md` would version it only through git history, with no
 pinned model and no registry.
 
 **The marketer is the wrong tool for the digest body, and the right one around it.** Its voice
