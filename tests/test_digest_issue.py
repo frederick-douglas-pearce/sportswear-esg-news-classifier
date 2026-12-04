@@ -102,7 +102,8 @@ class TestPredecessor:
         assert found["path"].read_bytes() == data
         assert found["min_n"] == 3 and found["trend_days"] == [90]
         assert found["new_window_start"] == "2026-12-03"
-        assert git.calls[0] == ["fetch", "origin", "main"]
+        # An explicit refspec updates origin/main whatever the remote's configured refspec is
+        assert git.calls[0] == ["fetch", "origin", "+refs/heads/main:refs/remotes/origin/main"]
         assert git.calls[1] == ["ls-tree", "origin/main", "data/digest_packs/"]
 
     def test_a_failed_fetch_refuses(self, tmp_path):
@@ -148,6 +149,7 @@ class TestPredecessor:
 
 
 ARTICLE_URL = "https://example.com/nike"
+OTHER_URL = "https://example.com/nike-ohio"
 
 
 def _pack_with_article(start="2026-11-19", end="2026-12-02"):
@@ -199,12 +201,41 @@ class TestCheck:
         other.write_text(render_pack(_pack_with_article(start="2026-11-20")), encoding="utf-8")
         assert digest_issue.main(["check", "--draft", str(draft), "--pack", str(other)]) == 2
 
+    def _post(self, tmp_path, sha, body=None, crlf=False):
+        body = body or f'[A]({ARTICLE_URL}) said Nike "will cut 1,000 jobs".'
+        lines = ["---", "layout: post", 'title: "T"']
+        if sha is not None:
+            lines.append(f'digest_pack_sha256: "{sha}"')
+        text = "\n".join(lines) + "\n---\n\n" + body + "\n"
+        post = tmp_path / "post.md"
+        post.write_bytes(text.replace("\n", "\r\n").encode() if crlf else text.encode())
+        return post
+
     def test_a_post_with_yaml_frontmatter_needs_pack(self, raw_draft, tmp_path):
         _, pack_path = raw_draft("Body.")
-        post = tmp_path / "post.md"
-        post.write_text(f'---\nlayout: post\ntitle: "T"\n---\n\n[A]({ARTICLE_URL}) said Nike "will cut 1,000 jobs".\n')
+        sha = json.loads(pack_path.read_text())["content_sha256"]
+        post = self._post(tmp_path, sha)
         assert digest_issue.main(["check", "--draft", str(post)]) == 2
         assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 0
+
+    def test_a_post_whose_recorded_hash_differs_from_the_pack_is_refused(self, raw_draft, tmp_path, capsys):
+        _, pack_path = raw_draft("Body.")
+        post = self._post(tmp_path, "0" * 64)
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 2
+        assert "records digest_pack_sha256 " + "0" * 64 in capsys.readouterr().err
+
+    def test_a_post_that_records_no_hash_is_refused(self, raw_draft, tmp_path, capsys):
+        _, pack_path = raw_draft("Body.")
+        post = self._post(tmp_path, None)
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 2
+        assert "records no digest_pack_sha256" in capsys.readouterr().err
+
+    def test_a_crlf_post_is_read_like_lf(self, raw_draft, tmp_path):
+        _, pack_path = raw_draft("Body.")
+        sha = json.loads(pack_path.read_text())["content_sha256"]
+        assert digest_issue.main(["check", "--draft", str(self._post(tmp_path, sha, crlf=True)), "--pack", str(pack_path)]) == 0
+        bad = self._post(tmp_path, "0" * 64, crlf=True)
+        assert digest_issue.main(["check", "--draft", str(bad), "--pack", str(pack_path)]) == 2
 
     def test_write_input_writes_the_request_the_draft_was_made_from(self, raw_draft, tmp_path):
         draft, pack_path = raw_draft("Body.")
@@ -222,18 +253,16 @@ class TestCheck:
         assert digest_issue.main(["check", "--draft", str(tampered), "--write-input", str(tmp_path / "x.txt")]) == 2
         assert not (tmp_path / "x.txt").exists()
 
-    def test_context_shows_the_article_passage_for_a_flagged_quote(self, raw_draft, capsys):
+    def test_context_reads_nothing_when_no_quote_is_flagged(self, raw_draft, capsys):
         draft, _ = raw_draft(f'[Reuters reported]({ARTICLE_URL}) that Nike "will cut 1,000 jobs".')
-        flagged = draft.read_text(encoding="utf-8").replace("Nike said it will cut 1,000 jobs", "x")
-        assert "x" in flagged
         calls = []
 
         def fetch(ids):
             calls.append(ids)
-            return {"a1": "Nike cut staff.\n\nNike said it will cut 1,000 jobs, the company said."}
+            return {}
 
         assert digest_issue.check(draft, None, None, context=True, fetch=fetch) == 0
-        assert calls == []  # nothing flagged: no database read
+        assert calls == []
         assert "(none)" in capsys.readouterr().out
 
     def test_context_reads_the_article_of_each_flagged_quote(self, tmp_path, capsys):
@@ -242,8 +271,7 @@ class TestCheck:
         pack = rehash(pack)
         pack_path = tmp_path / "flagged.json"
         pack_path.write_text(render_pack(pack), encoding="utf-8")
-        post = tmp_path / "post.md"
-        post.write_text(f'[A]({ARTICLE_URL}) said Nike "will cut 1,000 jobs".\n')
+        post = self._post(tmp_path, pack["content_sha256"])
         calls = []
 
         def fetch(ids):
@@ -254,3 +282,62 @@ class TestCheck:
         out = capsys.readouterr().out
         assert calls == [["a1"]]
         assert "nearest mention of Nike: 'Nike'" in out and "another paragraph" in out
+
+    def _two_article_pack(self, tmp_path):
+        pack = _pack_with_article()
+        pack["articles"].append({
+            "id": "a2", "url": OTHER_URL, "title": "t", "source": "s",
+            "brands": {"Nike": {"social": {"excerpts": ["Nike will open four new stores in Ohio"], "label_rows": 1, "sentiment": "positive"}}},
+        })
+        pack = rehash(pack)
+        path = tmp_path / "two.json"
+        path.write_text(render_pack(pack), encoding="utf-8")
+        return pack, path
+
+    def test_context_also_covers_a_quote_matched_only_in_an_unlinked_article(self, tmp_path, capsys):
+        pack, pack_path = self._two_article_pack(tmp_path)
+        post = self._post(tmp_path, pack["content_sha256"], body=f'[A]({ARTICLE_URL}) said Nike "will open four new stores in Ohio".')
+        calls = []
+
+        def fetch(ids):
+            calls.append(ids)
+            return {"a2": "Nike will open four new stores in Ohio."}
+
+        assert digest_issue.check(post, pack_path, None, context=True, fetch=fetch) == 1
+        assert calls == [["a2"]]
+        assert "nearest mention of Nike" in capsys.readouterr().out
+
+    def test_context_shows_nothing_for_an_unmatched_quote(self, tmp_path, capsys):
+        pack, pack_path = self._two_article_pack(tmp_path)
+        post = self._post(tmp_path, pack["content_sha256"], body=f'[A]({ARTICLE_URL}) said Nike "plans a new campus in Texas soon".')
+        calls = []
+        assert digest_issue.check(post, pack_path, None, context=True, fetch=lambda ids: calls.append(ids) or {}) == 1
+        assert calls == []
+
+    def test_a_database_error_under_context_is_a_refusal(self, raw_draft, tmp_path, monkeypatch, capsys):
+        from sqlalchemy.exc import OperationalError
+
+        pack = _pack_with_article()
+        pack["articles"][0]["brands"]["Nike"]["social"]["excerpts"] = ["The company will cut 1,000 jobs"]
+        pack = rehash(pack)
+        pack_path = tmp_path / "flagged.json"
+        pack_path.write_text(render_pack(pack), encoding="utf-8")
+        post = self._post(tmp_path, pack["content_sha256"])
+
+        def broken(ids):
+            raise OperationalError("SELECT", {}, Exception("connection refused"))
+
+        monkeypatch.setattr(digest_issue, "fetch_article_text", broken)
+        code = digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path), "--context"])
+        assert code == digest_issue.EXIT_REFUSED != digest_issue.EXIT_FINDINGS
+        assert "connection refused" in capsys.readouterr().err
+
+    def test_write_input_never_replaces_an_existing_file(self, raw_draft, tmp_path):
+        draft, _ = raw_draft("Body.")
+        before = draft.read_bytes()
+        assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(draft)]) == 2
+        assert draft.read_bytes() == before
+        other = tmp_path / "existing.txt"
+        other.write_text("keep")
+        assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(other)]) == 2
+        assert other.read_text() == "keep"

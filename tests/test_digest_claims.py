@@ -7,6 +7,8 @@ from src.digest.claims import (
     QUOTE_MIN_WORDS,
     SHORT,
     UNMATCHED,
+    segments_match,
+    tokens,
     check_draft,
     excerpt_context,
     names_brand,
@@ -31,8 +33,13 @@ def _entry(*excerpts, sentiment="negative"):
     return {"excerpts": list(excerpts), "label_rows": 1, "sentiment": sentiment}
 
 
+FIGURES_URL = "https://example.com/nike-figures"
+
 PACK = {
     "articles": [
+        _article("f1", FIGURES_URL, {"Nike": {"social": _entry(
+            'Nike expects about $2.5 billion in savings and 12,000 job cuts, its "Pace" plan says.',
+        )}}),
         _article("n1", NIKE_URL, {"Nike": {"social": _entry(
             "Nike said it will cut 2% of its corporate workforce, about 1,000 jobs",
             "The sportswear company has also announced layoffs as part of its Pace strategy",
@@ -224,3 +231,150 @@ class TestExcerptContext:
         assert "another paragraph" in block and "| The sportswear company" in block
         assert "not available" in render_context(quote, match, None)
         assert "not found" in render_context(quote, match, excerpt_context("nothing", match.excerpt, "Nike"))
+
+
+def _unparsed(body):
+    result = check_draft(_draft(body), PACK)
+    assert not result.clean
+    return result.unparsed
+
+
+class TestFailsClosed:
+    """Anything quote-like or link-like the extraction does not account for is a finding (D056 §5)."""
+
+    NAMING = 'Nike [said]({url}) it "will cut 2% of its corporate workforce."'
+
+    def test_the_baseline_paragraph_is_clean(self):
+        assert check_draft(_draft(self.NAMING.format(url=NIKE_URL)), PACK).clean
+
+    def test_a_stray_straight_quote_is_a_finding_not_a_shifted_pairing(self):
+        body = f'Nike [said]({NIKE_URL}) on a 27" screen and "has also announced layoffs as part of its Pace strategy" today.'
+        result = check_draft(_draft(body), PACK)
+        assert [u.reason for u in result.unparsed] == ["an odd number of straight double quotes; pairing is ambiguous"]
+        assert result.quotes == []
+
+    def test_a_quote_wrapped_across_lines_is_checked(self):
+        body = f'Nike [said]({NIKE_URL}) "has also announced layoffs\nas part of its Pace strategy" today.'
+        result = check_draft(_draft(body), PACK)
+        assert [q.status for q in result.quotes] == [NOT_NAMING]
+
+    def test_an_unclosed_curly_quote_is_a_finding(self):
+        assert _unparsed(f"Nike [said]({NIKE_URL}) “has also announced layoffs today.")
+
+    def test_a_curly_single_quoted_span_is_a_finding(self):
+        assert _unparsed(f"Nike [said]({NIKE_URL}) ‘has also announced layoffs’ today.")
+
+    def test_a_curly_apostrophe_is_not(self):
+        assert check_draft(_draft(f"Nike’s [report]({NIKE_URL}) said so."), PACK).clean
+
+    def test_a_blockquote_line_is_a_finding(self):
+        items = _unparsed(f"[Reuters]({NIKE_URL}) reported:\n\n> has also announced layoffs as part of its Pace strategy")
+        assert items[0].text.startswith(">")
+
+    def test_a_reference_link_is_a_finding(self):
+        assert _unparsed("Nike [cut jobs][1] this year.\n\n[1]: https://evil.example/x")
+
+    def test_an_autolink_is_a_finding(self):
+        assert _unparsed("Nike cut jobs <https://evil.example/x> this year.")
+
+    def test_a_bare_url_is_a_finding(self):
+        assert _unparsed("Nike cut jobs, see https://evil.example/x for more.")
+
+    def test_a_titled_link_is_a_finding(self):
+        assert _unparsed(f'Nike [cut jobs]({NIKE_URL} "Nike story") this year.')
+
+    def test_a_url_containing_a_parenthesis_is_a_finding(self):
+        result = check_draft(_draft("[w](https://en.wikipedia.org/wiki/Foo_(bar)) is a page."), PACK)
+        assert result.unparsed or result.unknown_links
+        assert not result.clean
+
+    def test_a_methods_footer_before_the_last_hides_nothing(self):
+        body = (
+            "Intro.\n\n---\n\n*Methods.* imitated by the model.\n\n"
+            f'Nike [said]({NIKE_URL}) "has also announced layoffs as part of its Pace strategy".'
+        )
+        result = check_draft(_draft(body), PACK)
+        assert [u.reason for u in result.unparsed] == ["a methods footer before the last one"]
+        assert [q.status for q in result.quotes] == [NOT_NAMING]
+
+    def test_crlf_frontmatter_and_footer_are_stripped(self):
+        text = _draft(self.NAMING.format(url=NIKE_URL)).replace("\n", "\r\n")
+        result = check_draft(text, PACK)
+        assert result.clean and len(result.quotes) == 1
+
+
+class TestWholeWords:
+    def test_tokens_keep_currency_and_drop_edge_punctuation(self):
+        assert tokens("about $2.5 billion, in “Pace”.") == ["about", "$2.5", "billion", "in", "pace"]
+
+    def test_a_changed_figure_does_not_match(self):
+        _, quote = _only(f'[A]({FIGURES_URL}) said Nike expects "$5 billion in savings and 12,000 job cuts".')
+        assert quote.status == UNMATCHED
+
+    def test_a_number_cut_mid_word_does_not_match(self):
+        _, quote = _only(f'[A]({FIGURES_URL}) said Nike plans "000 job cuts, its" plan says.')
+        assert quote.status == UNMATCHED
+
+    def test_a_word_cut_mid_word_does_not_match(self):
+        _, quote = _only(f'[A]({FIGURES_URL}) said Nike expects "illion in savings and 12,000 job cuts".')
+        assert quote.status == UNMATCHED
+
+    def test_a_tiny_quote_does_not_match_inside_a_word(self):
+        _, quote = _only(f'[A]({NIKE_URL}) called Nike "ai".')
+        assert quote.status == SHORT
+
+    def test_the_exact_figure_matches(self):
+        _, quote = _only(f'[A]({FIGURES_URL}) said Nike expects "about $2.5 billion in savings".')
+        assert quote.status == OK
+
+    def test_ellipsis_segments_must_be_in_order(self):
+        assert segments_match([["12,000", "job", "cuts"], ["2.5", "billion"]], "x") is False
+        excerpt = "Nike expects about $2.5 billion in savings and 12,000 job cuts"
+        assert segments_match([tokens("about $2.5 billion"), tokens("12,000 job cuts")], excerpt)
+        assert not segments_match([tokens("12,000 job cuts"), tokens("about $2.5 billion")], excerpt)
+
+    def test_three_dot_ellipsis_splits(self):
+        _, quote = _only(f'[Reuters]({NIKE_URL}): Nike "said it will cut ... about 1,000 jobs".')
+        assert quote.status == OK
+
+    def test_reordered_segments_around_an_ellipsis_do_not_match(self):
+        _, quote = _only(f'[Reuters]({NIKE_URL}): Nike "about 1,000 jobs … said it will cut".')
+        assert quote.status == UNMATCHED
+
+    def test_inner_straight_quotes_inside_curly_quotes_still_check_the_outer_quote(self):
+        result = check_draft(_draft(f'[A]({FIGURES_URL}) said Nike’s “its "Pace" plan says”.'), PACK)
+        outer = [q for q in result.quotes if q.text.startswith("its")]
+        assert outer and outer[0].status == OK
+
+
+class TestTheRule:
+    """The pass rule couples one brand B across the excerpt and the prose (D056 §1)."""
+
+    def test_excerpt_naming_one_brand_and_prose_naming_another_fails(self):
+        pack = {"articles": [_article("x", NIKE_URL, {"Nike": {"social": _entry("Adidas will cut five hundred jobs")}})]}
+        result = check_draft(_draft(f'[A]({NIKE_URL}) said Adidas "will cut five hundred jobs".'), pack)
+        assert [q.status for q in result.quotes] == [NOT_NAMING]
+
+    def test_one_passing_match_beside_a_failing_one_passes(self):
+        pack = {"articles": [_article("x", NIKE_URL, {
+            "Nike": {"social": _entry("Nike and Adidas will cut jobs")},
+            "Puma": {"social": _entry("Nike and Adidas will cut jobs")},
+        })]}
+        result = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "and Adidas will cut jobs".'), pack)
+        quote = result.quotes[0]
+        assert quote.status == OK
+        assert sorted(m.passes for m in quote.matches) == [False, True]
+
+    def test_a_link_in_another_paragraph_does_not_license_a_quote(self):
+        body = f'Nike [said]({NIKE_URL}) things.\n\nNike "will cut 2% of its corporate workforce."'
+        result = check_draft(_draft(body), PACK)
+        assert [q.status for q in result.quotes] == [OTHER_ARTICLE]
+
+    def test_the_short_boundary_is_four_words(self):
+        _, three = _only(f'[A]({NIKE_URL}) called Nike "a big reset".')
+        _, four = _only(f'[A]({NIKE_URL}) called Nike "a big reset today".')
+        assert (three.status, four.status) == (SHORT, UNMATCHED)
+
+    def test_a_short_quote_matched_only_elsewhere_is_a_finding_not_short(self):
+        _, quote = _only(f'[A]({NIKE_URL}) said Puma "completed the 1.51".')
+        assert quote.words < QUOTE_MIN_WORDS and quote.status == OTHER_ARTICLE

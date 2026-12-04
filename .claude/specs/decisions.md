@@ -4058,3 +4058,26 @@ excerpt and the mention of the brand nearest it, preferring one in the excerpt's
 (`claims.excerpt_context`). It shows evidence and decides nothing: in the run that prompted it, a
 quote from Under Armour's CISO named the company nearby and was still general advice, which the owner
 dropped.
+
+**Amendment 2 (§5, owner, after the code review's scope ruling).** The review found the check
+failing open: it verified only the quotes and links it recognized, so a stray straight quote, a
+quote wrapped across lines, a blockquote, a reference or bare link, or a model-written footer let
+an unchecked quote through, and a substring match let an altered figure pass. The ruling (owner
+accepted) keeps the regex extraction and makes it fail closed rather than adding a Markdown parser,
+which would fix links only and treats quotes as text:
+1. **Residue.** After verified links and quotes are masked out, any quote mark other than an
+   apostrophe (straight or curly double, curly single), URL, link syntax or blockquote line left in
+   a paragraph is an `unparsed` finding; an odd number of straight double quotes in a paragraph is
+   one, since pairing is ambiguous. Quotes pair within a paragraph, across line breaks. Only the
+   last methods footer is stripped; an earlier one is reported. CRLF is read as LF.
+2. **Whole words, in order.** A quote matches an excerpt as a run of whole words, after
+   normalizing, with `$`, `%` and `#` kept; ellipsis segments match in order without overlap.
+3. **Straight single quotes** are not checked by the code (they cannot be told from apostrophes
+   cheaply); the claim-check reader reports any quotation in them.
+4. **A post records its pack.** On a post, `check` reads `digest_pack_sha256` from the YAML
+   frontmatter and refuses when it is missing or differs from `--pack`'s hash.
+5. **`--context`** also covers a quote matched only in an article its paragraph does not link; an
+   unmatched quote has no excerpt to show, so a paraphrase of it needs the source article.
+`predecessor` fetches with an explicit refspec, so `origin/main` is updated whatever the remote's
+configured refspec is. Every edit the skill makes to the working copy, from any part of the claim
+check, is one the owner accepted.

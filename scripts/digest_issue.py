@@ -13,15 +13,20 @@ mistaken for the new issue's pack, and its `min_n` and trend lengths are printed
 defaults.
 
 `check` runs the quote and link check (`src/digest/claims.py`) on a draft or a post against its
-pack, refusing a pack whose hash does not match the draft's `digest_pack_sha256`. `--write-input`
-also writes the prompt input the raw draft was made from (rebuilt as `draft_digest.py --from-draft`
-rebuilds it), for the claim-check reader. `--context` reads each flagged quote's article text from
-the database and prints the passage around its excerpt and the nearest mention of the brand, the
-evidence the owner needs before a paraphrase replaces the quote (D056 §1); it decides nothing.
+pack. It refuses a pack whose hash does not match the `digest_pack_sha256` the file records: a raw
+draft's or working copy's JSON frontmatter, or a post's YAML frontmatter, where the field is
+required. `--write-input` also writes the prompt input the raw draft was made from (rebuilt as
+`draft_digest.py --from-draft` rebuilds it), for the claim-check reader; it refuses an existing
+file, so it can never replace the raw draft. `--context` reads the article text of each quote whose
+excerpt does not name its brand or that matched only an article the paragraph does not link, and
+prints the passage around the excerpt and the nearest mention of the brand, the evidence the owner
+needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
+excerpt has no passage to show: a paraphrase of it needs the source article.
 
 Writes nothing but that copy, the `--write-input` file and stdout.
 
-Exit codes: 0 done (predecessor found or none; check found nothing); 1 check findings; 2 refused.
+Exit codes: 0 done (predecessor found or none; check found nothing); 1 check findings; 2 refused
+(including a database error under `--context`).
 
 Usage:
     uv run python scripts/digest_issue.py predecessor --end 2026-12-17
@@ -53,7 +58,16 @@ from src.digest.changes import (  # noqa: E402
     pack_min_n,
     select_trend_days,
 )
-from src.digest.claims import NOT_NAMING, check_draft, excerpt_context, render_context, render_report  # noqa: E402
+from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
+
+from src.digest.claims import (  # noqa: E402
+    NOT_NAMING,
+    OTHER_ARTICLE,
+    check_draft,
+    excerpt_context,
+    render_context,
+    render_report,
+)
 from src.digest.draft import (  # noqa: E402
     NONE,
     build_request,
@@ -128,7 +142,8 @@ def predecessor(
     git: GitRunner = run_git, drafts_dir: Path = DRAFTS_DIR,
 ) -> dict[str, Any] | None:
     """Find, check and copy the previous issue's pack; None when main has none (first issue)."""
-    fetched = git(["fetch", remote, branch])
+    # An explicit refspec, so the remote-tracking ref is updated whatever remote.<name>.fetch says
+    fetched = git(["fetch", remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}"])
     if fetched.returncode != 0:
         first = (fetched.stderr or b"").decode(errors="replace").strip().splitlines()[:1]
         raise DigestInputError(f"git fetch {remote} {branch} failed: {first[0] if first else 'no stderr'}")
@@ -190,10 +205,31 @@ def fetch_article_text(article_ids: list[str]) -> dict[str, str | None]:
     return {row[0]: row[1] for row in rows}
 
 
+# Quote statuses that carry excerpts to show in context; an unmatched quote has none
+CONTEXT_STATUSES = (NOT_NAMING, OTHER_ARTICLE)
+
+
+def yaml_field(text: str, key: str) -> str | None:
+    """One scalar from a post's YAML frontmatter (``key: value``, quotes stripped), or None.
+    Enough for the hex hash a digest post records; not a YAML parser."""
+    if not text.startswith("---\n"):
+        return None
+    end = text.find("\n---\n", 4)
+    for line in text[4 : end if end >= 0 else 0].splitlines():
+        name, sep, value = line.partition(":")
+        if sep and name.strip() == key:
+            return value.strip().strip("'\"") or None
+    return None
+
+
 def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]]) -> str:
     """The context block for every quote whose excerpt does not name its brand."""
-    flagged = [(q, m) for q in result.quotes if q.status == NOT_NAMING for m in q.matches]
-    lines = ["", "Context for each quote whose excerpt does not name its brand (from the stored article text):"]
+    flagged = [(q, m) for q in result.quotes if q.status in CONTEXT_STATUSES for m in q.matches]
+    lines = [
+        "",
+        "Context for each quote whose excerpt does not name its brand or that matched only an "
+        "article the paragraph does not link (from the stored article text):",
+    ]
     if not flagged:
         return "\n".join(lines + ["  (none)"])
     texts = fetch(sorted({m.article_id for _, m in flagged}))
@@ -206,15 +242,20 @@ def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]])
 
 def check(
     draft: Path, pack_path: Path | None, write_input: Path | None, context: bool = False,
-    fetch: Callable[[list[str]], dict[str, str | None]] = fetch_article_text,
+    fetch: Callable[[list[str]], dict[str, str | None]] | None = None,
 ) -> int:
-    text = draft.read_text(encoding="utf-8")
+    text = draft.read_text(encoding="utf-8").replace("\r\n", "\n")
+    post = False
     try:
         fields = read_frontmatter(text)
     except DigestInputError:
-        fields = {}  # a post's YAML frontmatter: --pack names the pack
+        # A post's YAML frontmatter: --pack names the pack, and the post must record its hash
+        post = True
+        fields = {"digest_pack_sha256": yaml_field(text, "digest_pack_sha256")}
+        if fields["digest_pack_sha256"] is None:
+            raise DigestInputError(f"{draft} records no digest_pack_sha256; is it a digest post?")
     if pack_path is None:
-        if "digest_pack" not in fields:
+        if post or "digest_pack" not in fields:
             raise DigestInputError(f"{draft} records no digest_pack; pass --pack")
         pack_path = resolve_recorded_path(fields["digest_pack"])
     pack = load_pack(pack_path, "pack")
@@ -224,15 +265,17 @@ def check(
             f"draft records digest_pack_sha256 {recorded}, the pack is {pack['content_sha256']}"
         )
     if write_input is not None:
-        if not fields:
+        if post or "digest_prompt_version" not in fields:
             raise DigestInputError("--write-input needs a raw draft's frontmatter")
+        if write_input.exists():
+            raise DigestInputError(f"--write-input {write_input} exists; not replaced")
         write_input.write_text(prompt_input(fields, pack), encoding="utf-8")
         print(f"Prompt input written to {write_input}")
     result = check_draft(text, pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
     if context:
-        print(render_contexts(result, fetch))
+        print(render_contexts(result, fetch or fetch_article_text))
     return EXIT_OK if result.clean else EXIT_FINDINGS
 
 
@@ -259,7 +302,7 @@ def main(argv: list[str] | None = None, git: GitRunner = run_git) -> int:
         if args.command == "check":
             return check(args.draft, args.pack, args.write_input, args.context)
         found = predecessor(args.end, args.days, git=git)
-    except (DigestInputError, OSError, KeyError, TypeError, ValueError) as e:
+    except (DigestInputError, OSError, KeyError, TypeError, ValueError, SQLAlchemyError) as e:
         print(f"Refused: {e}", file=sys.stderr)
         return EXIT_REFUSED
     if found is None:

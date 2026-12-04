@@ -3,9 +3,18 @@
 A digest quotes stored evidence excerpts. ``check_draft`` checks, for a draft (or a post) and the
 pack it was drafted from, that
 
-- every link is a URL the pack holds (a window article or a positive item), and
-- every double-quoted span is verbatim in an excerpt of an article the same paragraph links,
-  and that excerpt names a brand the paragraph's prose names too.
+- every inline link is a URL the pack holds (a window article or a positive item),
+- every double-quoted span (straight or curly, across line breaks) is verbatim, word for word and
+  in order, in an excerpt of an article the same paragraph links, and that excerpt is stored under
+  a brand B that both the excerpt and the paragraph's prose name, and
+- nothing quote-like or link-like is left over: a quote mark, URL or link syntax the extraction
+  did not account for (a stray or unpaired quote mark, a curly single quote, a blockquote line, a
+  reference link, an autolink, a bare URL, a titled link, a methods footer before the last) is
+  reported as unparsed, for the owner to rule on (D056 §5). The check fails closed: what it cannot
+  read is a finding, never a pass.
+
+Text in straight single quotes cannot be told from apostrophes cheaply and is left to the skill's
+claim-check reader (D056 §5).
 
 The second rule is a proxy for "the excerpt is about the brand it is credited to": an excerpt that
 says "the sportswear company" does not name it, even when the article means that brand, and
@@ -34,7 +43,7 @@ from src.data_collection.brand_match import brand_mentions, brand_span
 # quotation from an excerpt; it is listed for the owner as unchecked, not reported as a finding.
 QUOTE_MIN_WORDS = 4
 
-# Quote statuses. Only OK and SHORT are not findings.
+# Quote statuses. Only OK and SHORT are not findings (SHORT is still ruled on by the owner).
 OK = "ok"
 SHORT = "short_unchecked"
 NOT_NAMING = "excerpt_does_not_name_brand"
@@ -43,15 +52,20 @@ UNMATCHED = "unmatched"
 FINDING_STATUSES = (NOT_NAMING, OTHER_ARTICLE, UNMATCHED)
 
 _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
-_QUOTE = re.compile(r'"([^"\n]+)"|“([^”\n]+)”')
+_CURLY = re.compile(r"“([^“”]*)”")
+# What is left after verified links and quotes are masked out and must not be: quote marks other
+# than an apostrophe, URLs, link syntax, blockquote lines.
+_RESIDUE = re.compile(r'["“”‘]|https?://|www\.|\]\(|\]:|\]\[|<http|^\s*>', re.MULTILINE | re.IGNORECASE)
 _ELLIPSIS = re.compile(r"…|\.\.\.")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # The footer scripts/draft_digest.py appends (src.digest.draft.methods_footer): a rule, then
 # "*Methods.*". Its links are the live feed and the repository, not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*\*Methods\.\*", re.MULTILINE)
+UNPARSED = "unparsed"
 _TRANSLATE = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‐": "-", "‑": "-"})
-_EDGE = string.punctuation + string.whitespace + "…"
+# Edge characters stripped before comparing: not $ % #, which carry a figure's meaning.
+_EDGE = "".join(c for c in string.punctuation if c not in "$%#") + string.whitespace + "…"
 
 
 def normalize(text: str) -> str:
@@ -59,6 +73,33 @@ def normalize(text: str) -> str:
     spaces, no punctuation at either end."""
     text = text.translate(_TRANSLATE).casefold()
     return " ".join(text.split()).strip(_EDGE)
+
+
+def tokens(text: str) -> list[str]:
+    """Words as quotes are compared: ``normalize``d, split on whitespace, each word without edge
+    punctuation (``$``, ``%`` and ``#`` kept). A quote matches whole words, so "000 job cuts" does
+    not match "12,000 job cuts" and "$5 billion" does not match "$2.5 billion"."""
+    return [w for w in (word.strip(_EDGE) for word in normalize(text).split()) if w]
+
+
+def _find_run(haystack: list[str], needle: list[str], start: int) -> int:
+    """Index of the first run of ``needle`` in ``haystack`` at or after ``start``, else -1."""
+    n = len(needle)
+    for i in range(start, len(haystack) - n + 1):
+        if haystack[i : i + n] == needle:
+            return i
+    return -1
+
+
+def segments_match(segments: list[list[str]], excerpt: str) -> bool:
+    """Whether every segment's words occur in ``excerpt`` as whole words, in order, not overlapping."""
+    words, at = tokens(excerpt), 0
+    for segment in segments:
+        found = _find_run(words, segment, at)
+        if found < 0:
+            return False
+        at = found + len(segment)
+    return True
 
 
 def names_brand(excerpt: str, brand: str) -> str | None:
@@ -95,10 +136,18 @@ class QuoteResult:
         return self.status in FINDING_STATUSES
 
 
+@dataclass(frozen=True)
+class Unparsed:
+    paragraph: int  # 1-based unit index; 0 for text outside any unit (an early methods footer)
+    text: str  # the line the leftover sits on
+    reason: str
+
+
 @dataclass
 class DraftCheck:
     unknown_links: list[str] = field(default_factory=list)
     quotes: list[QuoteResult] = field(default_factory=list)
+    unparsed: list[Unparsed] = field(default_factory=list)
 
     @property
     def findings(self) -> list[QuoteResult]:
@@ -106,19 +155,21 @@ class DraftCheck:
 
     @property
     def clean(self) -> bool:
-        return not self.unknown_links and not self.findings
+        return not self.unknown_links and not self.findings and not self.unparsed
 
 
 def strip_frontmatter_and_footer(text: str) -> str:
-    """The body a reader sees: no frontmatter block, no HTML comments, nothing from the methods
-    footer on."""
+    """The body a reader sees: line endings as ``\\n``, no frontmatter block, no HTML comments,
+    nothing from the **last** methods footer on. An earlier footer stays in the body, where the
+    residue check reports it."""
+    text = text.replace("\r\n", "\n")
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end >= 0:
             text = text[end + 5 :]
-    footer = _FOOTER.search(text)
-    if footer:
-        text = text[: footer.start()]
+    footers = list(_FOOTER.finditer(text))
+    if footers:
+        text = text[: footers[-1].start()]
     return _COMMENT.sub("", text)
 
 
@@ -146,14 +197,13 @@ def _index(pack: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], set[str]]:
 
 
 def _matches(
-    segments: list[str], article: dict[str, Any], prose: str
+    segments: list[list[str]], article: dict[str, Any], prose: str
 ) -> list[ExcerptMatch]:
     found = []
     for brand, categories in (article.get("brands") or {}).items():
         for category, entry in categories.items():
             for excerpt in entry.get("excerpts") or []:
-                normalized = normalize(excerpt)
-                if all(segment in normalized for segment in segments):
+                if segments_match(segments, excerpt):
                     found.append(
                         ExcerptMatch(
                             article_id=article.get("id", ""),
@@ -169,20 +219,63 @@ def _matches(
     return found
 
 
+def _quotes(unit: str) -> tuple[list[tuple[int, int, str]], list[str]]:
+    """The double-quoted spans of a unit as (start, end including marks, inner text), paired
+    across line breaks, and the reasons any quote mark could not be paired."""
+    spans: list[tuple[int, int, str]] = []
+    problems: list[str] = []
+    straight = [i for i, ch in enumerate(unit) if ch == '"']
+    if len(straight) % 2:
+        problems.append("an odd number of straight double quotes; pairing is ambiguous")
+    else:
+        spans += [(a, b + 1, unit[a + 1 : b]) for a, b in zip(straight[::2], straight[1::2])]
+    spans += [(m.start(), m.end(), m.group(1)) for m in _CURLY.finditer(unit)]
+    return sorted(spans), problems
+
+
+def _mask(text: str, spans: list[tuple[int, int]]) -> str:
+    chars = list(text)
+    for start, end in spans:
+        for i in range(start, end):
+            if chars[i] != "\n":
+                chars[i] = " "
+    return "".join(chars)
+
+
+def _residue(number: int, unit: str, masked: str) -> list[Unparsed]:
+    out = []
+    lines, masked_lines = unit.split("\n"), masked.split("\n")
+    for line, masked_line in zip(lines, masked_lines):
+        hit = _RESIDUE.search(masked_line)
+        if hit:
+            out.append(Unparsed(number, line.strip(), f"left over after extraction: {hit.group(0).strip() or '>'}"))
+    return out
+
+
 def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
     """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
     articles, known = _index(pack)
     result = DraftCheck()
-    for number, unit in enumerate(units(strip_frontmatter_and_footer(text)), start=1):
-        urls = _LINK.findall(unit)
+    body = strip_frontmatter_and_footer(text)
+    # Only the last footer is code's; an earlier one is the model imitating it
+    result.unparsed += [
+        Unparsed(0, "---  *Methods.*", "a methods footer before the last one") for _ in _FOOTER.finditer(body)
+    ]
+    for number, unit in enumerate(units(body), start=1):
+        links = list(_LINK.finditer(unit))
+        urls = [m.group(1) for m in links]
         for url in urls:
             if url not in known and url not in result.unknown_links:
                 result.unknown_links.append(url)
-        prose = _LINK.sub(lambda m: m.group(0)[: m.group(0).index("](") + 1], unit)
+        # Link targets are masked before quotes are paired, so a quote mark in a URL pairs nothing
+        url_spans = [(m.start(1) - 1, m.end()) for m in links]
+        without_urls = _mask(unit, url_spans)
+        prose = without_urls
         linked = [articles[u] for u in dict.fromkeys(urls) if u in articles]
-        for match in _QUOTE.finditer(unit):
-            quoted = match.group(1) or match.group(2)
-            segments = [s for s in (normalize(p) for p in _ELLIPSIS.split(quoted)) if s]
+        spans, problems = _quotes(without_urls)
+        result.unparsed += [Unparsed(number, unit.strip().splitlines()[0], p) for p in problems]
+        for _start, _end, quoted in spans:
+            segments = [s for s in (tokens(p) for p in _ELLIPSIS.split(quoted)) if s]
             words = len(quoted.split())
             if not segments:
                 continue
@@ -201,11 +294,14 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
             else:
                 status = UNMATCHED
             result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere)))
+        masked = _mask(without_urls, [(s, e) for s, e, _ in spans] + [(m.start(), m.start(1) - 1) for m in links])
+        if not problems:
+            result.unparsed += _residue(number, unit, masked)
     return result
 
 
 _STATUS_TEXT = {
-    NOT_NAMING: "excerpt does not name a brand the paragraph names",
+    NOT_NAMING: "no matching excerpt names, under its stored brand, a brand the paragraph also names",
     OTHER_ARTICLE: "matched only in an article the paragraph does not link",
     UNMATCHED: "not verbatim in any excerpt",
 }
@@ -216,12 +312,15 @@ def render_report(check: DraftCheck) -> str:
     lines = []
     findings = check.findings
     lines.append(
-        f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s)"
+        f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s), "
+        f"{len(check.unparsed)} unparsed"
     )
     for url in check.unknown_links:
         lines.append(f"  LINK not in the pack: {url}")
     for quote in findings:
         lines.append(f"  QUOTE (para {quote.paragraph}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
+    for item in check.unparsed:
+        lines.append(f"  UNPARSED (para {item.paragraph}) {item.reason}: {item.text}")
     lines.append("")
     lines.append("Every quote, for the owner's check against its category and brand:")
     if not check.quotes:

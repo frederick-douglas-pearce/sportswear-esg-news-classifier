@@ -113,7 +113,7 @@ uv run python scripts/draft_digest.py --from-draft social/drafts/<draft>.raw.md 
 
 # One issue end to end: the /sustainability-review skill (#313, D056), which runs these
 uv run python scripts/digest_issue.py predecessor --end YYYY-MM-DD   # Previous issue's pack from origin/main's tree -> data/digest_packs/drafts/main-<its end>.json, with its --min-n/--trend-days; refused on a failed fetch or an overlapping window; 'none' for the first issue
-uv run python scripts/digest_issue.py check --draft <draft-or-post> [--pack <pack>] [--write-input <file>] [--context]  # Links and quotes against the pack: a quote must be verbatim in a linked article's excerpt that names a brand the paragraph names; --context (reads the DB) shows each flagged excerpt's article passage and nearest brand mention; exit 0/1 findings/2 refused
+uv run python scripts/digest_issue.py check --draft <draft-or-post> [--pack <pack>] [--write-input <file>] [--context]  # Links and quotes against the pack: a quote must be verbatim (whole words, in order) in a linked article's excerpt stored under a brand that both the excerpt and the paragraph name; quote marks, URLs or link syntax it cannot account for are reported as unparsed (fails closed); --context (reads the DB) shows each flagged excerpt's article passage and nearest brand mention; a post must record the pack's digest_pack_sha256; exit 0/1 findings/2 refused
 
 # Export Training Data
 uv run python scripts/export_training_data.py --dataset fp -o data/fp_training_data.jsonl  # False positive classifier data, to the file the fp notebooks and train.py read by default; retrain.py reads its --data (excludes classifier-only negatives, unjudged skips, keyword-sweep negatives and #289's FM relabel stratum by default, which shifts the class balance: read the printed by-source breakdown; every record carries label_source, see docs/LABELING.md#fp-label-provenance)
@@ -300,7 +300,7 @@ prompts/labeling/
 
 ### Digest Data Pack (`src/digest/`)
 - `changes.py` - Pack checks (`schema_version`, `content_sha256`), `prompt_view` (what the prompt reads) and `trend_changes` between the previous and current pack, computed in code (view 1, #312, D053); `prompt_view_v2` and `trend_levels`, the trend window's gated levels (view 2, D054)
-- `claims.py` - The digest's link and quote check against its pack: every quote verbatim in a linked article's excerpt that names a brand the paragraph names (#313, D056)
+- `claims.py` - The digest's link and quote check against its pack: every quote verbatim (whole words, in order) in a linked article's excerpt stored under a brand that both the excerpt and the paragraph name, and anything quote- or link-like it cannot account for reported as unparsed (#313, D056)
 - `draft.py` - The digest draft's request from a pinned prompt version, its sha256, the raw draft's frontmatter, regeneration checks and the code-written methods footer (#312, D053); `scripts/draft_digest.py` makes the call
 - `pack.py` - `load_pack_inputs` (query layer, plain records) and `build_pack` (pure): window, funnel (skips split by `derive_label_source`), deduplicated labeled articles with excerpts, distinct (article, brand, category) tallies with #201's duplicate label rows collapsed and reported, ESG share over judged articles only, trend tables (90 days by default, D054; a pack can hold several) keyed by brand then category with scorecard rank movement, positive items, provenance with the prompt-version flag; `render_pack` writes canonical bytes and `content_sha256` (D052)
 
