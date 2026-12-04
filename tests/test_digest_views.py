@@ -221,6 +221,12 @@ class TestTrendLevels:
             ("esg_share", "judged_articles"),
             ("esg_share", "share"),
             ("esg_share_by_brand", "Nike", "labeled_judged_articles"),
+            ("tallies", "brands", "Nike", "categories", "social", "n"),
+            ("tallies", "brands", "Nike", "categories", "social", "negative"),
+            ("tallies", "categories", "social", "n"),
+            ("tallies", "categories", "social", "conflicting"),
+            ("days",),
+            ("start",),
         ],
     )
     def test_a_trend_table_missing_a_field_it_reads_is_refused(self, path):

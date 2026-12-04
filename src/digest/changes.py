@@ -144,8 +144,13 @@ def check_predecessor(previous: dict[str, Any], current: dict[str, Any]) -> None
         )
 
 
-def _sentiment(counts: dict[str, Any]) -> dict[str, int]:
-    return {bucket: int(counts.get(bucket, 0)) for bucket in BUCKETS}
+def _sentiment(counts: dict[str, int]) -> dict[str, int]:
+    return {bucket: counts[bucket] for bucket in BUCKETS}
+
+
+def _required_counts(counts: dict[str, Any]) -> dict[str, int]:
+    """A tally row's n and sentiment buckets; a missing one raises KeyError (refused by the caller)."""
+    return {bucket: int(counts[bucket]) for bucket in (*BUCKETS, "n")}
 
 
 def trend_levels(
@@ -169,7 +174,8 @@ def trend_levels(
       judged below ``min_n``, brands below ``share_min_labeled``, (brand, category) rows below
       ``min_n``), so the post can say so. Category rows below ``min_n`` are not counted.
 
-    A trend table missing any field these read is refused, never read as empty.
+    A trend table missing any field these read (a table, a row's n or sentiment bucket, a share
+    field, ``below_min_n``, or the window's start, end or days) is refused, never read as empty.
     """
     check_pack(current, "current pack")
     min_n = pack_min_n(current)
@@ -179,16 +185,20 @@ def trend_levels(
     if previous is not None:
         check_predecessor(previous, current)
     trend = current["trends"][key]
+    share_fields = ("judged_articles", "labeled_judged_articles", "share")
     try:
-        categories = trend["tallies"]["categories"]
+        window = {field: trend[field] for field in ("start", "end", "days")}
+        categories = {
+            category: _required_counts(counts) for category, counts in trend["tallies"]["categories"].items()
+        }
         rows = {
-            (brand, category): {bucket: int(counts.get(bucket, 0)) for bucket in (*BUCKETS, "n")}
+            (brand, category): _required_counts(counts)
             for brand, entry in trend["tallies"]["brands"].items()
             for category, counts in entry["categories"].items()
         }
-        share = {key: trend["esg_share"][key] for key in ("judged_articles", "labeled_judged_articles", "share")}
+        share = {field: trend["esg_share"][field] for field in share_fields}
         brand_shares = {
-            brand: {key: entry[key] for key in ("judged_articles", "labeled_judged_articles", "share")}
+            brand: {field: entry[field] for field in share_fields}
             for brand, entry in trend["esg_share_by_brand"].items()
         }
         below = trend["below_min_n"]
@@ -202,17 +212,17 @@ def trend_levels(
         if counts["n"] >= min_n
     ]
     industry = [
-        {"category": category, "brand_items_deduplicated": int(counts.get("n", 0)),
+        {"category": category, "brand_items_deduplicated": counts["n"],
          "by_sentiment": _sentiment(counts)}
         for category, counts in sorted(categories.items())
-        if int(counts.get("n", 0)) >= min_n
+        if counts["n"] >= min_n
     ]
     shown = {
         brand: entry for brand, entry in brand_shares.items()
         if int(entry["labeled_judged_articles"]) >= share_min_labeled
     }
     return {
-        "trend_window": {"start": trend["start"], "end": trend["end"], "days": trend["days"]},
+        "trend_window": window,
         "min_n": min_n,
         "share_min_labeled": share_min_labeled,
         "previous_issue": None if previous is None else {"window": previous["window"]},

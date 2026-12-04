@@ -3944,7 +3944,8 @@ ruled on scope; the owner decided at the plan gate.
    states the 14-day share's sentiment split, counted before dedup, so it can disagree with the
    deduplicated counts in the same post; rule 1 names one exception where rule 6 is a second;
    line 5 omits the judged-articles gate on `brand_esg_share`; nothing covers a null trend-window
-   share. They are fixed together in v0.2.2 (#331), which blocks the first digest (#314); no
+   share; and the `share` values and `previous_issue` reach the prompt with no rule using them
+   (watched: no draft misused them). They are fixed together in v0.2.2 (#331), which blocks the first digest (#314); no
    digest publishes before then. The methods footer (code, outside the request hash) names the
    labeling prompt versions behind the trend window as well as the issue's window, since the
    trend window's labels span more versions.

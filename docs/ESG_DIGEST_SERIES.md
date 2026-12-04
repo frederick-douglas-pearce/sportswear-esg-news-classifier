@@ -342,8 +342,9 @@ different risk: it summarizes news, much of it negative, about named companies.
    **Back-issue evidence** (five packs for 14-day windows ending 2026-10-08, 10-22, 11-05, 11-19 and
    12-03, built 2026-12-04, not published). Labeled articles per window: 4 to 18; deduplicated
    labeled articles in the trend window: 18 to 22 at 60 days, 25 to 33 at 90. (Brand, category)
-   rows reaching each minimum, and rows at or above it in both packs whose counts changed from the
-   previous pack (rows crossing the minimum are not counted), at 60 / 90 days:
+   rows reaching each minimum, and rows at or above it in both packs whose sentiment counts changed
+   from the previous pack (the item total may be unchanged; rows crossing the minimum are not
+   counted), at 60 / 90 days:
 
    | Issue ending | Rows ≥ 3 | Changed at 3 | Rows ≥ 5 | Changed at 5 | Rows ≥ 8 |
    |---|---|---|---|---|---|

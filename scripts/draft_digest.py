@@ -4,11 +4,10 @@
 The digest prompt version pins the model, max_tokens and effort (`prompts/digest/<version>/
 config.json`); there is no override. The version's view (D054) decides what the prompt reads
 besides the pack, computed in code (`src/digest/changes.py`): the trend changes since the previous
-issue's pack (view 1, v0.1.0) or the trend window's current levels (view 2, v0.2.x). The raw draft
-goes to the
-gitignored `social/drafts/`, with upstream-only frontmatter recording the prompt version, model,
-both packs' `content_sha256` and the request's sha256. A truncated, refused or empty reply
-writes nothing.
+issue's pack (view 1, v0.1.0) or the trend window's current levels (view 2, v0.2.x). The raw
+draft goes to the gitignored `social/drafts/`, with upstream-only frontmatter recording the prompt
+version, model, both packs' `content_sha256` and the request's sha256. A truncated, refused or
+empty reply writes nothing.
 
 Exit codes: 0 written (or a dry run that would proceed); 1 refused before any call (inputs,
 cost, an existing output, no API key), and a dry run that would be refused; 2 the reply was unusable
