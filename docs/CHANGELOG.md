@@ -4,6 +4,10 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-04: Digest post pack hashes checked against committed packs (#329, D055)
+
+The frontmatter contract now checks digest posts together against the packs committed under `data/digest_packs/` (`_digest_series_problems` in `tests/test_posts_frontmatter.py`, run by the required `test` job). Each committed pack (`*.json` directly in the directory; `drafts/` is never read) must parse as a JSON object, its `content_sha256` must equal `src.digest.pack.content_hash` recomputed from its body, its window dates must be strict `YYYY-MM-DD` with `start <= end`, and its filename must be `<window.end>.json`. Each digest post's `digest_pack_sha256` and non-`none` `digest_previous_pack_sha256` must name a verified pack. The series is ordered by post `date` with its UTC offset: the first post says `none`, each later post names the previous post's pack, windows advance (a gap is allowed), and every committed pack is claimed by exactly one post. A pack that fails matches no post; a post that cannot be placed skips the order-dependent checks, and the run still fails. `check_pack` is not used, so a later schema change cannot fail published history. The live test is vacuous until #314 commits the first post and pack; a battery of synthetic packs and posts covers each rule.
+
 ### 2026-12-04: Digest trend window, minimum n and trend levels (#312 PR2, D054)
 
 Back-issue packs settle the trend window (90 days) and minimum n (5), and digest prompt v0.2.1, now production, reports the trend window's current levels rather than changes since the previous issue: consecutive 90-day windows overlap by about 85%, so changes between issues were small: at most 2 items in a sentiment bucket, 3 in a row or category total, and 1.5 percentage points in the industry share. Evidence and decisions: `docs/ESG_DIGEST_SERIES.md` (decisions 4 and 5).

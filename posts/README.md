@@ -93,6 +93,14 @@ under `data/digest_packs/`, they identify the inputs the post was drafted from. 
 that the prompt version is in `prompts/digest/registry.json` and that the model is the one its
 `config.json` pins; the raw draft also records the request's sha256, which `--from-draft` checks.
 
+**The post PR commits the issue's pack** as `data/digest_packs/<window end>.json` (copy it from
+`data/digest_packs/drafts/`), and the contract checks the digest posts together against the
+committed packs (#329, D055): each pack's `content_sha256` must match its body and its filename
+its `window.end`; each post's two hashes must name committed packs; every committed pack must be
+the `digest_pack_sha256` of exactly one digest post; ordered by `date`, the first digest post says
+`none` and each later one names the previous post's pack, and each pack's window starts after
+the previous one ends (a skipped fortnight is fine).
+
 **Adding a field** means editing the contract in `tests/test_posts_frontmatter.py`
 (`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS` for a field only a digest carries) and, if the field must
 not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`. The field set is closed.
