@@ -302,10 +302,7 @@ def card(pack_path: Path, out: Path, trend_days: int | None, force: bool) -> int
     pack = load_pack(pack_path, "pack")
     if out.exists() and not force:
         raise DigestInputError(f"--out {out} exists; pass --force to replace it")
-    # The card reads no per-brand share, but trend_levels takes the gate; use the production
-    # prompt's, so the call is the one the post's draft made
-    share_min_labeled = load_prompt().share_min_labeled or 1
-    text = card_brief(pack, trend_days, share_min_labeled)
+    text = card_brief(pack, trend_days)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text, encoding="utf-8")
     print(f"Card brief written to {display_path(out)} from {display_path(pack_path)} ({pack['content_sha256'][:12]})")

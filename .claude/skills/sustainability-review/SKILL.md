@@ -243,7 +243,7 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    the post's `digest_trend_days`, then render it and look at it (Inkscape on `PATH`):
    `uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/END.json --trend-days <digest_trend_days> --out posts/images/<slug>/og-card.toml`,
    then `uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml`. Commit the brief and
-   `og-card.png`. Regenerate the brief rather than editing it: every figure is a pack field.
+   `og-card.png`. Regenerate the brief rather than editing it: every count is a pack field.
 5. Humanizer pass as its own commit; set `humanizer_pass`.
 6. **Re-run the quote check on the post** after the humanizer commit, and get exit 0:
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/END.json`.

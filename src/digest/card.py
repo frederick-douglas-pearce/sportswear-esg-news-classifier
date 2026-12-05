@@ -1,20 +1,24 @@
 """The digest issue's OG-card brief, filled from its data pack (#343, D060).
 
-`card_brief` fills `tooling/og-card.digest.toml` with the pack's figures, worded as the post states
-them, so the card cannot show a number the post does not:
+`card_brief` fills `tooling/og-card.digest.toml` with the pack's counts, each one pack field, so the
+card cannot show a count the post does not:
 
-- Left panel, the window's funnel: `funnel.collected`, `esg_share.judged_articles`,
-  "`esg_share.labeled_judged_articles` of `esg_share.judged_articles`" (digest prompt rule 7:
-  counts, never a percent; a null share is stated as none judged) and `dedup.after`, the issue's
-  n (rule 5).
-- Right panel, the trend window's category rows from `trend_levels`: a category's deduplicated
-  brand items only where they reach the pack's `min_n`, the gate the post's trends section uses.
-  A row below it is left blank; when no row reaches it, the panel says so.
+- Left panel, the window's funnel (digest prompt rules 5 and 7): `funnel.collected`,
+  `esg_share.judged_articles` ("judged articles"), "`esg_share.labeled_judged_articles` of
+  `esg_share.judged_articles`" (counts, never a percent; a null share is stated as none judged)
+  and `dedup.after`, the issue's n.
+- Right panel, the trend window's category rows from `trend_levels` (rule 6): a category's
+  deduplicated brand items ("labeled items") only where they reach the pack's `min_n`, the gate
+  the post's trends section uses. A row below it is left blank; when no row reaches it, the panel
+  says so.
 
-The trend table must be the post's (`digest_trend_days`): a pack can hold several.
+The subhead's "about 50 sportswear brands" is the template's fixed description of the series (the
+prompt's own wording), not a pack field. The trend table must be the post's (`digest_trend_days`):
+a pack can hold several.
 
-Pure: pack in, brief text out; the same pack and arguments give the same bytes. A prompt version
-that changes rule 7's share wording or the trend gate updates this module too.
+Deterministic: the same pack, arguments and template give the same bytes (no date or locale is
+read). A prompt version that changes rule 7's share wording or the trend gate updates this module
+too.
 """
 
 from __future__ import annotations
@@ -24,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from src.digest.changes import DigestInputError, check_pack, select_trend_days, trend_levels
+from src.digest.pack import CATEGORIES as PACK_CATEGORIES
 
 TEMPLATE = Path(__file__).resolve().parent.parent.parent / "tooling" / "og-card.digest.toml"
 
@@ -34,6 +39,14 @@ CATEGORIES = (
     ("governance", "Governance"),
     ("digital_transformation", "Digital"),
 )
+if {key for key, _ in CATEGORIES} != {key for key, _, _ in PACK_CATEGORIES}:
+    raise ImportError("src.digest.card.CATEGORIES does not match src.digest.pack.CATEGORIES")
+
+# `trend_levels` takes the per-brand share gate as an argument; it gates only `brand_esg_share`,
+# which the card does not read, so any positive value gives the card the same rows
+UNREAD_SHARE_MIN_LABELED = 1
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def _day(value: str) -> date:
@@ -43,13 +56,17 @@ def _day(value: str) -> date:
         raise DigestInputError(f"pack window date {value!r} is not YYYY-MM-DD") from e
 
 
+def _short(d: date) -> str:
+    return f"{_MONTHS[d.month - 1]} {d.day}"
+
+
 def _long(d: date) -> str:
-    return f"{d:%b} {d.day}, {d.year}"
+    return f"{_short(d)}, {d.year}"
 
 
 def _window(start: date, end: date) -> str:
     """``Nov 20 – Dec 3, 2026``; the start's year too when the window crosses one."""
-    head = _long(start) if start.year != end.year else f"{start:%b} {start.day}"
+    head = _long(start) if start.year != end.year else _short(start)
     return f"{head} – {_long(end)}"
 
 
@@ -83,19 +100,19 @@ def funnel_rows(pack: dict[str, Any]) -> dict[str, str]:
     }
 
 
-def trend_rows(pack: dict[str, Any], trend_days: int, share_min_labeled: int) -> tuple[list[list[str]], int]:
-    """The right panel's rows and the pack's ``min_n``.
-
-    ``share_min_labeled`` gates only ``trend_levels``' per-brand shares, which the card does not
-    read; the caller passes the production digest prompt's value so the call is the post's.
-    """
-    levels = trend_levels(None, pack, trend_days, share_min_labeled)
+def trend_rows(pack: dict[str, Any], trend_days: int) -> tuple[list[list[str]], int]:
+    """The right panel's rows and the pack's ``min_n``."""
+    levels = trend_levels(None, pack, trend_days, UNREAD_SHARE_MIN_LABELED)
     shown = {row["category"]: row["brand_items_deduplicated"] for row in levels["industry_by_category"]}
+    unknown = sorted(set(shown) - {key for key, _ in CATEGORIES})
+    if unknown:
+        # A category the card has no row for would be dropped, and "no category reached" be false
+        raise DigestInputError(f"pack trend table has categories the card does not know: {unknown}")
     min_n = levels["min_n"]
     if not any(key in shown for key, _ in CATEGORIES):
         return [[f"No category reached n ≥ {min_n}", ""], ["", ""], ["", ""], ["", ""]], min_n
     return [
-        [label, f"{shown[key]} items" if key in shown else ""] for key, label in CATEGORIES
+        [label, f"{shown[key]} labeled items" if key in shown else ""] for key, label in CATEGORIES
     ], min_n
 
 
@@ -104,12 +121,7 @@ def _rows_toml(rows: list[list[str]]) -> str:
     return "[\n" + "\n".join(lines) + "\n]"
 
 
-def card_brief(
-    pack: dict[str, Any],
-    trend_days: int | None,
-    share_min_labeled: int,
-    template: str | None = None,
-) -> str:
+def card_brief(pack: dict[str, Any], trend_days: int | None, template: str | None = None) -> str:
     """The filled digest brief for ``pack``, using its ``trend_days`` table (the post's)."""
     check_pack(pack)
     days = select_trend_days(pack, trend_days)
@@ -119,7 +131,7 @@ def card_brief(
         window_days = _count(window["days"], "window.days")
     except KeyError as e:
         raise DigestInputError(f"pack window has no {e.args[0]}") from e
-    rows, min_n = trend_rows(pack, days, share_min_labeled)
+    rows, min_n = trend_rows(pack, days)
     values = {
         "end": _long(end),
         "window": _window(start, end),
@@ -136,7 +148,7 @@ def card_brief(
     header = (
         f"# OG-card brief generated from digest pack {pack['content_sha256']} "
         f"({days}-day trend table) by scripts/digest_issue.py card (#343).\n"
-        "# Regenerate rather than edit: every figure is a pack field.\n\n"
+        "# Regenerate rather than edit: every count is a pack field.\n\n"
     )
     body = text[text.index("[card]"):]
     if "{" in body:
