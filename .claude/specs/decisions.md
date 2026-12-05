@@ -4222,3 +4222,33 @@ their own characters (owner, after PR #345's round-1 scope ruling; the owner rea
 
 **Consequences.** The skill's step 6a lists the new finding. CI enforcement on committed posts is
 still #335.
+
+## D059: Every Series Post Sets `enable_math: false`, Checked as One Literal Line (#344)
+
+**Date:** 2026-12-06. **Status:** accepted (owner approved the plan); implemented with #344.
+
+**Context.** The Pages site sets `enable_math: true`, and `_includes/scripts.liquid` loads MathJax
+(inline delimiter `$…$`) on a page unless `page.enable_math != false` fails. A `layout: post` page
+reaches MathJax only through that include (`post` → `default` → `scripts.liquid`); the distill
+layout's include ignores the page field, but the contract forces `layout: post`. Two dollar figures in
+one paragraph of a digest would render the text between them as math (D058's out-of-scope note).
+
+**Decision.**
+1. `enable_math` joins `_REQUIRED_FIELDS` (launch and digest posts). There is no opt-in: no series
+   post has math, and a post that needs it changes the contract.
+2. The check reads the raw frontmatter: exactly one top-level `enable_math` line, and it is
+   `enable_math: false`. A quoted `"false"` is a non-empty string to Jekyll, so MathJax would still
+   load; a duplicate key would let a later value win; `False`/`no`/`off` are refused for one spelling.
+3. The publisher is unchanged: the field is not in `DROP_FIELDS`, so it is copied like any other
+   published field. Not publisher-injected, which would break "published = source minus
+   `DROP_FIELDS`".
+4. AC3's dry-run check: the CLI's `--dry-run` against a Pages tree seeded with the expected bytes
+   (the fixture minus its three stripped lines) reports the post `unchanged`; the negative control (a
+   seed without the field reports `CHANGED`) runs in-process through `run(..., pages_owner=…)`, since
+   on the CLI a differing seed reaches the shared-namespace guard, which needs a git checkout.
+
+**Architect review (approve with changes, 0 blocking).** Adopted: the CLI `CHANGED` companion
+cannot work and moves in-process (I1); the rule covers duplicate keys (I2); expected bytes derived
+from the fixture by literal removals (m3); `posts/README.md`'s "Adding a field" names the publisher
+test's `published` set (m4); the README states the boundary (client-side `$…$` only; kramdown `$$`
+is #337's check; `layout: post` only) (m5).

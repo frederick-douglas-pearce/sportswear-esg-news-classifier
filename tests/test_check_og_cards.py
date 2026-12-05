@@ -71,6 +71,7 @@ tags: ["esg", "sustainability", "launch"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/{_SLUG}-og.png
 og_card_source: {_CARD_REL}
 featured: false
+enable_math: false
 humanizer_pass: v3.0.0
 claims_verified: 2026-12-15
 ---
