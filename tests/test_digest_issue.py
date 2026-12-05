@@ -260,17 +260,25 @@ class TestCheck:
         text = target.read_text(encoding="utf-8")
         assert ARTICLE_URL in text and "2026-11-19" in text
 
-    def test_write_input_carries_the_system_prompt_and_the_user_message(self, raw_draft, tmp_path):
-        # The claim-check reader needs the rules to tell wording they require from a claim
-        from src.digest.draft import load_prompt
+    def test_write_input_carries_the_recorded_versions_system_prompt_and_user_message(self, raw_draft, tmp_path):
+        # The claim-check reader needs the rules to tell wording they require from a claim, and the
+        # rules are the draft's recorded version's, not production's (v0.2.2 is not production)
+        from src.digest.changes import load_pack
+        from src.digest.draft import build_request, load_prompt
 
-        draft, _ = raw_draft("Body.")
+        draft, pack_path = raw_draft("Body.", version="v0.2.2")
         target = tmp_path / "input.txt"
         assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(target)]) == 0
         text = target.read_text(encoding="utf-8")
-        system = load_prompt().system_template
-        assert text.startswith(f"<system_prompt>\n{system}\n</system_prompt>\n\n<user_message>\n")
-        assert text.rstrip().endswith("</user_message>") and "<data_pack>" in text
+        recorded, production = load_prompt("v0.2.2"), load_prompt()
+        assert recorded.version != production.version
+        assert recorded.system_template != production.system_template
+        request = build_request(recorded, load_pack(pack_path), None, 90)
+        assert text == (
+            f"<system_prompt>\n{recorded.system_template}\n</system_prompt>\n\n"
+            f"<user_message>\n{request['messages'][0]['content']}\n</user_message>\n"
+        )
+        assert production.system_template not in text
 
     def test_write_input_of_a_view_3_draft_carries_the_excerpt_marks(self, raw_draft, tmp_path):
         draft, _ = raw_draft("Body.", version="v0.2.2")

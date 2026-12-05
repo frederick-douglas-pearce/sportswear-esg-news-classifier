@@ -280,7 +280,7 @@ def check(
         if write_input.exists():
             raise DigestInputError(f"--write-input {write_input} exists; not replaced")
         write_input.write_text(prompt_input(fields, pack), encoding="utf-8")
-        print(f"Prompt input written to {write_input}")
+        print(f"Request (system prompt and user message) written to {write_input}")
     result = check_draft(text, pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
@@ -298,7 +298,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     chk = sub.add_parser("check", help="Check a draft's or post's links and quotes against its pack")
     chk.add_argument("--draft", type=Path, required=True, help="Raw draft, working copy or post")
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
-    chk.add_argument("--write-input", type=Path, help="Also write the prompt input the raw draft was made from")
+    chk.add_argument("--write-input", type=Path, help="Also write the request the raw draft was made from (its system prompt and user message)")
     chk.add_argument("--context", action="store_true", help="Show each flagged quote's article passage and nearest brand mention (reads the database)")
     args = parser.parse_args(argv)
     if args.command == "predecessor" and args.days < 1:

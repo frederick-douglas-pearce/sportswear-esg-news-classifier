@@ -4130,9 +4130,13 @@ plan.
    in a paragraph that links its article and names the brand as `articles` spells it. An excerpt
    marked false is described in the model's own words, keeping the excerpt's own subject ("the
    sportswear company"), with the brand named only in the pipeline-label sentence, never as the
-   actor. This is the paraphrase D056 §1 allows only after the owner confirms the company, so the
-   skill's claim-check reader (SKILL.md 6b) lists every sentence that credits such an excerpt to the
-   brand or reuses its wording, for the owner.
+   actor. A description that credits such an excerpt to the brand, or reuses a phrase of three or
+   more of its words, is the paraphrase D056 §1 allows only after the owner confirms the company,
+   so the skill's claim-check reader (SKILL.md 6b) lists those for the owner. A description that
+   keeps the excerpt's subject and names the brand only as the pipeline's label is not listed: the
+   owner accepted the risk (PR #338's review) that an excerpt stored under the wrong brand then
+   reaches the post framed as a pipeline label, with no provenance check (#119's concern), rather
+   than confirm most items each issue from the source article.
 3. **The gaps.** Rule 7 drops the sentiment split (gap 1); rule 1 names rules 6 and 9 as its
    exceptions (gap 2); the trend-levels description states both gates on `brand_esg_share` (gap 3);
    rule 6 says no articles were judged when `industry_esg_share.share` is null (gap 4). Gap 5 was
@@ -4155,7 +4159,13 @@ plan.
    `<user_message>`), so the reader can tell wording a rule requires from a claim of fact (D056 §3
    gave it the user content only, and the reader flagged required caveats as untraced).
 
-**Consequences.** A structural fix for unquoted reuse (a view that sends only the category and
+**Consequences.** PR #338's review found rule conflicts in v0.2.3 (a title in quotation marks,
+rule 2's subject phrase against its three-word ban, rule 3 against rule 9's fallback template and
+rule 6's industry rows, rule 4 against required sentences, an example category not in the input,
+the scope of rule 1's exception note); each fails closed in the check or reaches the 6b reader. The
+owner kept v0.2.3 as production and filed them as v0.2.4 (#339), which does not block #314; at
+#314's go/no-go a pack with `positive_items.fallback: true` takes the branch no draft has
+exercised. A structural fix for unquoted reuse (a view that sends only the category and
 sentiment of an unmarked excerpt, not its text) was not taken: the model would have only titles to
 describe most items. #314 is no longer blocked by #331. D054 §7 and D056's Consequences are not
 edited; this entry answers them.

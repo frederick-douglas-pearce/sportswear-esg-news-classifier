@@ -22,15 +22,15 @@ from src.digest.changes import (
     trend_changes,
     trend_levels,
 )
-from src.digest.claims import OK, check_draft, names_brand
+from src.digest.claims import NOT_NAMING, OK, check_draft, names_brand
 from src.digest.draft import VIEWS, DigestPrompt, build_request, load_prompt, methods_footer, request_sha256
 from src.digest.pack import DEFAULT_MIN_N, DEFAULT_TREND_DAYS, canonical_json, content_hash
 
 # request_sha256 of each version over golden_pack() with and without golden_previous().
 # v0.1.0's were computed on the code PR1 merged (336ed0d), before views existed; v0.2.0's on its
 # first version, after checking its levels block against the fixture by hand; v0.2.1 is v0.2.0's
-# view with revised rules; v0.2.2's (view 3) after checking its marked excerpts against
-# golden_pack_with_articles() by hand; v0.2.3 is v0.2.2's view with revised rules.
+# view with revised rules; v0.2.2 (view 3) and v0.2.3 (its rules revised) send view 2's pack here,
+# since golden_pack() has no articles and no 14-day sentiment split.
 GOLDEN = {
     ("v0.1.0", True): "ebc6f842cfe315da405f93564d5e001286256c2d400fc612c34881e328069531",
     ("v0.1.0", False): "9fb25c8987dab4e033c45dfa155db74326ef9b3070a5d14728492550278f2294",
@@ -45,8 +45,9 @@ GOLDEN = {
 }
 
 # The same over golden_pack_with_articles(): golden_pack() has no articles and no 14-day
-# sentiment split, so on it view 3 sends what view 2 does. v0.2.1's pins show view 2 still sends
-# plain excerpt strings and the split; v0.2.2's that view 3 marks the one and drops the other.
+# sentiment split, so on it view 3 sends what view 2 does. v0.2.1's pins fix view 2's bytes on an
+# article pack (plain excerpt strings and the split); v0.2.2's and v0.2.3's, taken after checking
+# the marked excerpts against this fixture by hand, that view 3 marks the one and drops the other.
 GOLDEN_WITH_ARTICLES = {
     ("v0.2.1", True): "7dca3d8e6b0424d576f1ca31fa89b3b7b7069f969232c64cff134f4650865045",
     ("v0.2.1", False): "799284387264ea61affc15cd1266ce7312d942596542c0637364643b56354470",
@@ -399,8 +400,11 @@ class TestView3:
         assert "numerator_tuples_by_sentiment" not in user
 
 
-# Every (brand, excerpt) in the fixture: the view-3 flag must agree with the quote check, so a
-# change to either side's brand test (names_brand, brand_span, how the check keys excerpts) fails here
+# Every (brand, excerpt) in the fixture: the view-3 flag must agree with the quote check's verdict
+# on a verbatim quote of that excerpt (OK when marked, NOT_NAMING when not). Both sides call
+# names_brand, so this pins that the view marks each excerpt with the check's test under the brand
+# it is stored under; it cannot catch a change to names_brand itself, which tests/test_digest_claims.py
+# and tests/test_brand_match.py cover
 _PAIRS = [(brand, text) for brand, items in EXCERPTS.items() for text, _ in items]
 
 
@@ -412,7 +416,23 @@ def test_a_verbatim_quote_passes_the_check_exactly_when_view_3_marks_its_excerpt
     flag = next(e["names_brand"] for e in entry["excerpts"] if e["text"] == text)
     draft = f'[Reuters reported]({ARTICLE_URL}) that {brand} said "{text}"'
     (quote,) = check_draft(draft, pack).quotes
-    assert (quote.status == OK) is flag
+    assert quote.status == (OK if flag else NOT_NAMING)
+
+
+def test_view_3_marks_with_the_function_the_check_uses(monkeypatch):
+    # The marks follow whatever names_brand returns: a sentinel that names only one excerpt
+    import src.digest.changes as changes
+
+    chosen = EXCERPTS["Nike"][1][0]
+    monkeypatch.setattr(changes, "names_brand", lambda text, brand: "x" if text == chosen else None)
+    view = prompt_view_v3(golden_pack_with_articles(), 90)
+    marks = {
+        e["text"]: e["names_brand"]
+        for categories in view["articles"][0]["brands"].values()
+        for entry in categories.values()
+        for e in entry["excerpts"]
+    }
+    assert marks == {text: text == chosen for items in EXCERPTS.values() for text, _ in items}
 
 
 class TestVersionViews:
