@@ -12,12 +12,17 @@ pack it was drafted from, that
   alternating opening and closing marks, a curly single quote, a blockquote line, a reference
   link, an autolink, a bare URL, a titled link, a methods footer before the last) is reported as
   unparsed, for the owner to rule on (D056 amendments 2 and 3). URLs, tags and link syntax are
-  looked for everywhere in the paragraph, inside quotes and link text too.
+  looked for everywhere in the paragraph, inside quotes and link text too, and
+- nothing Jekyll would process as syntax reaches the post: a Liquid tag (``{{``, ``{%``), a kramdown
+  attribute list or extension (``{:``, ``{::``) or kramdown math (``$$``), looked for on every line
+  after the frontmatter, HTML comments and the methods footer included (Liquid runs inside a
+  comment), and reported by file line (#337, D058). It is never acceptable in a digest body, so it
+  is reported apart from the unparsed text the owner rules on.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
-cheaply and is left to the skill's claim-check reader (D056 amendment 2). Neither is a figure in
-parentheses ("(5%)" matches "5%"; numbers are the reader's) or Liquid or kramdown syntax checked
-here (D056 amendment 3).
+cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
+parentheses ("(5%)" matches "5%"; numbers are the reader's). Single-dollar MathJax math, footnotes,
+definition lists and emoji shortcodes are not checked here (D058).
 
 The second rule is a proxy for "the excerpt is about the brand it is credited to": an excerpt that
 says "the sportswear company" does not name it, even when the article means that brand, and
@@ -80,6 +85,17 @@ _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # "*Methods.*". Its links are the live feed and the repository, not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*\*Methods\.\*", re.MULTILINE)
 UNPARSED = "unparsed"
+# What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
+# kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
+# whitespace-control forms ("{{-", "{%-") share the prefix.
+_JEKYLL_SYNTAX = re.compile(r"\{\{|\{%|\{::?|\$\$")
+_JEKYLL_CONSTRUCTS = {
+    "{{": "Liquid output",
+    "{%": "Liquid tag",
+    "{::": "kramdown extension",
+    "{:": "kramdown attribute list",
+    "$$": "kramdown math",
+}
 _TRANSLATE = str.maketrans(
     {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‐": "-", "‑": "-", "−": "-"}
 )
@@ -180,11 +196,20 @@ class Unparsed:
     reason: str
 
 
+@dataclass(frozen=True)
+class JekyllSyntax:
+    line: int  # 1-based line in the file
+    text: str  # the line, stripped
+    token: str  # what matched: {{, {%, {::, {: or $$
+    construct: str
+
+
 @dataclass
 class DraftCheck:
     unknown_links: list[str] = field(default_factory=list)
     quotes: list[QuoteResult] = field(default_factory=list)
     unparsed: list[Unparsed] = field(default_factory=list)
+    jekyll_syntax: list[JekyllSyntax] = field(default_factory=list)
 
     @property
     def findings(self) -> list[QuoteResult]:
@@ -192,18 +217,28 @@ class DraftCheck:
 
     @property
     def clean(self) -> bool:
-        return not self.unknown_links and not self.findings and not self.unparsed
+        return (
+            not self.unknown_links and not self.findings and not self.unparsed and not self.jekyll_syntax
+        )
+
+
+def _body(text: str) -> tuple[int, str]:
+    """Everything after the frontmatter block, line endings as ``\\n``, and the 1-based file line
+    it starts on. A frontmatter block opens with ``---`` on the first line and closes at the next
+    ``---`` line, which may be the second (an empty block)."""
+    text = text.replace("\r\n", "\n")
+    if text.startswith("---\n"):
+        end = text.find("\n---\n", 3)
+        if end >= 0:
+            return text[: end + 5].count("\n") + 1, text[end + 5 :]
+    return 1, text
 
 
 def strip_frontmatter_and_footer(text: str) -> str:
     """The body a reader sees: line endings as ``\\n``, no frontmatter block, no HTML comments,
     nothing from the **last** methods footer on. An earlier footer stays in the body, where the
     residue check reports it."""
-    text = text.replace("\r\n", "\n")
-    if text.startswith("---\n"):
-        end = text.find("\n---\n", 4)
-        if end >= 0:
-            text = text[end + 5 :]
+    _start, text = _body(text)
     footers = list(_FOOTER.finditer(text))
     if footers:
         text = text[: footers[-1].start()]
@@ -310,10 +345,23 @@ def _residue(number: int, unit: str, scanned: str, pattern: re.Pattern) -> list[
     return out
 
 
+def jekyll_syntax(text: str) -> list[JekyllSyntax]:
+    """Every Liquid tag, kramdown attribute list or extension, and kramdown math delimiter after the
+    frontmatter, HTML comments and the methods footer included, one per occurrence. Pure and
+    independent of the pack, so a check on committed posts can call it alone (#335)."""
+    start, body = _body(text)
+    found = []
+    for offset, line in enumerate(body.split("\n")):
+        for match in _JEKYLL_SYNTAX.finditer(line):
+            token = match.group(0)
+            found.append(JekyllSyntax(start + offset, line.strip(), token, _JEKYLL_CONSTRUCTS[token]))
+    return found
+
+
 def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
     """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
     articles, known = _index(pack)
-    result = DraftCheck()
+    result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
     body = strip_frontmatter_and_footer(text)
     # Only the last footer is code's; an earlier one is the model imitating it
     result.unparsed += [
@@ -375,7 +423,7 @@ def render_report(check: DraftCheck) -> str:
     findings = check.findings
     lines.append(
         f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s), "
-        f"{len(check.unparsed)} unparsed"
+        f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax"
     )
     for url in check.unknown_links:
         lines.append(f"  LINK not in the pack: {url}")
@@ -383,6 +431,8 @@ def render_report(check: DraftCheck) -> str:
         lines.append(f"  QUOTE (para {quote.paragraph}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
     for item in check.unparsed:
         lines.append(f"  UNPARSED (para {item.paragraph}) {item.reason}: {item.text}")
+    for hit in check.jekyll_syntax:
+        lines.append(f"  SYNTAX (line {hit.line}) {hit.construct} {hit.token}: {hit.text}")
     lines.append("")
     lines.append("Every quote, for the owner's check against its category and brand:")
     if not check.quotes:

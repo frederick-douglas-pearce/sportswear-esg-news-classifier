@@ -4171,3 +4171,45 @@ exercised. A structural fix for unquoted reuse (a view that sends only the categ
 sentiment of an unmarked excerpt, not its text) was not taken: the model would have only titles to
 describe most items. #314 is no longer blocked by #331. D054 §7 and D056's Consequences are not
 edited; this entry answers them.
+
+## D058: The Digest Check Reports Liquid and kramdown Syntax by File Line (#337)
+
+**Context.** Jekyll runs Liquid before markdown, so `{{ … }}` or `{% … %}` in a post is executed or
+dropped, and a malformed tag fails the whole Pages site build. kramdown attribute lists and
+extensions (`{: …}`, `{::nomarkdown}`, `{::options}`, `{::comment}`) change or hide what renders. A
+digest body is model output written from scraped article text, and #313's check (D056 amendment 3)
+deferred these forms because they are neither quotes nor links. At plan time no stored evidence
+excerpt, draft or draft pack contained `{{`, `{%` or `{:`, and one stored article did: a rare
+failure with a site-wide consequence.
+
+**Decision.** `src/digest/claims.py` adds `jekyll_syntax(text)`, run by `check_draft`:
+1. **What it reports.** Each occurrence of `{{` (Liquid output), `{%` (Liquid tag), `{::` (kramdown
+   extension), `{:` (kramdown attribute list) and `$$` (kramdown math). Liquid starts a tag only at
+   `{{` or `{%`, so these are the openers; the whitespace-control forms share the prefix.
+2. **Where it looks.** Every line after the frontmatter, HTML comments and the methods footer
+   included (Liquid runs inside an HTML comment, and the footer is published). The frontmatter is
+   not scanned: the site's Jekyll (4.4.1) does not render Liquid in frontmatter values, its layouts
+   print `page.title` and `page.description` without re-evaluating them, and the owner writes the
+   post's frontmatter. The frontmatter rule is one helper shared with
+   `strip_frontmatter_and_footer`, which now also recognizes an empty frontmatter block.
+3. **How it reports.** A finding class of its own (`DraftCheck.jekyll_syntax`, `SYNTAX (line n)` in
+   the report, counted in the header), by line in the file, not by paragraph: the scan covers text
+   the paragraph numbering strips, and the remedy is always to remove or rewrite, where an
+   `unparsed` item is for the owner to rule on. Any hit makes `check` exit 1. `jekyll_syntax` takes
+   no pack, so a CI check on committed posts (#335) can call it alone.
+4. **Detection, not escaping at publish time.** Wrapping a body in `{% raw %}` or setting
+   `render_with_liquid: false` would break the publisher's byte-for-byte copy of the body, does
+   nothing for kramdown, and would still publish text the model never meant to write.
+   `render_with_liquid: false` as a fixed frontmatter field is a possible later defense; it changes
+   the frontmatter contract and is not taken here.
+
+**Out of scope, each with its reason.** Footnotes and abbreviation definitions are already reported
+by the link residue's `]:`. Definition lists: no form seen in output. Emoji shortcodes such as
+`:fire:` (the site enables `jemoji`): rare, a known gap. Single-dollar MathJax math: the site sets
+`enable_math: true` with `$…$` as inline math, so two dollar figures in one paragraph of a post
+render the text between them as math; back-issue drafts have such lines. That is a rendering
+setting, not content, and is fixed in the post frontmatter contract (`enable_math: false`), filed
+as #344, which blocks #314.
+
+**Consequences.** The skill's step 6a lists the new finding. CI enforcement on committed posts is
+still #335.

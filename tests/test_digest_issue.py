@@ -246,6 +246,14 @@ class TestCheck:
         crlf.write_bytes(draft.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
         assert digest_issue.main(["check", "--draft", str(crlf)]) == 0
 
+    def test_a_post_with_liquid_in_its_body_is_a_finding(self, raw_draft, tmp_path, capsys):
+        _, pack_path = raw_draft("Body.")
+        sha = json.loads(pack_path.read_text())["content_sha256"]
+        post = self._post(tmp_path, sha, body="Nike cut jobs {% include x.html %} this year.")
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 1
+        out = capsys.readouterr().out
+        assert "1 Jekyll syntax" in out and "SYNTAX (line 7) Liquid tag {%" in out
+
     def test_a_crlf_post_is_read_like_lf(self, raw_draft, tmp_path):
         _, pack_path = raw_draft("Body.")
         sha = json.loads(pack_path.read_text())["content_sha256"]
