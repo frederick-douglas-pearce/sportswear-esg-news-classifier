@@ -1,0 +1,33 @@
+# OG-card brief for the Sportswear Sustainability Review launch post (#343, D060; the post is #314).
+# Same chassis and frame as a digest issue's card; no pack figures, since the launch post covers
+# no window. The panel rows are the owner's to word at review.
+#
+# Render:
+#     uv run tooling/render-og-card.py posts/images/sustainability-review-launch/og-card.toml
+
+[card]
+title = ["Sportswear Sustainability", "Review"]
+subhead = "ESG news on about 50 sportswear and outdoor brands, every two weeks"
+series_mark = "Sportswear Sustainability Review"
+
+[[panel]]
+label = "What it covers"
+sublabel = "ESG categories"
+mono = true
+rows = [
+  ["Environmental", "emissions, waste, materials"],
+  ["Social", "workers, inclusion, community"],
+  ["Governance", "sourcing, transparency, board"],
+  ["Digital", "technology, data"],
+]
+
+[[panel]]
+label = "How an issue is made"
+sublabel = "each issue"
+mono = true
+rows = [
+  ["Collected", "GDELT, NewsData.io"],
+  ["Labeled", "per brand, by an LLM"],
+  ["Checked", "against a data pack"],
+  ["Published", "with its pack, on GitHub"],
+]

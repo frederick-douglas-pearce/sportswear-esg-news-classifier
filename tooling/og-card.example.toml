@@ -8,10 +8,11 @@
 # Render:
 #     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
 #
-# **The specimen frame for the Sportswear Sustainability Review is NOT settled** --
-# it is designed with the first issue (#314). The panels below are
-# placeholders that only exercise the ported machinery; their rows are not data.
-# Do not read them as the series' visual identity.
+# The panels below are placeholders that only exercise the machinery; their rows
+# are not data. The series' own frame (#343, D060) is in `posts/README.md` -> Share
+# cards: a digest issue's brief is generated from its pack from
+# `tooling/og-card.digest.toml`, and the launch post's brief is
+# `posts/images/sustainability-review-launch/og-card.toml`.
 
 [card]
 # 1 or 2 lines. Two is the design budget; the renderer rejects three.
