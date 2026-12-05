@@ -327,7 +327,8 @@ different risk: it summarizes news, much of it negative, about named companies.
    showed that consecutive 90-day windows overlap by about 85%: between consecutive packs,
    no sentiment bucket of any row or category moved by more than 2 items and no row or category total by more than 3 (Nike, social went 7 to 10 and back to 7), and the industry ESG share moved by 0.2 to 1.5 percentage points. That
    is noise a post would narrate as news.
-   Digest prompt v0.2.1 (production; v0.2.0 with tighter citation rules) states, from
+   Digest prompt v0.2.3 (production since #331, D057; view 3, which also marks each excerpt by
+   whether it names its brand, so only those are quoted) states, as v0.2.1 did, from
    code-computed and gated rows: categories across all brands and
    (brand, category) rows with at least `min_n` items; the industry-wide ESG share of coverage; a
    per-brand share for brands with at least 3 labeled articles (`share_min_labeled`, pinned in the

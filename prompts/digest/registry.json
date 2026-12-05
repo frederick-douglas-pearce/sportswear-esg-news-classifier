@@ -1,7 +1,7 @@
 {
   "prompt_type": "esg_digest",
   "description": "Drafts one issue of the Sportswear Sustainability Review from its data pack (#312). The model and its parameters are pinned in each version's config.json, not here.",
-  "production": "v0.2.1",
+  "production": "v0.2.3",
   "versions": {
     "v0.1.0": {
       "created_at": "2026-12-04T00:00:00Z",
@@ -27,7 +27,7 @@
       "description": "v0.2.0 with rules against what the back-issue claim check found: no counting of list entries (Bright spots, rows), Bright spots cited with their source when not a fallback, sources and people named only as the data gives them, quotes copied with their punctuation and qualifiers kept, no subsection for an empty category. View 2, same model and settings.",
       "tags": {
         "author": "system",
-        "status": "production"
+        "status": "superseded"
       }
     },
     "v0.2.2": {
@@ -36,7 +36,7 @@
       "description": "View 3: view 2 with each excerpt marked by whether it names the brand it is stored under (claims.names_brand) and without the 14-day share's pre-dedup sentiment split. Quotes only excerpts that name their brand, in a paragraph naming that brand; describes the others in its own words without making the brand the actor. Fixes rule 1's exceptions, the brand share's judged-articles gate and a null trend-window share. Same model and settings.",
       "tags": {
         "author": "system",
-        "status": "candidate"
+        "status": "superseded"
       }
     },
     "v0.2.3": {
@@ -45,7 +45,7 @@
       "description": "v0.2.2 with rules against what its back-issue claim check found: no phrase of three or more words reused from an excerpt that does not name its brand, link addresses copied exactly even when cut off, every label sentence naming its brand, and an ellipsis only on a quote stopped early. View 3, same model and settings.",
       "tags": {
         "author": "system",
-        "status": "candidate"
+        "status": "production"
       }
     }
   }
