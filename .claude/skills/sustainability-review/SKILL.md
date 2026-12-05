@@ -132,6 +132,10 @@ input file, a database error under `--context`): show the owner the message. The
   reference link, an autolink, a bare URL, a titled link; a methods footer before the last). URLs,
   tags and link syntax are looked for inside quotes and link text too. The check fails closed:
   what it cannot read, it reports.
+- **Jekyll syntax** (`SYNTAX`, by file line): a Liquid tag (`{{`, `{%`), a kramdown attribute list
+  or extension (`{:`, `{::`) or kramdown math (`$$`) anywhere after the frontmatter, HTML comments
+  and the methods footer included. Jekyll would run or render it, and a malformed Liquid tag fails
+  the site build, so it never ships: put each to the owner to remove or rewrite.
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
@@ -186,9 +190,9 @@ Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
 apply a finding automatically: an edit the owner did not accept would contaminate the
-raw-vs-shipped signal, and `claims_verified` is the owner's attestation. This covers 6a's link and
-unparsed findings too: put each to the owner (remove the link or text, fix its form, or replace a
-link with the pack article's URL), and edit only as ruled.
+raw-vs-shipped signal, and `claims_verified` is the owner's attestation. This covers 6a's link,
+unparsed and Jekyll syntax findings too: put each to the owner (remove the link or text, fix its
+form, rewrite the syntax, or replace a link with the pack article's URL), and edit only as ruled.
 
 ### 6c. The owner checks every quoted excerpt (AC: #313, #119)
 

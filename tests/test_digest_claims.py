@@ -11,6 +11,7 @@ from src.digest.claims import (
     tokens,
     check_draft,
     excerpt_context,
+    jekyll_syntax,
     names_brand,
     normalize,
     render_context,
@@ -498,3 +499,91 @@ class TestAcceptanceGuards:
         spans = brand_mentions(text, "Anta")
         assert spans == sorted(spans) and len({s for s, _ in spans}) == 4
         assert spans[0] == (0, 4) and spans[-1][0] == text.rindex("Anta")
+
+
+class TestJekyllSyntax:
+    """Liquid and kramdown syntax in a digest body is a finding of its own, by file line (#337, D058)."""
+
+    FORMS = [
+        ("Revenue {{ site.title }} rose.", "{{", "Liquid output"),
+        ("Revenue {{- page.x -}} rose.", "{{", "Liquid output"),
+        ("Revenue {% include x.html %} rose.", "{%", "Liquid tag"),
+        ("Revenue {%- raw -%} rose.", "{%", "Liquid tag"),
+        ("Revenue rose.\n{: .class}", "{:", "kramdown attribute list"),
+        ("Revenue rose.\n{: #id}", "{:", "kramdown attribute list"),
+        ('{:ref: key="v"}', "{:", "kramdown attribute list"),
+        ("{::nomarkdown}<b>x</b>{:/}", "{::", "kramdown extension"),
+        ('{::options parse_block_html="true" /}', "{::", "kramdown extension"),
+        ("{::comment}hidden{:/comment}", "{::", "kramdown extension"),
+        ("The cost was $$x^2$$ today.", "$$", "kramdown math"),
+    ]
+
+    def test_each_form_is_a_finding(self):
+        for body, token, construct in self.FORMS:
+            hits = jekyll_syntax(_draft(body))
+            assert hits, body
+            assert (hits[0].token, hits[0].construct) == (token, construct), body
+            result = check_draft(_draft(body), PACK)
+            assert result.jekyll_syntax == hits and not result.clean, body
+
+    def test_inside_a_quote_link_text_and_link_target(self):
+        for body, token in (
+            (f'Nike [said]({NIKE_URL}) "has also {{{{ x }}}} announced layoffs".', "{{"),
+            (f"Nike [said {{% if x %}} so]({NIKE_URL}).", "{%"),
+            ("Nike [said](https://example.com/{{y}}) so.", "{{"),
+        ):
+            assert [h.token for h in jekyll_syntax(_draft(body))] == [token], body
+
+    def test_inside_an_html_comment_and_the_footer(self):
+        assert [h.token for h in jekyll_syntax(_draft("<!-- {% include x %} -->\n\nText."))] == ["{%"]
+        text = _draft("Text.").replace("*Methods.*", "*Methods.* {{ site.url }}")
+        assert [h.token for h in jekyll_syntax(text)] == ["{{"]
+
+    def test_the_frontmatter_is_not_scanned(self):
+        text = '---\ntitle: "{{ x }}"\nnote: "{: y}"\n---\n\nText.\n'
+        assert jekyll_syntax(text) == []
+
+    def test_reports_the_file_line_under_a_multi_line_frontmatter(self):
+        text = '---\nlayout: post\ntitle: "T"\ndigest_pack_sha256: "ab"\n---\n\nFirst.\n\nSecond {{ x }} and {% y %}.\n'
+        hits = jekyll_syntax(text)
+        assert [(h.line, h.token) for h in hits] == [(9, "{{"), (9, "{%")]
+        assert hits[0].text == "Second {{ x }} and {% y %}."
+        assert [(h.line, h.token) for h in jekyll_syntax(text.replace("\n", "\r\n"))] == [(9, "{{"), (9, "{%")]
+        # Recognizing the CRLF frontmatter is what keeps its values out of the scan
+        assert jekyll_syntax('---\r\ntitle: "{{ x }}"\r\n---\r\n\r\nText.\r\n') == []
+
+    def test_an_empty_frontmatter_is_not_body(self):
+        assert [h.line for h in jekyll_syntax("---\n---\n\n{{ x }}\n")] == [4]
+        # Unrecognized, the empty block's opener would pair with the later "---" and hide the hit
+        assert [(h.line, h.token) for h in jekyll_syntax("---\n---\n\n{{ a }}\n---\n")] == [(4, "{{")]
+        assert strip_frontmatter_and_footer("---\n---\n\nText.\n").strip() == "Text."
+
+    def test_the_reported_line_is_stripped(self):
+        hits = jekyll_syntax("  Indented {{ x }} line.   \n\t{% y %}\n")
+        assert [h.text for h in hits] == ["Indented {{ x }} line.", "{% y %}"]
+
+    def test_hits_on_several_lines_are_all_reported(self):
+        assert [(h.line, h.token) for h in jekyll_syntax("A {{ x }}.\n\nB {: y}.\n")] == [(1, "{{"), (3, "{:")]
+
+    def test_check_draft_scans_comments_and_the_footer(self):
+        # The only hits are in an HTML comment (line 5) and the methods footer (line 11), which the
+        # quote and link check strips: check_draft must scan the text before stripping
+        text = _draft("<!-- {% include x %} -->\n\nText.").replace("*Methods.*", "*Methods.* {{ site.url }}")
+        result = check_draft(text, PACK)
+        assert [(h.line, h.token) for h in result.jekyll_syntax] == [(5, "{%"), (11, "{{")]
+        assert not result.unparsed and not result.quotes and not result.unknown_links
+        assert not result.clean
+
+    def test_no_frontmatter_counts_from_line_1(self):
+        assert [h.line for h in jekyll_syntax("A.\n{% x %}\n")] == [2]
+
+    def test_near_misses_are_clean(self):
+        for body in ("A lone { brace.", "Braces {} here.", "Spaced { { x } }.", "Spaced { % x % }.",
+                     "It cost $5 and then $6.", "Closing }} and %} alone."):
+            assert jekyll_syntax(_draft(body)) == [], body
+
+    def test_the_report_lists_it(self):
+        result = check_draft(_draft("Revenue {{ x }} rose."), PACK)
+        report = render_report(result)
+        assert "0 unparsed, 1 Jekyll syntax" in report
+        assert "SYNTAX (line 5) Liquid output {{: Revenue {{ x }} rose." in report
