@@ -118,6 +118,7 @@ tags: ["esg", "sustainability", "launch"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
 og_card_source: {_CARD_REL}
 featured: false
+enable_math: false
 humanizer_pass: v3.0.0
 claims_verified: 2026-12-15
 ---
@@ -262,6 +263,7 @@ class TransformTests(_FixtureTree):
         spec.loader.exec_module(contract)
         published = {
             "layout", "title", "date", "description", "categories", "tags", "og_image", "featured",
+            "enable_math",
         }
         self.assertLessEqual(published, contract._REQUIRED_FIELDS)
         # The digest control carries every field a launch post does plus the digest-only

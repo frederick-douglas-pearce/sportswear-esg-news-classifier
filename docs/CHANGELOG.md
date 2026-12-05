@@ -4,6 +4,10 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-05: Series posts turn MathJax off (#344, D059)
+
+Every post under `posts/` now carries `enable_math: false`, a required field in the frontmatter contract (`tests/test_posts_frontmatter.py`). The Pages site loads MathJax unless a page sets it, and MathJax reads the text between two `$` signs as inline math, so a digest paragraph with two dollar figures would have rendered as math. The contract takes exactly one unquoted `enable_math: false` line: a quoted `"false"` (a string to Jekyll), another spelling, or a second `enable_math` line is refused. There is no opt-in. The field governs the post's own page only: the title also appears on `/blog/`, the archive pages and other posts' related-posts lists, and the description on `/blog/`, where MathJax stays on, so the contract also refuses any `$` in `title` or `description`. The publisher copies the field unchanged; `tests/test_publish_dry_run.py` checks with `--dry-run` that the planned post keeps it.
+
 ### 2026-12-05: Liquid and kramdown syntax in digest posts (#337, D058)
 
 `scripts/digest_issue.py check` reports Liquid and kramdown syntax in a digest draft or post: `jekyll_syntax` in `src/digest/claims.py` finds each `{{` (Liquid output), `{%` (Liquid tag), `{::` (kramdown extension), `{:` (kramdown attribute list) and `$$` (kramdown math) on every line after the frontmatter, HTML comments and the methods footer included, since Jekyll processes all of them. Each is listed as `SYNTAX (line n)` with its file line, counted in the report header, and makes the check exit 1; it is a finding class apart from `unparsed`, since the remedy is always to remove or rewrite it. The frontmatter is not scanned. `strip_frontmatter_and_footer` and the new scan share one frontmatter rule, which now recognizes an empty block. The publisher is unchanged (detection, not escaping). Single-dollar MathJax math on posts is #344.

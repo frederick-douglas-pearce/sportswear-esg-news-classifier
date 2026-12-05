@@ -72,6 +72,7 @@ tags: ["esg", "sustainability", "launch | digest"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/<slug>-og.png
 og_card_source: posts/images/<slug>/og-card.png
 featured: false
+enable_math: false
 humanizer_pass: vX.Y.Z | none
 claims_verified: YYYY-MM-DD | none
 ---
@@ -79,6 +80,20 @@ claims_verified: YYYY-MM-DD | none
 
 `date` carries a time and a UTC offset, not a bare date, and its date part must match the
 filename.
+
+`enable_math: false` is fixed (#344, D059). The Pages site loads MathJax on a page unless the page
+sets `enable_math: false` (`_includes/scripts.liquid`), and MathJax reads text between two `$` signs
+as inline math, so a paragraph with two dollar figures would render the words between them as math.
+The contract takes exactly one line, `enable_math: false`, unquoted: a quoted `"false"` is a string to
+Jekyll and MathJax loads. There is no opt-in; a post that needs math changes the contract.
+
+The field governs the post's own page only, and only because posts use `layout: post` (the distill
+layout ignores it). The title is also shown on `/blog/`, the archive pages and other posts'
+related-posts lists, and the description on `/blog/`, where MathJax follows the site default. So the
+contract refuses any `$` in `title` or `description`: write `USD 2B`, not `$2B`. The field stops only
+MathJax's in-browser typesetting: kramdown's `$$` math is a different thing, reported in a digest's
+body by `scripts/digest_issue.py check` (#337), which the skill runs by hand; it is not yet in CI
+(#335), and the launch post is not checked.
 
 **A `digest` post also carries its provenance** (#312, D053), required on `digest` posts only
 and refused on the `launch` post:
@@ -107,7 +122,9 @@ the previous one ends (a skipped fortnight is fine).
 
 **Adding a field** means editing the contract in `tests/test_posts_frontmatter.py`
 (`_REQUIRED_FIELDS`, or `_DIGEST_FIELDS` for a field only a digest carries) and, if the field must
-not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`. The field set is closed.
+not reach the site, `DROP_FIELDS` in `tooling/publish-to-pages.py`; a field that does reach the site
+goes in the `published` set of `tests/test_publish_to_pages.py`'s
+`test_every_contract_field_is_either_published_or_stripped`. The field set is closed.
 
 ### Where an OG card lives
 

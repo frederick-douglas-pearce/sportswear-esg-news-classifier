@@ -75,9 +75,22 @@ _REQUIRED_FIELDS = frozenset({
     "og_image",
     "og_card_source",
     "featured",
+    "enable_math",
     "humanizer_pass",
     "claims_verified",
 })
+
+# The one accepted `enable_math` line (#344, D059). The Pages site loads MathJax, whose inline
+# delimiter is `$...$`, unless `page.enable_math != false` fails (`_includes/scripts.liquid`),
+# so two dollar figures in one paragraph would render as math. Checked on the raw line, not the
+# parsed value: `_parse_frontmatter` strips quotes, and a quoted "false" is a non-empty string
+# to Jekyll, which loads MathJax. No opt-in: a series post that needs math changes the contract.
+_ENABLE_MATH_LINE = "enable_math: false"
+
+# `enable_math: false` governs the post's own page only. The title is also shown on /blog/, the
+# archive pages and other posts' related-posts lists, and the description on /blog/, where
+# MathJax follows the site default; so neither field may hold a `$` at all (#344, D059).
+_NO_DOLLAR_FIELDS = ("title", "description")
 
 # Required on a `digest` post only, and absent on a `launch` post (#312, D053): the digest's
 # provenance (prompt version, model, the trend table's length in days, and the content_sha256
@@ -258,6 +271,23 @@ def check_post(filename, text):
 
     if "featured" in fields and fields["featured"] not in ("true", "false"):
         problems.append("featured must be true or false, got %r" % (fields["featured"],))
+
+    # Every top-level `enable_math` line, not the parsed value: the parser keeps the last of
+    # duplicate keys, as Jekyll does, so one good line must not cover for a later bad one.
+    math_lines = [
+        line for line in body.split("\n") if line.partition(":")[0] == "enable_math"
+    ]
+    if math_lines and math_lines != [_ENABLE_MATH_LINE]:
+        problems.append(
+            "enable_math must be one unquoted line %r (MathJax reads `$...$` as math), got %r"
+            % (_ENABLE_MATH_LINE, math_lines)
+        )
+    for key in _NO_DOLLAR_FIELDS:
+        if key in fields and "$" in str(fields[key]):
+            problems.append(
+                "%s must not contain `$`: it is shown on site pages where MathJax reads "
+                "`$...$` as math (write USD), got %r" % (key, fields[key])
+            )
 
     if "tags" in fields and isinstance(fields["tags"], list):
         kinds = sorted(set(fields["tags"]) & _KIND_TAGS)
@@ -597,6 +627,7 @@ tags: ["esg", "sustainability", "launch"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
 og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
+enable_math: false
 humanizer_pass: v3.0.0
 claims_verified: 2026-12-15
 ---
@@ -658,6 +689,50 @@ class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
             self._mutated("claims_verified: 2026-12-15\n", ""),
             "missing field: claims_verified",
         )
+
+    def test_missing_enable_math_is_caught(self) -> None:
+        problems = self._mutated("enable_math: false\n", "")
+        self._assert_complains(problems, "missing field: enable_math")
+        # Reported once, as missing: the line rule applies only to a post that has the line.
+        self.assertFalse(
+            [p for p in problems if "enable_math must be one unquoted line" in p], problems
+        )
+
+    def test_enable_math_must_be_the_literal_false(self) -> None:
+        # A quoted "false" parses to `false` here but is a truthy string to Jekyll, so
+        # MathJax still loads; the other spellings are refused for one spelling.
+        for value in ("true", '"false"', "'false'", "False", "no", "off", "false # math off"):
+            with self.subTest(value=value):
+                problems = self._mutated("enable_math: false\n", "enable_math: %s\n" % value)
+                self._assert_complains(problems, "enable_math must be one unquoted line")
+                self.assertNotIn("missing field: enable_math", problems)
+
+    def test_a_second_enable_math_line_is_caught(self) -> None:
+        # The parser, like Jekyll, keeps the last duplicate, so a later line would win.
+        for later in ("enable_math: true\n", "enable_math: false\n"):
+            with self.subTest(later=later):
+                self._assert_complains(
+                    self._mutated("claims_verified: 2026-12-15\n", "claims_verified: 2026-12-15\n" + later),
+                    "enable_math must be one unquoted line",
+                )
+
+    def test_a_dollar_sign_in_the_title_or_description_is_caught(self) -> None:
+        # One `$` is refused, not only a pair: a title and a description can be shown
+        # together, and the rule is one character to check.
+        for old, new, key in (
+            ('title: "Introducing', 'title: "$2B and $300M: Introducing', "title"),
+            ('title: "Introducing', 'title: "$2B: Introducing', "title"),
+            ('description: "A biweekly', 'description: "A $5 biweekly', "description"),
+        ):
+            with self.subTest(new=new):
+                self._assert_complains(self._mutated(old, new), "%s must not contain `$`" % key)
+
+    def test_a_dollar_sign_in_the_body_is_not_this_rule(self) -> None:
+        # The rule reads title and description only. A `$` in the body is a rendering matter
+        # `enable_math: false` handles on the post page.
+        self.assertIn("Body.", _GOOD, "fixture drifted; 'Body.' no longer present")
+        problems = check_post(_GOOD_STEM, _GOOD.replace("Body.", "Revenue of $5.2 billion and $300 million.", 1))
+        self.assertEqual(problems, [])
 
     def test_typod_field_name_is_caught(self) -> None:
         # The case a containment check would miss: the real field goes absent while a
