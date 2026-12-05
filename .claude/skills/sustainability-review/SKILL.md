@@ -166,9 +166,10 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   (a) every sentence that credits the excerpt's content to the brand (makes the brand the one who
   acted or said it);
   (b) every sentence that reuses a phrase of three or more of the excerpt's words without quotation
-  marks, apart from names and figures (the prompt's rule 2 threshold).
-  A sentence that keeps the excerpt's own subject and names the brand only in the pipeline-label
-  sentence is neither, and is not listed (D057 §2).
+  marks, apart from names, figures and the excerpt's own subject phrase (rule 2 tells the model to
+  keep that subject, e.g. "the sportswear company").
+  A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
+  in the pipeline-label sentence is in neither list (D057 §2).
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.

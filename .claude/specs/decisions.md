@@ -4130,10 +4130,12 @@ plan.
    in a paragraph that links its article and names the brand as `articles` spells it. An excerpt
    marked false is described in the model's own words, keeping the excerpt's own subject ("the
    sportswear company"), with the brand named only in the pipeline-label sentence, never as the
-   actor. A description that credits such an excerpt to the brand, or reuses a phrase of three or
-   more of its words, is the paraphrase D056 §1 allows only after the owner confirms the company,
-   so the skill's claim-check reader (SKILL.md 6b) lists those for the owner. A description that
-   keeps the excerpt's subject and names the brand only as the pipeline's label is not listed: the
+   actor. The skill's claim-check reader (SKILL.md 6b) lists two kinds of description for the
+   owner: (a) one that credits such an excerpt to the brand, which is the paraphrase D056 §1 allows
+   only after the owner confirms the company; (b) one that reuses a phrase of three or more of its
+   words, apart from names, figures and the excerpt's own subject phrase, which the owner rules to
+   rewrite, keep or drop. A description that keeps the excerpt's subject, reuses no other such
+   phrase and names the brand only as the pipeline's label is not listed: the
    owner accepted the risk (PR #338's review) that an excerpt stored under the wrong brand then
    reaches the post framed as a pipeline label, with no provenance check (#119's concern), rather
    than confirm most items each issue from the source article.
