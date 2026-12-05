@@ -728,6 +728,7 @@ class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
     def test_a_dollar_sign_in_the_body_is_not_this_rule(self) -> None:
         # The rule reads title and description only. A `$` in the body is a rendering matter
         # `enable_math: false` handles on the post page.
+        self.assertIn("Body.", _GOOD, "fixture drifted; 'Body.' no longer present")
         problems = check_post(_GOOD_STEM, _GOOD.replace("Body.", "Revenue of $5.2 billion and $300 million.", 1))
         self.assertEqual(problems, [])
 

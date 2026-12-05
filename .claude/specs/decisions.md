@@ -4258,8 +4258,8 @@ one paragraph of a digest would render the text between them as math (D058's out
    sync commit, a fixture this test does without.
 
 **Architect review (approve with changes, 0 blocking).** Adopted: the CLI `CHANGED` companion
-would need a git-initialized Pages fixture with a sync commit, so it moves in-process (I1); the rule covers duplicate keys (I2); expected bytes derived
-from the fixture by literal removals (m3); `posts/README.md`'s "Adding a field" names the publisher
+would need a git-initialized Pages fixture with a sync commit, so it moves in-process (I1); the
+rule covers duplicate keys (I2); expected bytes derived from the fixture by literal removals (m3); `posts/README.md`'s "Adding a field" names the publisher
 test's `published` set (m4); the README states the boundary (client-side `$…$` only; kramdown `$$`
 is #337's check on digests; `layout: post` only) (m5). Decision 4 came from PR #347's code review: a
 scope ruling found the listing pages, and the owner put the `$` rule in this change.
