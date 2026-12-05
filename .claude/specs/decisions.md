@@ -4104,3 +4104,70 @@ HTML or `](`, both reported); Liquid and kramdown syntax are outside a quote and
 5. **(Round 3, owner.)** Edge stripping keeps whatever starts a figure: a sign, a currency symbol
    and a leading decimal point ("-$5 million" is not "$5 million", ".5%" is not "5%"). A closing
    straight quote may also be followed by a dash or an ellipsis.
+
+## D057: Digest Prompt v0.2.3 Reads View 3, Which Marks Each Excerpt by Whether It Names Its Brand; v0.2.1's Gaps Fixed (#331)
+
+**Context.** D054 §7 shipped v0.2.1 with four known gaps (rule 7's 14-day sentiment split counted
+before near-duplicate removal; rule 1 naming one exception where rule 6 is a second; the brand
+share's judged-articles gate missing from the input description; no rule for a null trend-window
+share) and one watch (share floats and `previous_issue` unused by any rule). D056's Consequences
+proposed marking excerpts that name their brand in the prompt view, since #313's check removes
+quotes from excerpts that do not. At plan time most excerpts in the four back-issue packs did not
+name the brand they are stored under. The plan-time architect review (approve with changes, one
+blocking finding) chose a new view and settled the paraphrase rule below; the owner approved the
+plan.
+
+**Decision.**
+1. **View 3** (`prompt_view_v3`, `src/digest/changes.py`; `VIEWS[3]`, `src/digest/draft.py`)
+   extends D054 §3: view 2 with each excerpt string replaced by `{"text", "names_brand"}`, in the
+   same order, and `esg_share.numerator_tuples_by_sentiment` left out, so the pre-dedup split
+   cannot reach the prompt. The flag is `claims.names_brand`, the excerpt half of D056 §1's quote
+   rule, so it agrees with the check by construction; `tests/test_digest_views.py` pins that a
+   verbatim quote passes `check_draft` exactly when its excerpt is marked. The pack is unchanged
+   (no `schema_version` change); v0.1.0 to v0.2.1 send the same bytes as before. View 3 requires
+   `share_min_labeled` as view 2 does. A future change-narration view (D054 Consequences) is view 4.
+2. **The quote and paraphrase rule.** The prompt quotes only an excerpt marked `names_brand: true`,
+   in a paragraph that links its article and names the brand as `articles` spells it. An excerpt
+   marked false is described in the model's own words, keeping the excerpt's own subject ("the
+   sportswear company"), with the brand named only in the pipeline-label sentence, never as the
+   actor. The skill's claim-check reader (SKILL.md 6b) lists two kinds of description for the
+   owner: (a) one that credits such an excerpt to the brand, which is the paraphrase D056 §1 allows
+   only after the owner confirms the company; (b) one that reuses a phrase of three or more of its
+   words, apart from names, figures and the excerpt's own subject phrase, which the owner rules to
+   rewrite, keep or drop. A description that keeps the excerpt's subject, reuses no other such
+   phrase and names the brand only as the pipeline's label is not listed: the
+   owner accepted the risk (PR #338's review) that an excerpt stored under the wrong brand then
+   reaches the post framed as a pipeline label, with no provenance check (#119's concern), rather
+   than confirm most items each issue from the source article.
+3. **The gaps.** Rule 7 drops the sentiment split (gap 1); rule 1 names rules 6 and 9 as its
+   exceptions (gap 2); the trend-levels description states both gates on `brand_esg_share` (gap 3);
+   rule 6 says no articles were judged when `industry_esg_share.share` is null (gap 4). Gap 5 was
+   watched in the re-drafts and no draft misused a share float or `previous_issue`, so the view
+   keeps them. Gap 6 stays in the code-written methods footer.
+4. **v0.2.2, then v0.2.3 (owner).** v0.2.2 is the first view-3 version. Its five back-issue drafts
+   (D054 §6's inputs, `--trend-days 90`) had no quote whose excerpt fails to name its brand, against
+   findings in every v0.2.1 draft. Its claim check found other slips: wording of unmarked excerpts
+   copied without quotation marks, twice credited to the brand; a cut-off link address "completed"
+   by the model; label sentences without the brand. v0.2.3 (prompt text only, view 3) adds: link
+   addresses copied exactly even when cut off, no phrase of three or more words reused from an
+   unmarked excerpt, the brand named in every label sentence, and an ellipsis only on a quote stopped
+   early. Its drafts fixed links and labels and stopped crediting unmarked excerpts to the brand;
+   unquoted reuse of unmarked-excerpt wording dropped little, and two drafts set article titles in
+   quotation marks, which the deterministic check reports. The owner promoted v0.2.3 to `production`
+   after reading the drafts; v0.2.1 and v0.2.2 are superseded. The remaining slips are what the 6b
+   reader and the owner's `claims_verified` attestation check.
+5. **The claim-check reader gets the rules (owner, folded in).** `digest_issue.py check
+   --write-input` now writes the request's system prompt and user message (`<system_prompt>`,
+   `<user_message>`), so the reader can tell wording a rule requires from a claim of fact (D056 §3
+   gave it the user content only, and the reader flagged required caveats as untraced).
+
+**Consequences.** PR #338's review found rule conflicts in v0.2.3 (a title in quotation marks,
+rule 2's subject phrase against its three-word ban, rule 3 against rule 9's fallback template and
+rule 6's industry rows, rule 4 against required sentences, an example category not in the input,
+the scope of rule 1's exception note); each fails closed in the check or reaches the 6b reader. The
+owner kept v0.2.3 as production and filed them as v0.2.4 (#339), which does not block #314; at
+#314's go/no-go a pack with `positive_items.fallback: true` takes the branch no draft has
+exercised. A structural fix for unquoted reuse (a view that sends only the category and
+sentiment of an unmarked excerpt, not its text) was not taken: the model would have only titles to
+describe most items. #314 is no longer blocked by #331. D054 §7 and D056's Consequences are not
+edited; this entry answers them.

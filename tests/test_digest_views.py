@@ -1,4 +1,5 @@
-"""Digest views fixed by prompt version, and view 2's trend levels (#312 PR2, D054). No network.
+"""Digest views fixed by prompt version, view 2's trend levels and view 3's excerpt marking
+(#312 PR2, D054; #331, D057). No network.
 
 The golden tests pin each version's full request (``request_sha256``) on a fixed pair of packs, so
 a change to what a version sends, by its prompt files or by the code that builds its view, fails
@@ -17,16 +18,19 @@ from src.digest.changes import (
     check_predecessor,
     prompt_view,
     prompt_view_v2,
+    prompt_view_v3,
     trend_changes,
     trend_levels,
 )
-from src.digest.draft import DigestPrompt, build_request, load_prompt, methods_footer, request_sha256
+from src.digest.claims import NOT_NAMING, OK, check_draft, names_brand
+from src.digest.draft import VIEWS, DigestPrompt, build_request, load_prompt, methods_footer, request_sha256
 from src.digest.pack import DEFAULT_MIN_N, DEFAULT_TREND_DAYS, canonical_json, content_hash
 
 # request_sha256 of each version over golden_pack() with and without golden_previous().
 # v0.1.0's were computed on the code PR1 merged (336ed0d), before views existed; v0.2.0's on its
 # first version, after checking its levels block against the fixture by hand; v0.2.1 is v0.2.0's
-# view with revised rules.
+# view with revised rules; v0.2.2 (view 3) and v0.2.3 (its rules revised) send view 2's pack here,
+# since golden_pack() has no articles and no 14-day sentiment split.
 GOLDEN = {
     ("v0.1.0", True): "ebc6f842cfe315da405f93564d5e001286256c2d400fc612c34881e328069531",
     ("v0.1.0", False): "9fb25c8987dab4e033c45dfa155db74326ef9b3070a5d14728492550278f2294",
@@ -34,6 +38,23 @@ GOLDEN = {
     ("v0.2.0", False): "85a87a8232ef5dfb058124fe6169e98f971842f06a962b2dd4bea374082ff0ce",
     ("v0.2.1", True): "7b500af9870db68f31674f41ac5b25730485c611422a3ce7713f0811b5470a42",
     ("v0.2.1", False): "cfed79e537868e03619fa722c99caa59547f54c3b0bb594cb833e8de6b1e18aa",
+    ("v0.2.2", True): "667373130b30f6dd3b4f87375a3515b11d9ca341182b9f9b659d8271a2f60cdf",
+    ("v0.2.2", False): "f179ee239516fbeb6f5b7334050486a57eef4e7140fe2e39481d24548cdd2ee3",
+    ("v0.2.3", True): "4ac0cb7803cffb673de64db5608512ca8a28974b99aeba5649c38ede4fd0bb5e",
+    ("v0.2.3", False): "87915ce20bffecb7b50a0e9cd2b8c1c4701b1dbef6e311152f2de1d062d0ae25",
+}
+
+# The same over golden_pack_with_articles(): golden_pack() has no articles and no 14-day
+# sentiment split, so on it view 3 sends what view 2 does. v0.2.1's pins fix view 2's bytes on an
+# article pack (plain excerpt strings and the split); v0.2.2's and v0.2.3's, taken after checking
+# the marked excerpts against this fixture by hand, that view 3 marks the one and drops the other.
+GOLDEN_WITH_ARTICLES = {
+    ("v0.2.1", True): "7dca3d8e6b0424d576f1ca31fa89b3b7b7069f969232c64cff134f4650865045",
+    ("v0.2.1", False): "799284387264ea61affc15cd1266ce7312d942596542c0637364643b56354470",
+    ("v0.2.2", True): "69e9ad247e76b8be42c1ea5e6c7801121d1a1697f734ac1cf2f28628962ea7b7",
+    ("v0.2.2", False): "98891681484a2641d70639467ed2659806da385f4d678186faeaf9eba5e637f3",
+    ("v0.2.3", True): "2d8a1b39d4fd6b954ac4150c23f12181d904b61a223a71da70a27dfc07cca558",
+    ("v0.2.3", False): "6ea57744a9ef172381a24e56da3e4f0a68ebbb9e5894fcf2b268a9a8a3644351",
 }
 
 
@@ -104,12 +125,57 @@ def golden_previous():
     return _golden("2026-11-05", "2026-11-18", _row(negative=5, positive=1), _row(neutral=2, negative=1))
 
 
-@pytest.mark.parametrize("version", ["v0.1.0", "v0.2.0", "v0.2.1"])
+ARTICLE_URL = "https://example.com/nike-cuts"
+# Excerpts by brand, each with whether it names the brand it is stored under: one naming it, one
+# saying "the sportswear company", and one naming another tracked brand
+EXCERPTS = {
+    "Nike": [
+        ("Nike said it will cut 1,000 jobs at its headquarters.", True),
+        ("The sportswear company has also announced layoffs in Europe.", False),
+        ("Adidas announced a separate hiring freeze for its stores.", False),
+    ],
+    "Adidas": [
+        ("Adidas said its board approved the new supplier code.", True),
+    ],
+}
+
+
+def golden_pack_with_articles():
+    """golden_pack() with one two-brand article and the 14-day share's sentiment split."""
+    body = copy.deepcopy({k: v for k, v in golden_pack().items() if k != "content_sha256"})
+    body["articles"] = [{
+        "id": "a1",
+        "url": ARTICLE_URL,
+        "title": "Nike to cut jobs",
+        "source": "Reuters",
+        "published_at": "2026-11-20T10:00:00+00:00",
+        "brands": {
+            "Adidas": {"governance": {
+                "excerpts": [t for t, _ in EXCERPTS["Adidas"]], "label_rows": 1, "sentiment": "neutral",
+            }},
+            "Nike": {"social": {
+                "excerpts": [t for t, _ in EXCERPTS["Nike"]], "label_rows": 1, "sentiment": "negative",
+            }},
+        },
+    }]
+    body["esg_share"]["numerator_tuples_by_sentiment"] = {"conflicting": 0, "negative": 1, "neutral": 1, "positive": 0}
+    return {**body, "content_sha256": content_hash(body)}
+
+
+@pytest.mark.parametrize("version", ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3"])
 @pytest.mark.parametrize("with_previous", [True, False])
 def test_golden_request_sha(version, with_previous):
     previous = golden_previous() if with_previous else None
     request = build_request(load_prompt(version), golden_pack(), previous, 90)
     assert request_sha256(request) == GOLDEN[(version, with_previous)]
+
+
+@pytest.mark.parametrize("version", ["v0.2.1", "v0.2.2", "v0.2.3"])
+@pytest.mark.parametrize("with_previous", [True, False])
+def test_golden_request_sha_with_articles(version, with_previous):
+    previous = golden_previous() if with_previous else None
+    request = build_request(load_prompt(version), golden_pack_with_articles(), previous, 90)
+    assert request_sha256(request) == GOLDEN_WITH_ARTICLES[(version, with_previous)]
 
 
 def _levels(previous=None, pack=None, share_min_labeled=3):
@@ -280,6 +346,95 @@ class TestPromptViews:
         check_predecessor(golden_previous(), golden_pack())
 
 
+class TestView3:
+    def test_each_excerpt_is_marked_by_the_quote_checks_brand_test(self):
+        view = prompt_view_v3(golden_pack_with_articles(), 90)
+        pack = golden_pack_with_articles()
+        for brand, categories in pack["articles"][0]["brands"].items():
+            for category, entry in categories.items():
+                marked = view["articles"][0]["brands"][brand][category]["excerpts"]
+                assert marked == [
+                    {"text": t, "names_brand": names_brand(t, brand) is not None} for t in entry["excerpts"]
+                ]
+
+    def test_the_marks_are_the_expected_ones(self):
+        # An excerpt naming another tracked brand (Adidas text under Nike) is not marked as naming it
+        view = prompt_view_v3(golden_pack_with_articles(), 90)
+        for brand, expected in EXCERPTS.items():
+            category = next(iter(view["articles"][0]["brands"][brand]))
+            marked = view["articles"][0]["brands"][brand][category]["excerpts"]
+            assert [(e["text"], e["names_brand"]) for e in marked] == expected
+
+    def test_view_3_drops_the_pre_dedup_sentiment_split_and_view_2_keeps_it(self):
+        pack = golden_pack_with_articles()
+        assert "numerator_tuples_by_sentiment" not in prompt_view_v3(pack, 90)["esg_share"]
+        assert "numerator_tuples_by_sentiment" in prompt_view_v2(pack, 90)["esg_share"]
+        assert pack["esg_share"]["numerator_tuples_by_sentiment"]  # the pack keeps it
+
+    def test_view_2_still_sends_plain_excerpt_strings(self):
+        view = prompt_view_v2(golden_pack_with_articles(), 90)
+        assert view["articles"][0]["brands"]["Nike"]["social"]["excerpts"][0] == EXCERPTS["Nike"][0][0]
+
+    def test_otherwise_view_3_is_view_2(self):
+        pack = golden_pack_with_articles()
+        v2, v3 = prompt_view_v2(pack, 90), prompt_view_v3(pack, 90)
+        v2["esg_share"].pop("numerator_tuples_by_sentiment")
+        for article in v3["articles"]:
+            for categories in article["brands"].values():
+                for entry in categories.values():
+                    entry["excerpts"] = [e["text"] for e in entry["excerpts"]]
+        assert v2 == v3
+
+    @pytest.mark.parametrize("version", ["v0.2.2", "v0.2.3"])
+    def test_view_3_versions_read_view_3_with_view_2s_settings(self, version):
+        prompt, previous = load_prompt(version), load_prompt("v0.2.1")
+        assert (prompt.view, prompt.share_min_labeled) == (3, 3)
+        assert prompt.user_variables == previous.user_variables
+        assert (prompt.model, prompt.max_tokens, prompt.effort) == (previous.model, previous.max_tokens, previous.effort)
+
+    def test_the_request_carries_the_marked_excerpts_and_the_levels(self):
+        request = build_request(load_prompt("v0.2.2"), golden_pack_with_articles(), golden_previous(), 90)
+        user = request["messages"][0]["content"]
+        assert canonical_json(prompt_view_v3(golden_pack_with_articles(), 90)) in user
+        assert canonical_json(trend_levels(golden_previous(), golden_pack_with_articles(), 90, 3)) in user
+        assert "numerator_tuples_by_sentiment" not in user
+
+
+# Every (brand, excerpt) in the fixture: the view-3 flag must agree with the quote check's verdict
+# on a verbatim quote of that excerpt (OK when marked, NOT_NAMING when not). Both sides call
+# names_brand, so this pins that the view marks each excerpt with the check's test under the brand
+# it is stored under; it cannot catch a change to names_brand itself, which tests/test_digest_claims.py
+# and tests/test_brand_match.py cover
+_PAIRS = [(brand, text) for brand, items in EXCERPTS.items() for text, _ in items]
+
+
+@pytest.mark.parametrize("brand,text", _PAIRS)
+def test_a_verbatim_quote_passes_the_check_exactly_when_view_3_marks_its_excerpt(brand, text):
+    pack = golden_pack_with_articles()
+    view = prompt_view_v3(pack, 90)
+    entry = next(iter(view["articles"][0]["brands"][brand].values()))
+    flag = next(e["names_brand"] for e in entry["excerpts"] if e["text"] == text)
+    draft = f'[Reuters reported]({ARTICLE_URL}) that {brand} said "{text}"'
+    (quote,) = check_draft(draft, pack).quotes
+    assert quote.status == (OK if flag else NOT_NAMING)
+
+
+def test_view_3_marks_with_the_function_the_check_uses(monkeypatch):
+    # The marks follow whatever names_brand returns: a sentinel that names only one excerpt
+    import src.digest.changes as changes
+
+    chosen = EXCERPTS["Nike"][1][0]
+    monkeypatch.setattr(changes, "names_brand", lambda text, brand: "x" if text == chosen else None)
+    view = prompt_view_v3(golden_pack_with_articles(), 90)
+    marks = {
+        e["text"]: e["names_brand"]
+        for categories in view["articles"][0]["brands"].values()
+        for entry in categories.values()
+        for e in entry["excerpts"]
+    }
+    assert marks == {text: text == chosen for items in EXCERPTS.values() for text, _ in items}
+
+
 class TestVersionViews:
     def test_v0_2_0_reads_view_2_with_its_share_gate(self):
         prompt = load_prompt("v0.2.0")
@@ -307,14 +462,15 @@ class TestVersionViews:
     def test_no_view_key_means_view_1(self, tmp_path):
         assert self._version(tmp_path).view == 1
 
-    @pytest.mark.parametrize("view", [3, 0, "2", True, [2], None])
+    @pytest.mark.parametrize("view", [max(VIEWS) + 1, 0, "2", True, [2], None])
     def test_an_unknown_view_is_refused(self, tmp_path, view):
         with pytest.raises(DigestInputError, match="declares view"):
             self._version(tmp_path, view=view)
 
+    @pytest.mark.parametrize("view", [2, 3])
     @pytest.mark.parametrize("gate", [None, 0, -1, "3", True, 2.5])
-    def test_view_2_needs_a_positive_integer_share_gate(self, tmp_path, gate):
-        config = {"view": 2} if gate is None else {"view": 2, "share_min_labeled": gate}
+    def test_views_2_and_3_need_a_positive_integer_share_gate(self, tmp_path, view, gate):
+        config = {"view": view} if gate is None else {"view": view, "share_min_labeled": gate}
         with pytest.raises(DigestInputError, match="share_min_labeled"):
             self._version(tmp_path, **config)
 

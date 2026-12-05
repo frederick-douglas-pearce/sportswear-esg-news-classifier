@@ -15,8 +15,9 @@ defaults.
 `check` runs the quote and link check (`src/digest/claims.py`) on a draft or a post against its
 pack. It refuses a pack whose hash does not match the `digest_pack_sha256` the file records: a raw
 draft's or working copy's JSON frontmatter, or a post's YAML frontmatter, where the field is
-required. `--write-input` also writes the prompt input the raw draft was made from (rebuilt as
-`draft_digest.py --from-draft` rebuilds it), for the claim-check reader; it refuses an existing
+required. `--write-input` also writes the request the raw draft was made from, its system prompt
+and its user message (rebuilt as `draft_digest.py --from-draft` rebuilds it), for the claim-check
+reader, which needs the rules to tell wording they require from a claim; it refuses an existing
 file, so it can never replace the raw draft. `--context` reads the article text of each quote whose
 excerpt does not name its brand or that matched only an article the paragraph does not link, and
 prints the passage around the excerpt and the nearest mention of the brand, the evidence the owner
@@ -180,15 +181,18 @@ def predecessor(
 
 
 def prompt_input(fields: dict[str, Any], pack: dict[str, Any]) -> str:
-    """The user content of the request a raw draft was made from, rebuilt and checked against the
-    draft's recorded hashes (as `draft_digest.py --from-draft` does)."""
+    """The request a raw draft was made from, its system prompt then its user message, rebuilt and
+    checked against the draft's recorded hashes (as `draft_digest.py --from-draft` does)."""
     prompt = load_prompt(fields["digest_prompt_version"])
     previous_recorded = fields["digest_previous_pack"]
     previous = None if previous_recorded == NONE else load_pack(resolve_recorded_path(previous_recorded), "previous pack")
     trend_days = select_trend_days(pack, int(fields["digest_trend_days"]))
     request = build_request(prompt, pack, previous, trend_days)
     check_regeneration(fields, prompt, pack, previous, request)
-    return request["messages"][0]["content"]
+    return (
+        f"<system_prompt>\n{request['system']}\n</system_prompt>\n\n"
+        f"<user_message>\n{request['messages'][0]['content']}\n</user_message>\n"
+    )
 
 
 def fetch_article_text(article_ids: list[str]) -> dict[str, str | None]:
@@ -276,7 +280,7 @@ def check(
         if write_input.exists():
             raise DigestInputError(f"--write-input {write_input} exists; not replaced")
         write_input.write_text(prompt_input(fields, pack), encoding="utf-8")
-        print(f"Prompt input written to {write_input}")
+        print(f"Request (system prompt and user message) written to {write_input}")
     result = check_draft(text, pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
@@ -294,7 +298,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     chk = sub.add_parser("check", help="Check a draft's or post's links and quotes against its pack")
     chk.add_argument("--draft", type=Path, required=True, help="Raw draft, working copy or post")
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
-    chk.add_argument("--write-input", type=Path, help="Also write the prompt input the raw draft was made from")
+    chk.add_argument("--write-input", type=Path, help="Also write the request the raw draft was made from (its system prompt and user message)")
     chk.add_argument("--context", action="store_true", help="Show each flagged quote's article passage and nearest brand mention (reads the database)")
     args = parser.parse_args(argv)
     if args.command == "predecessor" and args.days < 1:

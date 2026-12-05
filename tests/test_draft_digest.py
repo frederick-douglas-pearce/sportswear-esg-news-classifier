@@ -89,9 +89,9 @@ class TestPromptV010:
         for entry in registry["versions"].values():
             assert "model_recommendations" not in entry
 
-    def test_production_is_v0_2_1(self):
-        # Promoted by the owner after reading its back-issue drafts (#312 PR2, D054)
-        assert load_prompt().version == "v0.2.1"
+    def test_production_is_v0_2_3(self):
+        # Promoted by the owner after reading its back-issue drafts and their claim checks (#331, D057)
+        assert load_prompt().version == "v0.2.3"
 
     def test_template_placeholders_are_the_declared_variables(self):
         prompt = load_prompt("v0.1.0")
@@ -242,7 +242,7 @@ class TestCli:
         assert fields["digest_model"] == "claude-sonnet-5-5"
         assert fields["digest_request_sha256"] == request_sha256(client.messages.create.call_args.kwargs)
         assert "## This fortnight in numbers" in text
-        assert "*Methods.*" in text and "v0.2.1" in text.split("*Methods.*")[1]
+        assert "*Methods.*" in text and "v0.2.3" in text.split("*Methods.*")[1]
 
     @pytest.mark.parametrize(
         "response",

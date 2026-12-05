@@ -146,21 +146,43 @@ first), the evidence for 6c. An `unmatched` quote has no excerpt and so no passa
 
 Spawn one **fresh, read-only** subagent (no edits, no commands that write). Give it the working
 copy and the input file from 6a, **not the whole pack**: the prompt's rule is "nothing from outside
-the input", so a number the prompt never saw must not pass because the pack holds it. Its prompt:
+the input", so a number the prompt never saw must not pass because the pack holds it. The input
+file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the data). Its prompt:
 
+- Facts come from the `<user_message>` only; the `<system_prompt>` is the rules. Wording a rule
+  requires (a caveat it dictates, a sentence it asks for) is not an untraced claim; a rule the draft
+  breaks is a finding.
 - Check every claim in the working copy against the input: every number and count, every
   attribution (who reported, who said), every qualifier, every sentiment and category label.
   Report as untraced anything the input does not state, including counts of list entries the draft
-  made itself ("all four categories", "the only row"), dropped qualifiers, text copied without
-  quotation marks, any quotation in straight single quotes ('like this') or opened with a curly
-  apostrophe (6a checks neither), any figure whose sign or parentheses differ from the input,
+  made itself ("all four categories", "the only row"), dropped qualifiers, any quotation in
+  straight single quotes ('like this') or opened with a curly apostrophe (6a checks neither;
+  a title in the form rule 9's fallback template asks for, matching the input's title verbatim,
+  is not a finding), any figure whose sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
+- Where the input marks excerpts (`"names_brand"`, view 3, D057), list separately, for excerpts
+  marked `names_brand: false`:
+  (a) every sentence that credits the excerpt's content to the brand (makes the brand the one who
+  acted or said it);
+  (b) every sentence that reuses a phrase of three or more of the excerpt's words without quotation
+  marks, apart from names, figures and the excerpt's own subject phrase (rule 2 tells the model to
+  keep that subject, e.g. "the sportswear company").
+  A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
+  in the pipeline-label sentence is in neither list (D057 §2).
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.
 
-Show its findings to the owner.
+Show its findings to the owner, and put each sentence from lists (a) and (b) to the owner (the
+check cannot see paraphrases; `check --context` shows a flagged quote's passage only, so for these
+the owner decides from the source article):
+- (a) a brand-credited sentence stays only after the owner confirms which company the passage is
+  about (6c step 2, D056 §1); otherwise the owner rewrites it with the excerpt's own subject, or
+  drops it;
+- (b) a sentence reusing the excerpt's wording is rewritten in other words, kept, or dropped, as
+  the owner rules.
+Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
 apply a finding automatically: an edit the owner did not accept would contaminate the
@@ -192,13 +214,16 @@ does it support this category? Excerpts are checked for provenance, never for ca
 is; anything presented as a quotation that matches no excerpt is removed.
 
 A quote the owner rules off-category or about another brand is removed the same way, even if 6a
-passed it. Re-run 6a until it exits 0. **Exit 0 after a removal says nothing about the paraphrase
+passed it. Re-run 6a's command **without `--write-input`** until it exits 0: the input file from
+the first run stands (editing the working copy does not change the request), and `--write-input`
+refuses a file that exists, which exits 2. **Exit 0 after a removal says nothing about the paraphrase
 that replaced it**: the check cannot see paraphrases; the owner's confirmation is the check.
 
 ## Step 7: Stop, and print the post-PR checklist
 
 Report: the pack path and `content_sha256`, the raw draft and working copy paths, the predecessor
-(or none), each step's exit code, the claim-check outcome and the owner's per-quote rulings. In
+(or none), each step's exit code, the claim-check outcome, the owner's per-quote rulings and the owner's
+rulings on the paraphrases 6b listed. In
 back-issue mode stop here.
 
 For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it):

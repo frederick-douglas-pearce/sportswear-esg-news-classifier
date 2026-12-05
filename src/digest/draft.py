@@ -3,7 +3,8 @@
 A digest prompt version pins its model, max_tokens and effort in its ``config.json``; the draft
 cannot override them, so a version names one request surface. It also selects the view the
 request is built from (``"view"`` in its ``config.json``, D054): the trend changes since the
-previous issue (view 1, v0.1.0) or the trend window's current levels (view 2). The request's sha256
+previous issue (view 1, v0.1.0), the trend window's current levels (view 2), or those levels with
+each excerpt marked by whether it names its brand (view 3, v0.2.2). The request's sha256
 (``digest_request_sha256``) is recorded in the draft's frontmatter beside the version, the model
 and both packs' ``content_sha256``. Regenerating a draft rebuilds the request from that
 frontmatter and refuses any hash that no longer matches: a pack rebuilt with other data, or a
@@ -25,6 +26,7 @@ from src.digest.changes import (
     DigestInputError,
     prompt_view,
     prompt_view_v2,
+    prompt_view_v3,
     trend_changes,
     trend_levels,
 )
@@ -73,9 +75,10 @@ class DigestPrompt:
     max_tokens: int
     effort: str | None
     user_variables: tuple[str, ...]
-    # What the version reads from the packs (D054): 1 = trend changes (v0.1.0), 2 = trend levels
+    # What the version reads from the packs (D054, D057): 1 = trend changes (v0.1.0), 2 = trend
+    # levels, 3 = trend levels with excerpts marked by whether they name their brand
     view: int = 1
-    # View 2: the labeled articles a brand needs for its ESG share to be stated
+    # Views 2 and 3: the labeled articles a brand needs for its ESG share to be stated
     share_min_labeled: int | None = None
 
 
@@ -94,11 +97,11 @@ def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_D
             f"digest prompt {loaded.version} declares view {view!r}; this draft reads {sorted(VIEWS)}"
         )
     share_min_labeled = config.get("share_min_labeled")
-    if view == 2 and (
+    if view in (2, 3) and (
         isinstance(share_min_labeled, bool) or not isinstance(share_min_labeled, int) or share_min_labeled < 1
     ):
         raise DigestInputError(
-            f"digest prompt {loaded.version} (view 2) needs a positive integer share_min_labeled in config.json"
+            f"digest prompt {loaded.version} (view {view}) needs a positive integer share_min_labeled in config.json"
         )
     return DigestPrompt(
         version=loaded.version,
@@ -164,9 +167,22 @@ def _view_2_values(
     }
 
 
+def _view_3_values(
+    prompt: DigestPrompt, pack: dict[str, Any], previous: dict[str, Any] | None, trend_days: int
+) -> dict[str, str]:
+    """View 3: view 2 with each excerpt marked by whether it names its brand (D057)."""
+    levels = trend_levels(previous, pack, trend_days, prompt.share_min_labeled)
+    return {
+        "window_start": pack["window"]["start"],
+        "window_end": pack["window"]["end"],
+        "pack_json": canonical_json(prompt_view_v3(pack, trend_days)),
+        "trend_levels_json": canonical_json(levels),
+    }
+
+
 # Each view supplies every value its versions' user template reads (D054); a version selects
 # one with "view" in its config.json (absent = 1)
-VIEWS = {1: _view_1_values, 2: _view_2_values}
+VIEWS = {1: _view_1_values, 2: _view_2_values, 3: _view_3_values}
 
 
 def request_sha256(request: dict[str, Any]) -> str:
