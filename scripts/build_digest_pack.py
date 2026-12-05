@@ -36,6 +36,7 @@ from src.digest.pack import (  # noqa: E402
     build_pack,
     content_hash,
     render_pack,
+    window_start,
 )
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -93,7 +94,7 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
         days = DEFAULT_WINDOW_DAYS if args.days is None else args.days
         if days < 1:
             parser.error("--days must be at least 1")
-        args.start = args.end - timedelta(days=days - 1)
+        args.start = window_start(args.end, days)
     if args.start > args.end:
         parser.error(f"--start {args.start} is after --end {args.end}")
     if args.min_n < 1 or args.top_evidence < 1:

@@ -24,9 +24,12 @@ neither license covers them.
 
 ## Shipping a post
 
-1. Draft in `social/drafts/`.
+1. Draft in `social/drafts/`. For a digest, the `sustainability-review` skill does this and the
+   claim check, and prints the rest of this list (#313, D056).
 2. Move the finished post into `posts/` on a feature branch, with its OG card (below).
-3. Run the humanizer pass as its own commit, and set `humanizer_pass`.
+3. Run the humanizer pass as its own commit, and set `humanizer_pass`. For a digest, then re-run
+   `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json`
+   and get exit 0: the pass can bring back a quote whose excerpt does not name its brand.
 4. Check every claim against its source, and set `claims_verified` to that date.
 5. Open a PR. The guards below run on it.
 6. Squash-merge. `pages-sync` publishes from `main`.

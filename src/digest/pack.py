@@ -50,6 +50,12 @@ DEFAULT_WINDOW_DAYS = 14  # the scorecard's default period (decision 3)
 DEFAULT_TREND_DAYS = (90,)  # decision 5, settled from the back-issue packs (#312, D054)
 DEFAULT_MIN_N = 5  # judged articles for a per-brand share; the digest also gates trend rows on it (D054)
 DEFAULT_TOP_EVIDENCE = 3
+
+
+def window_start(end: date, days: int) -> date:
+    """The first day of a ``days``-long window ending ``end`` inclusive: the one window arithmetic
+    the pack script and the predecessor check share (#313)."""
+    return end - timedelta(days=days - 1)
 SNAPSHOT_PERIOD_DAYS = 14  # scorecard snapshots read for rank movement
 FLOAT_DIGITS = 6
 SIMILARITY_DIGITS = 4

@@ -4003,3 +4003,104 @@ implementation's edges.
 **Consequences.** No series reset: a non-first post cannot say `none` (a schema break that needs
 one is its own decision and field). A published issue cannot be withdrawn without breaking the
 chain. #314's PR, which adds the first post and its pack, is the check's first live run.
+
+## D056: The Sustainability-Review Skill Runs One Issue; Quotes Must Name Their Brand, the Predecessor Comes From main, the Claim Check Is Advisory (#313)
+
+**Context.** #313 adds `.claude/skills/sustainability-review/SKILL.md`, which runs one issue of the
+series from window to the post PR, and asks that the owner check every quoted excerpt and that an
+excerpt not naming its brand is never quoted (#119: excerpts are checked for provenance, never for
+category relevance). A read-only check of the v0.2.1 back-issue drafts found quotes taken from
+excerpts that name no brand ("The sportswear company has also announced layoffs…" under Nike). The
+plan-time architect review (approve with changes, one blocking finding) settled the edges below;
+the owner approved the plan and chose the paraphrase rule.
+
+**Decision.**
+1. **The quote rule.** A quote passes only when it is verbatim (after normalizing case, quote,
+   apostrophe and dash characters, whitespace and edge punctuation; segments split at an ellipsis
+   must all lie in one excerpt) in an excerpt of an article its paragraph links, and that excerpt
+   is stored under a brand B that both the excerpt and the paragraph name (`brand_match`
+   patterns, `src/digest/claims.py`). Naming the brand is a proxy for "about the brand": it also
+   rejects correct quotes in the company's own voice. A failing quote is removed; a paraphrase
+   without quotation marks may replace it only after the owner confirms in the source article which
+   company is meant, otherwise the claim is dropped. The check cannot see paraphrases. An unmatched
+   span under `QUOTE_MIN_WORDS` is listed unchecked rather than reported (scare quotes). The rule
+   holds on what ships because the post-PR checklist re-runs the check on the post after the
+   humanizer commit; enforcing it in CI on committed digest posts is #335.
+2. **The predecessor comes from `origin/main`'s tree.** `scripts/digest_issue.py predecessor`
+   takes the latest pack committed under `data/digest_packs/` there: on a `main` that passes
+   D055's check, that is the latest digest post's pack, so posts are not parsed. A failed fetch is a
+   refusal, never a fallback to a stale ref; an entry that is not a regular file, a `.json` not named
+   `<window.end>.json`, a pack failing `check_pack`, and a new window not starting after the pack's
+   end are refused. The copy is written to `data/digest_packs/drafts/main-<its window end>.json`,
+   named for itself so the post PR cannot copy it as the new issue's pack. Its `min_n` and trend
+   lengths are the new pack's defaults; the owner may override them explicitly (view 2 does not
+   require them equal, D054 §4). The window arithmetic is `src.digest.pack.window_start`, shared
+   with `build_digest_pack.py`.
+3. **The claim check has two halves.** The deterministic half is links and quotes (1). Numbers,
+   attributions and qualifiers go to one fresh read-only reader given the working copy and the
+   request input the draft was made from (`digest_issue.py check --write-input`, rebuilt and
+   checked as `draft_digest.py --from-draft` does), not the whole pack, since the prompt's rule is
+   "nothing from outside the input". Its findings are shown to the owner; the working copy changes
+   only for findings the owner accepts. The raw draft is never edited.
+4. **One go/no-go, on the built pack.** The skill builds the pack once and the owner decides on that
+   file's printed summary and `content_sha256`, so the pack approved is the pack drafted.
+
+**Consequences.** Removing quotes by hand each issue is manual work the prompt could avoid: a
+proposal on #331 marks each excerpt's `names_brand` in the prompt view (a view 3 or a flag only
+v0.2.2+ reads, so earlier versions' request hashes stay pinned), reusing `claims.names_brand`; the
+skill's check stays as the guard either way. `predecessor` switches to #334's strict pack reader
+when it lands.
+
+**Amendment (owner, during #313's back-issue run).** The owner could not open the source articles
+to confirm a paraphrase and asked for an explicit validation step. `digest_issue.py check --context`
+reads each flagged quote's article from `articles.full_content` and prints the passage around the
+excerpt and the mention of the brand nearest it, preferring one in the excerpt's own paragraph
+(`claims.excerpt_context`). It shows evidence and decides nothing: in the run that prompted it, a
+quote from Under Armour's CISO named the company nearby and was still general advice, which the owner
+dropped.
+
+**Amendment 2 (§5, owner, after the code review's scope ruling).** The review found the check
+failing open: it verified only the quotes and links it recognized, so a stray straight quote, a
+quote wrapped across lines, a blockquote, a reference or bare link, or a model-written footer let
+an unchecked quote through, and a substring match let an altered figure pass. The ruling (owner
+accepted) keeps the regex extraction and makes it fail closed rather than adding a Markdown parser,
+which would fix links only and treats quotes as text:
+1. **Residue.** After verified links and quotes are masked out, any quote mark other than an
+   apostrophe (straight or curly double, curly single), URL, link syntax or blockquote line left in
+   a paragraph is an `unparsed` finding; an odd number of straight double quotes in a paragraph is
+   one, since pairing is ambiguous. Quotes pair within a paragraph, across line breaks. Only the
+   last methods footer is stripped; an earlier one is reported. CRLF is read as LF.
+2. **Whole words, in order.** A quote matches an excerpt as a run of whole words, after
+   normalizing, with `$`, `%` and `#` kept; ellipsis segments match in order without overlap.
+3. **Straight single quotes** are not checked by the code (they cannot be told from apostrophes
+   cheaply); the claim-check reader reports any quotation in them.
+4. **A post records its pack.** On a post, `check` reads `digest_pack_sha256` from the YAML
+   frontmatter and refuses when it is missing or differs from `--pack`'s hash.
+5. **`--context`** also covers a quote matched only in an article its paragraph does not link; an
+   unmatched quote has no excerpt to show, so a paraphrase of it needs the source article.
+`predecessor` fetches with an explicit refspec, so `origin/main` is updated whatever the remote's
+configured refspec is. Every edit the skill makes to the working copy, from any part of the claim
+check, is one the owner accepted.
+
+**Amendment 3 (owner, after the review's second round).** Round 2 found the residue check blind
+inside the spans it masked, and the owner accepted the architect's ruling:
+1. **Two scans.** URLs, link syntax, raw HTML tags (`<` before a letter, `/`, `!` or `?`), HTML
+   entities (any, so `&amp;` too) and blockquote lines (also in a list item) are looked for on the
+   paragraph with only inline-link targets blanked, so nothing hides inside a quote or link text,
+   and this scan runs even when quote pairing failed. Quote marks (straight and curly double, curly
+   single, « » „ ‟ ＂ ″) are looked for with the extracted quotes masked out.
+2. **Straight quotes pair by how they read.** An opening mark follows the start, whitespace, a
+   bracket, a dash or an emphasis marker and precedes a non-space; a closing mark follows a
+   non-space and precedes the end, whitespace, punctuation, a bracket or an emphasis marker. A mark
+   that reads as both or neither, or a sequence that does not alternate opening and closing, is
+   unparsed. An inch mark (`27"`) is refused; a quote opening on a figure ("100 percent …") pairs.
+3. **A leading sign before a digit is kept** ("-3%" does not match "3%"); U+2212 reads as `-`.
+4. **A post's `digest_pack_sha256` written twice is refused** (Jekyll reads the last).
+Deferred, as recorded gaps: a figure in parentheses (`(5%)` matches `5%`; numbers are the
+claim-check reader's); a curly apostrophe used as an opening quote (the reader's, like straight
+single quotes); protocol-relative URLs need no rule of their own (they become links only through
+HTML or `](`, both reported); Liquid and kramdown syntax are outside a quote and link check
+(#337). The owner directed one more fresh review of this fix, beyond the usual two rounds.
+5. **(Round 3, owner.)** Edge stripping keeps whatever starts a figure: a sign, a currency symbol
+   and a leading decimal point ("-$5 million" is not "$5 million", ".5%" is not "5%"). A closing
+   straight quote may also be followed by a dash or an ellipsis.
