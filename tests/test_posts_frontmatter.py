@@ -691,9 +691,11 @@ class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
         )
 
     def test_missing_enable_math_is_caught(self) -> None:
-        self._assert_complains(
-            self._mutated("enable_math: false\n", ""),
-            "missing field: enable_math",
+        problems = self._mutated("enable_math: false\n", "")
+        self._assert_complains(problems, "missing field: enable_math")
+        # Reported once, as missing: the line rule applies only to a post that has the line.
+        self.assertFalse(
+            [p for p in problems if "enable_math must be one unquoted line" in p], problems
         )
 
     def test_enable_math_must_be_the_literal_false(self) -> None:
