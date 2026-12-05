@@ -190,9 +190,9 @@ Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
 apply a finding automatically: an edit the owner did not accept would contaminate the
-raw-vs-shipped signal, and `claims_verified` is the owner's attestation. This covers 6a's link and
-unparsed findings too: put each to the owner (remove the link or text, fix its form, or replace a
-link with the pack article's URL), and edit only as ruled.
+raw-vs-shipped signal, and `claims_verified` is the owner's attestation. This covers 6a's link,
+unparsed and Jekyll syntax findings too: put each to the owner (remove the link or text, fix its
+form, rewrite the syntax, or replace a link with the pack article's URL), and edit only as ruled.
 
 ### 6c. The owner checks every quoted excerpt (AC: #313, #119)
 

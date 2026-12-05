@@ -4197,11 +4197,12 @@ failure with a site-wide consequence.
    the paragraph numbering strips, and the remedy is always to remove or rewrite, where an
    `unparsed` item is for the owner to rule on. Any hit makes `check` exit 1. `jekyll_syntax` takes
    no pack, so a CI check on committed posts (#335) can call it alone.
-4. **Detection, not escaping at publish time.** Wrapping a body in `{% raw %}` or setting
-   `render_with_liquid: false` would break the publisher's byte-for-byte copy of the body, does
-   nothing for kramdown, and would still publish text the model never meant to write.
-   `render_with_liquid: false` as a fixed frontmatter field is a possible later defense; it changes
-   the frontmatter contract and is not taken here.
+4. **Detection, not escaping at publish time.** Wrapping a body in `{% raw %}` would break the
+   publisher's byte-for-byte copy of the body. `render_with_liquid: false` is a frontmatter field
+   and leaves the body intact, but it changes the frontmatter contract (the publisher's transform
+   and `tests/test_posts_frontmatter.py`). Neither does anything for kramdown, and both would still
+   publish text the model never meant to write. `render_with_liquid: false` as a fixed frontmatter
+   field is a possible later defense and is not taken here.
 
 **Out of scope, each with its reason.** Footnotes and abbreviation definitions are already reported
 by the link residue's `]:`. Definition lists: no form seen in output. Emoji shortcodes such as
@@ -4209,7 +4210,15 @@ by the link residue's `]:`. Definition lists: no form seen in output. Emoji shor
 `enable_math: true` with `$…$` as inline math, so two dollar figures in one paragraph of a post
 render the text between them as math; back-issue drafts have such lines. That is a rendering
 setting, not content, and is fixed in the post frontmatter contract (`enable_math: false`), filed
-as #344, which blocks #314.
+as #344, which blocks #314. Header IDs (`## Heading {#id}`): kramdown removes the `{#…}` text and
+sets the heading's `id`; the effect is confined to the heading, and digest headings are the
+prompt's fixed section names. The end-of-block marker (`^` alone on a line): ends a block and drops
+that line; block structure, not attribute or extension syntax. Both are #346. Typographic
+conversions (`--`, `<<`, `...` to dashes, guillemets and an ellipsis): they change glyphs, not
+content. So the check's scope is stated by effect, not as everything Jekyll processes: Liquid,
+which executes and can fail the build, and the kramdown forms that hide or restyle content beyond
+their own characters (owner, after PR #345's round-1 scope ruling; the owner read #337's
+"attribute/extension syntax" as not including header IDs).
 
 **Consequences.** The skill's step 6a lists the new finding. CI enforcement on committed posts is
 still #335.

@@ -527,12 +527,12 @@ class TestJekyllSyntax:
             assert result.jekyll_syntax == hits and not result.clean, body
 
     def test_inside_a_quote_link_text_and_link_target(self):
-        for body in (
-            f'Nike [said]({NIKE_URL}) "has also {{{{ x }}}} announced layoffs".',
-            f"Nike [said {{% if x %}} so]({NIKE_URL}).",
-            "Nike [said](https://example.com/{{y}}) so.",
+        for body, token in (
+            (f'Nike [said]({NIKE_URL}) "has also {{{{ x }}}} announced layoffs".', "{{"),
+            (f"Nike [said {{% if x %}} so]({NIKE_URL}).", "{%"),
+            ("Nike [said](https://example.com/{{y}}) so.", "{{"),
         ):
-            assert [h.token for h in jekyll_syntax(_draft(body))][:1] in (["{{"], ["{%"]), body
+            assert [h.token for h in jekyll_syntax(_draft(body))] == [token], body
 
     def test_inside_an_html_comment_and_the_footer(self):
         assert [h.token for h in jekyll_syntax(_draft("<!-- {% include x %} -->\n\nText."))] == ["{%"]
@@ -549,10 +549,26 @@ class TestJekyllSyntax:
         assert [(h.line, h.token) for h in hits] == [(9, "{{"), (9, "{%")]
         assert hits[0].text == "Second {{ x }} and {% y %}."
         assert [(h.line, h.token) for h in jekyll_syntax(text.replace("\n", "\r\n"))] == [(9, "{{"), (9, "{%")]
+        # Recognizing the CRLF frontmatter is what keeps its values out of the scan
+        assert jekyll_syntax('---\r\ntitle: "{{ x }}"\r\n---\r\n\r\nText.\r\n') == []
 
     def test_an_empty_frontmatter_is_not_body(self):
         assert [h.line for h in jekyll_syntax("---\n---\n\n{{ x }}\n")] == [4]
+        # Unrecognized, the empty block's opener would pair with the later "---" and hide the hit
+        assert [(h.line, h.token) for h in jekyll_syntax("---\n---\n\n{{ a }}\n---\n")] == [(4, "{{")]
         assert strip_frontmatter_and_footer("---\n---\n\nText.\n").strip() == "Text."
+
+    def test_hits_on_several_lines_are_all_reported(self):
+        assert [(h.line, h.token) for h in jekyll_syntax("A {{ x }}.\n\nB {: y}.\n")] == [(1, "{{"), (3, "{:")]
+
+    def test_check_draft_scans_comments_and_the_footer(self):
+        # The only hits are in an HTML comment (line 5) and the methods footer (line 11), which the
+        # quote and link check strips: check_draft must scan the text before stripping
+        text = _draft("<!-- {% include x %} -->\n\nText.").replace("*Methods.*", "*Methods.* {{ site.url }}")
+        result = check_draft(text, PACK)
+        assert [(h.line, h.token) for h in result.jekyll_syntax] == [(5, "{%"), (11, "{{")]
+        assert not result.unparsed and not result.quotes and not result.unknown_links
+        assert not result.clean
 
     def test_no_frontmatter_counts_from_line_1(self):
         assert [h.line for h in jekyll_syntax("A.\n{% x %}\n")] == [2]

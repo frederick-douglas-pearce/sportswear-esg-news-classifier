@@ -254,6 +254,13 @@ class TestCheck:
         out = capsys.readouterr().out
         assert "1 Jekyll syntax" in out and "SYNTAX (line 7) Liquid tag {%" in out
 
+    def test_liquid_only_in_an_html_comment_is_a_finding(self, raw_draft, tmp_path, capsys):
+        _, pack_path = raw_draft("Body.")
+        sha = json.loads(pack_path.read_text())["content_sha256"]
+        post = self._post(tmp_path, sha, body="<!-- {% include x.html %} -->\n\nNike cut jobs.")
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 1
+        assert "SYNTAX (line 7) Liquid tag {%" in capsys.readouterr().out
+
     def test_a_crlf_post_is_read_like_lf(self, raw_draft, tmp_path):
         _, pack_path = raw_draft("Body.")
         sha = json.loads(pack_path.read_text())["content_sha256"]

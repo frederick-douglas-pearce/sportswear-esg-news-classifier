@@ -13,16 +13,20 @@ pack it was drafted from, that
   link, an autolink, a bare URL, a titled link, a methods footer before the last) is reported as
   unparsed, for the owner to rule on (D056 amendments 2 and 3). URLs, tags and link syntax are
   looked for everywhere in the paragraph, inside quotes and link text too, and
-- nothing Jekyll would process as syntax reaches the post: a Liquid tag (``{{``, ``{%``), a kramdown
-  attribute list or extension (``{:``, ``{::``) or kramdown math (``$$``), looked for on every line
-  after the frontmatter, HTML comments and the methods footer included (Liquid runs inside a
-  comment), and reported by file line (#337, D058). It is never acceptable in a digest body, so it
-  is reported apart from the unparsed text the owner rules on.
+- no Liquid (``{{``, ``{%``), which Jekyll executes and which fails the site build when malformed,
+  and no kramdown syntax that hides or restyles content beyond its own characters (an attribute
+  list or extension, ``{:`` or ``{::``, and math, ``$$``) reaches the post. These are looked for on
+  every line after the frontmatter, HTML comments and the methods footer included (Liquid runs
+  inside a comment), and reported by file line (#337, D058). They are never acceptable in a digest
+  body, so they are reported apart from the unparsed text the owner rules on.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
-parentheses ("(5%)" matches "5%"; numbers are the reader's). Single-dollar MathJax math, footnotes,
-definition lists and emoji shortcodes are not checked here (D058).
+parentheses ("(5%)" matches "5%"; numbers are the reader's). Other forms Jekyll or kramdown
+process are not checked here (D058): single-dollar MathJax math (#344), footnotes and
+abbreviation definitions (the link residue's ``]:`` reports them), definition lists, emoji
+shortcodes, header IDs (``{#id}``) and the end-of-block marker (``^``) (#346), and typographic
+conversions.
 
 The second rule is a proxy for "the excerpt is about the brand it is credited to": an excerpt that
 says "the sportswear company" does not name it, even when the article means that brand, and
@@ -224,8 +228,10 @@ class DraftCheck:
 
 def _body(text: str) -> tuple[int, str]:
     """Everything after the frontmatter block, line endings as ``\\n``, and the 1-based file line
-    it starts on. A frontmatter block opens with ``---`` on the first line and closes at the next
-    ``---`` line, which may be the second (an empty block)."""
+    it starts on. A frontmatter block opens with ``---\\n`` at the start of the text and closes at the
+    next ``\\n---\\n``, which may follow it directly (an empty block); a closing ``---`` with
+    trailing spaces or at the end of the text without a newline is not recognized, and the whole
+    text is then body."""
     text = text.replace("\r\n", "\n")
     if text.startswith("---\n"):
         end = text.find("\n---\n", 3)

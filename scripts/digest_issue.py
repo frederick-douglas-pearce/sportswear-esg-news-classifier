@@ -16,10 +16,10 @@ defaults.
 pack. It refuses a pack whose hash does not match the `digest_pack_sha256` the file records: a raw
 draft's or working copy's JSON frontmatter, or a post's YAML frontmatter, where the field is
 required. It also reports Liquid tags, kramdown attribute lists and extensions, and `$$` math
-anywhere after the frontmatter, by file line (#337). `--write-input` also writes the request
-the raw draft was made from, its system prompt and its user message (rebuilt as `draft_digest.py --from-draft` rebuilds it), for the claim-check
-reader, which needs the rules to tell wording they require from a claim; it refuses an existing
-file, so it can never replace the raw draft. `--context` reads the article text of each quote whose
+anywhere after the frontmatter, by file line (#337). `--write-input` also writes the request the
+raw draft was made from, its system prompt and its user message (rebuilt as `draft_digest.py
+--from-draft` rebuilds it), for the claim-check reader, which needs the rules to tell wording they
+require from a claim; it refuses an existing file, so it can never replace the raw draft. `--context` reads the article text of each quote whose
 excerpt does not name its brand or that matched only an article the paragraph does not link, and
 prints the passage around the excerpt and the nearest mention of the brand, the evidence the owner
 needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
