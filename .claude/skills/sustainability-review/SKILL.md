@@ -156,11 +156,19 @@ the input", so a number the prompt never saw must not pass because the pack hold
   apostrophe (6a checks neither), any figure whose sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
+- Where the input marks excerpts (`"names_brand"`, view 3, D057): list every sentence that draws
+  on an excerpt marked `names_brand: false` and credits its content to the brand (makes the brand
+  the one who acted or said it), and every sentence that copies such an excerpt's wording without
+  quotation marks. Each is a paraphrase the check cannot see; it needs the owner's confirmation of
+  which company the passage is about (6c step 2, D056 §1) before it stays.
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.
 
-Show its findings to the owner.
+Show its findings to the owner. Put each brand-credited paraphrase it lists to the owner as in 6c
+step 2 (`check --context` shows a flagged quote's passage only, so for a paraphrase the owner
+decides from the source article); the owner keeps it, rewrites it with the excerpt's own subject,
+or drops it.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
 apply a finding automatically: an edit the owner did not accept would contaminate the

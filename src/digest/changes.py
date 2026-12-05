@@ -1,5 +1,6 @@
-"""What the digest prompt reads from a pack: the trend changes between two issues (view 1, D053)
-or the trend window's current levels (view 2, D054).
+"""What the digest prompt reads from a pack: the trend changes between two issues (view 1, D053),
+the trend window's current levels (view 2, D054), or those levels with each excerpt marked by
+whether it names the brand it is stored under (view 3, D057).
 
 The series rule is that the prompt receives numbers and never computes them (D052). Comparing
 the previous issue's trend table with this one's, deciding which rows clear the minimum n, and
@@ -18,6 +19,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from src.digest.claims import names_brand
 from src.digest.pack import content_hash
 
 # The pack schema versions this module reads (D052)
@@ -131,6 +133,29 @@ def prompt_view_v2(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     trend = view["trends"][str(trend_days)]
     for key in V2_TREND_FIELDS_DROPPED:
         trend.pop(key, None)
+    return view
+
+
+def prompt_view_v3(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
+    """View 3's pack: ``prompt_view_v2`` with each excerpt marked, and no pre-dedup sentiment split.
+
+    Each excerpt string becomes ``{"text": ..., "names_brand": ...}``, in the same order;
+    ``names_brand`` is ``claims.names_brand``, the excerpt half of the quote check (D056 §1), so the
+    flag is true exactly when that half passes for the brand the excerpt is stored under.
+    ``esg_share.numerator_tuples_by_sentiment`` is left out: it is counted before near-duplicate
+    removal and can disagree with the deduplicated counts in the same post (D054 §7, #331).
+    """
+    view = prompt_view_v2(pack, trend_days)
+    for article in view.get("articles", []):
+        for brand, categories in (article.get("brands") or {}).items():
+            for entry in categories.values():
+                entry["excerpts"] = [
+                    {"text": text, "names_brand": names_brand(text, brand) is not None}
+                    for text in entry.get("excerpts") or []
+                ]
+    esg_share = view.get("esg_share")
+    if isinstance(esg_share, dict):
+        esg_share.pop("numerator_tuples_by_sentiment", None)
     return view
 
 

@@ -29,6 +29,15 @@
         "author": "system",
         "status": "production"
       }
+    },
+    "v0.2.2": {
+      "created_at": "2026-12-05T00:00:00Z",
+      "commit_message": "Fix v0.2.1's known gaps and quote only excerpts that name their brand (#331, D057)",
+      "description": "View 3: view 2 with each excerpt marked by whether it names the brand it is stored under (claims.names_brand) and without the 14-day share's pre-dedup sentiment split. Quotes only excerpts that name their brand, in a paragraph naming that brand; describes the others in its own words without making the brand the actor. Fixes rule 1's exceptions, the brand share's judged-articles gate and a null trend-window share. Same model and settings.",
+      "tags": {
+        "author": "system",
+        "status": "candidate"
+      }
     }
   }
 }

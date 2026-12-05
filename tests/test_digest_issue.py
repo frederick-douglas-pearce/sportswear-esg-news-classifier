@@ -167,11 +167,12 @@ def raw_draft(tmp_path):
     pack_path = tmp_path / "pack.json"
     pack_path.write_text(render_pack(_pack_with_article()), encoding="utf-8")
 
-    def make(body):
+    def make(body, version=None):
         out = tmp_path / "draft.raw.md"
         out.unlink(missing_ok=True)
         code = draft_digest.main(
-            ["--pack", str(pack_path), "--max-cost", "5", "-o", str(out)],
+            ["--pack", str(pack_path), "--max-cost", "5", "-o", str(out)]
+            + (["--version", version] if version else []),
             client_factory=lambda: _client(_response(body)), now=NOW, credentials=lambda: True,
         )
         assert code == 0
@@ -258,6 +259,13 @@ class TestCheck:
         assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(target)]) == 0
         text = target.read_text(encoding="utf-8")
         assert ARTICLE_URL in text and "2026-11-19" in text
+
+    def test_write_input_of_a_view_3_draft_carries_the_excerpt_marks(self, raw_draft, tmp_path):
+        draft, _ = raw_draft("Body.", version="v0.2.2")
+        target = tmp_path / "input.txt"
+        assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(target)]) == 0
+        text = target.read_text(encoding="utf-8")
+        assert '"names_brand":true' in text.replace(" ", "")
 
     def test_write_input_refuses_when_the_draft_no_longer_regenerates(self, raw_draft, tmp_path):
         draft, _ = raw_draft("Body.")
