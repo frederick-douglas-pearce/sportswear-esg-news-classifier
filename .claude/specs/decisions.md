@@ -4225,7 +4225,7 @@ still #335.
 
 ## D059: Every Series Post Sets `enable_math: false`, Checked as One Literal Line (#344)
 
-**Date:** 2026-12-06. **Status:** accepted (owner approved the plan); implemented with #344.
+**Date:** 2026-12-05. **Status:** accepted (owner approved the plan); implemented with #344.
 
 **Context.** The Pages site sets `enable_math: true`, and `_includes/scripts.liquid` loads MathJax
 (inline delimiter `$…$`) on a page unless `page.enable_math != false` fails. A `layout: post` page
@@ -4242,13 +4242,24 @@ one paragraph of a digest would render the text between them as math (D058's out
 3. The publisher is unchanged: the field is not in `DROP_FIELDS`, so it is copied like any other
    published field. Not publisher-injected, which would break "published = source minus
    `DROP_FIELDS`".
-4. AC3's dry-run check: the CLI's `--dry-run` against a Pages tree seeded with the expected bytes
+4. **The field governs the post's own page only.** The title is also rendered on `/blog/`
+   (`_pages/blog.md`), the archive pages (`_layouts/archive.liquid`) and the related-posts list on
+   every other post's page (`_includes/related_posts.liquid`), and the description on `/blog/`; there
+   MathJax follows the site default. So `check_post` refuses any `$` in `title` or `description`
+   (one `$` too: a title and a description can be shown together, and the owner can write USD). A
+   content rule, unlike the field; it is the one defense this repo controls that covers every page.
+   No issue in the Pages repo to turn MathJax off on `/blog/`: the page is shared with the other
+   series, and the related-posts lists would stay exposed (owner, after PR #347's round-1 scope
+   ruling).
+5. AC3's dry-run check: the CLI's `--dry-run` against a Pages tree seeded with the expected bytes
    (the fixture minus its three stripped lines) reports the post `unchanged`; the negative control (a
    seed without the field reports `CHANGED`) runs in-process through `run(..., pages_owner=…)`, since
-   on the CLI a differing seed reaches the shared-namespace guard, which needs a git checkout.
+   on the CLI a differing seed reaches the shared-namespace guard, which needs a git checkout with a
+   sync commit, a fixture this test does without.
 
 **Architect review (approve with changes, 0 blocking).** Adopted: the CLI `CHANGED` companion
-cannot work and moves in-process (I1); the rule covers duplicate keys (I2); expected bytes derived
+would need a git-initialized Pages fixture with a sync commit, so it moves in-process (I1); the rule covers duplicate keys (I2); expected bytes derived
 from the fixture by literal removals (m3); `posts/README.md`'s "Adding a field" names the publisher
 test's `published` set (m4); the README states the boundary (client-side `$…$` only; kramdown `$$`
-is #337's check; `layout: post` only) (m5).
+is #337's check on digests; `layout: post` only) (m5). Decision 4 came from PR #347's code review: a
+scope ruling found the listing pages, and the owner put the `$` rule in this change.

@@ -85,9 +85,15 @@ filename.
 sets `enable_math: false` (`_includes/scripts.liquid`), and MathJax reads text between two `$` signs
 as inline math, so a paragraph with two dollar figures would render the words between them as math.
 The contract takes exactly one line, `enable_math: false`, unquoted: a quoted `"false"` is a string to
-Jekyll and MathJax loads. There is no opt-in; a post that needs math changes the contract. The field
-works because posts use `layout: post` (the distill layout ignores it), and it stops only that
-in-browser typesetting: kramdown's `$$` math is reported by the digest check (#337).
+Jekyll and MathJax loads. There is no opt-in; a post that needs math changes the contract.
+
+The field governs the post's own page only, and only because posts use `layout: post` (the distill
+layout ignores it). The title is also shown on `/blog/`, the archive pages and other posts'
+related-posts lists, and the description on `/blog/`, where MathJax follows the site default. So the
+contract refuses any `$` in `title` or `description`: write `USD 2B`, not `$2B`. The field stops only
+MathJax's in-browser typesetting: kramdown's `$$` math is a different thing, reported in a digest's
+body by `scripts/digest_issue.py check` (#337), which the skill runs by hand; it is not yet in CI
+(#335), and the launch post is not checked.
 
 **A `digest` post also carries its provenance** (#312, D053), required on `digest` posts only
 and refused on the `launch` post:

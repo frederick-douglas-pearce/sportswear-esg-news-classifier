@@ -87,6 +87,11 @@ _REQUIRED_FIELDS = frozenset({
 # to Jekyll, which loads MathJax. No opt-in: a series post that needs math changes the contract.
 _ENABLE_MATH_LINE = "enable_math: false"
 
+# `enable_math: false` governs the post's own page only. The title is also shown on /blog/, the
+# archive pages and other posts' related-posts lists, and the description on /blog/, where
+# MathJax follows the site default; so neither field may hold a `$` at all (#344, D059).
+_NO_DOLLAR_FIELDS = ("title", "description")
+
 # Required on a `digest` post only, and absent on a `launch` post (#312, D053): the digest's
 # provenance (prompt version, model, the trend table's length in days, and the content_sha256
 # of the issue's pack and of the previous issue's pack, or `none` for the first issue). With
@@ -277,6 +282,12 @@ def check_post(filename, text):
             "enable_math must be one unquoted line %r (MathJax reads `$...$` as math), got %r"
             % (_ENABLE_MATH_LINE, math_lines)
         )
+    for key in _NO_DOLLAR_FIELDS:
+        if key in fields and "$" in str(fields[key]):
+            problems.append(
+                "%s must not contain `$`: it is shown on site pages where MathJax reads "
+                "`$...$` as math (write USD), got %r" % (key, fields[key])
+            )
 
     if "tags" in fields and isinstance(fields["tags"], list):
         kinds = sorted(set(fields["tags"]) & _KIND_TAGS)
@@ -702,6 +713,23 @@ class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
                     self._mutated("claims_verified: 2026-12-15\n", "claims_verified: 2026-12-15\n" + later),
                     "enable_math must be one unquoted line",
                 )
+
+    def test_a_dollar_sign_in_the_title_or_description_is_caught(self) -> None:
+        # One `$` is refused, not only a pair: a title and a description can be shown
+        # together, and the rule is one character to check.
+        for old, new, key in (
+            ('title: "Introducing', 'title: "$2B and $300M: Introducing', "title"),
+            ('title: "Introducing', 'title: "$2B: Introducing', "title"),
+            ('description: "A biweekly', 'description: "A $5 biweekly', "description"),
+        ):
+            with self.subTest(new=new):
+                self._assert_complains(self._mutated(old, new), "%s must not contain `$`" % key)
+
+    def test_a_dollar_sign_in_the_body_is_not_this_rule(self) -> None:
+        # The rule reads title and description only. A `$` in the body is a rendering matter
+        # `enable_math: false` handles on the post page.
+        problems = check_post(_GOOD_STEM, _GOOD.replace("Body.", "Revenue of $5.2 billion and $300 million.", 1))
+        self.assertEqual(problems, [])
 
     def test_typod_field_name_is_caught(self) -> None:
         # The case a containment check would miss: the real field goes absent while a

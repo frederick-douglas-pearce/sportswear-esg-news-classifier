@@ -4,9 +4,9 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
-### 2026-12-06: Series posts turn MathJax off (#344, D059)
+### 2026-12-05: Series posts turn MathJax off (#344, D059)
 
-Every post under `posts/` now carries `enable_math: false`, a required field in the frontmatter contract (`tests/test_posts_frontmatter.py`). The Pages site loads MathJax unless a page sets it, and MathJax reads the text between two `$` signs as inline math, so a digest paragraph with two dollar figures would have rendered as math. The contract takes exactly one unquoted `enable_math: false` line: a quoted `"false"` (a string to Jekyll), another spelling, or a second `enable_math` line is refused. There is no opt-in. The publisher copies the field unchanged; `tests/test_publish_dry_run.py` checks with `--dry-run` that the planned post keeps it.
+Every post under `posts/` now carries `enable_math: false`, a required field in the frontmatter contract (`tests/test_posts_frontmatter.py`). The Pages site loads MathJax unless a page sets it, and MathJax reads the text between two `$` signs as inline math, so a digest paragraph with two dollar figures would have rendered as math. The contract takes exactly one unquoted `enable_math: false` line: a quoted `"false"` (a string to Jekyll), another spelling, or a second `enable_math` line is refused. There is no opt-in. The field governs the post's own page only: the title also appears on `/blog/`, the archive pages and other posts' related-posts lists, and the description on `/blog/`, where MathJax stays on, so the contract also refuses any `$` in `title` or `description`. The publisher copies the field unchanged; `tests/test_publish_dry_run.py` checks with `--dry-run` that the planned post keeps it.
 
 ### 2026-12-05: Liquid and kramdown syntax in digest posts (#337, D058)
 
