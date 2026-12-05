@@ -100,6 +100,11 @@ class TestFunnelPanel:
         parsed = brief(card_pack(share={"judged_articles": 0, "labeled_judged_articles": 0, "share": None}))
         assert rows(parsed, 0)[2] == ["With ESG content", "none judged"]
 
+    def test_none_judged_follows_the_null_share_not_the_judged_count(self):
+        # Rule 7 keys on `esg_share.share` being null; the judged count is not consulted
+        parsed = brief(card_pack(share={"judged_articles": 5, "labeled_judged_articles": 0, "share": None}))
+        assert rows(parsed, 0)[2] == ["With ESG content", "none judged"]
+
     def test_a_zero_share_is_counts_not_none_judged(self):
         parsed = brief(card_pack(share={"judged_articles": 12, "labeled_judged_articles": 0, "share": 0.0}))
         assert rows(parsed, 0)[2] == ["With ESG content", "0 of 12"]
@@ -210,6 +215,13 @@ class TestBrief:
     def test_a_tampered_pack_is_refused(self):
         pack = card_pack()
         pack["funnel"]["collected"] = 999
+        with pytest.raises(DigestInputError, match="content_sha256"):
+            card_brief(pack, None)
+
+    def test_the_pack_hash_is_checked_before_anything_is_read(self):
+        # A tampered pack is refused for its hash even when a field the card reads first is bad
+        pack = card_pack()
+        pack["window"]["start"] = "not a date"
         with pytest.raises(DigestInputError, match="content_sha256"):
             card_brief(pack, None)
 
