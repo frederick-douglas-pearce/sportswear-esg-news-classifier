@@ -4199,8 +4199,8 @@ failure with a site-wide consequence.
    no pack, so a CI check on committed posts (#335) can call it alone.
 4. **Detection, not escaping at publish time.** Wrapping a body in `{% raw %}` would break the
    publisher's byte-for-byte copy of the body. `render_with_liquid: false` is a frontmatter field
-   and leaves the body intact, but it changes the frontmatter contract (the publisher's transform
-   and `tests/test_posts_frontmatter.py`). Neither does anything for kramdown, and both would still
+   and leaves the body intact, but it changes the frontmatter contract (a new field in the closed
+   field set `tests/test_posts_frontmatter.py` checks; the publisher copies it unchanged). Neither does anything for kramdown, and both would still
    publish text the model never meant to write. `render_with_liquid: false` as a fixed frontmatter
    field is a possible later defense and is not taken here.
 
