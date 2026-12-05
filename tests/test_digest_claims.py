@@ -459,3 +459,42 @@ class TestRoundThree:
             body = f'[A]({NIKE_URL}) said Nike "will cut 2% of its corporate workforce"{after}.'
             result = check_draft(_draft(body), PACK)
             assert result.unparsed == [] and [q.status for q in result.quotes] == [OK], after
+
+
+class TestAcceptanceGuards:
+    """Guards the acceptance gate's mutation pass found missing: each fails when its mechanism is
+    broken, not only when an outcome changes."""
+
+    def test_ellipsis_segments_may_not_reuse_the_same_words(self):
+        excerpt = "Nike will cut jobs in Ohio this year"
+        assert not segments_match([tokens("cut jobs"), tokens("jobs in Ohio")], excerpt)
+        assert segments_match([tokens("cut jobs"), tokens("in Ohio")], excerpt)
+        _, quote = _only(f'[A]({NIKE_URL}) said Nike "will cut 2% … 2% of its corporate workforce".')
+        assert quote.status == UNMATCHED
+
+    def test_a_quote_opened_after_a_bracket_dash_or_emphasis_pairs(self):
+        for opening in ("(", "—", "*"):
+            closing = {"(": ")", "—": "", "*": "*"}[opening]
+            body = f'[A]({NIKE_URL}) said Nike {opening}"will cut 2% of its corporate workforce"{closing}.'
+            result = check_draft(_draft(body), PACK)
+            assert result.unparsed == [] and [q.status for q in result.quotes] == [OK], opening
+
+    def test_a_mark_inside_a_word_reads_as_neither_and_is_refused(self):
+        body = f'[A]({NIKE_URL}) said Nike "will cut x"y today.'
+        result = check_draft(_draft(body), PACK)
+        assert result.quotes == []
+        assert [u.reason for u in result.unparsed] == [
+            "a straight double quote that reads as neither opening nor closing (or both)"
+        ]
+
+    def test_reference_link_syntax_without_a_url_is_a_finding(self):
+        assert _unparsed("Nike [cut jobs][1] this year.")
+        assert _unparsed("Nike cut jobs.\n\n[1]: /relative/path")
+
+    def test_brand_mentions_are_in_text_order(self):
+        from src.data_collection.brand_match import brand_mentions
+
+        text = "Anta Sports said. Then ANTA again, and anta once more, and Anta Sports last."
+        spans = brand_mentions(text, "Anta")
+        assert spans == sorted(spans) and len({s for s, _ in spans}) == 4
+        assert spans[0] == (0, 4) and spans[-1][0] == text.rindex("Anta")

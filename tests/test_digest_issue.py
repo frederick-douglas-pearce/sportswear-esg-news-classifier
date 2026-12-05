@@ -239,6 +239,12 @@ class TestCheck:
         assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 2
         assert "appears 2 times" in capsys.readouterr().err
 
+    def test_a_crlf_raw_draft_is_read_like_lf(self, raw_draft, tmp_path):
+        draft, _ = raw_draft(f'[Reuters reported]({ARTICLE_URL}) that Nike "will cut 1,000 jobs".')
+        crlf = tmp_path / "crlf.raw.md"
+        crlf.write_bytes(draft.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
+        assert digest_issue.main(["check", "--draft", str(crlf)]) == 0
+
     def test_a_crlf_post_is_read_like_lf(self, raw_draft, tmp_path):
         _, pack_path = raw_draft("Body.")
         sha = json.loads(pack_path.read_text())["content_sha256"]
