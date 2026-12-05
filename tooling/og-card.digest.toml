@@ -9,14 +9,14 @@
 #
 # Every count on the card is a pack field: the left panel is the window's funnel (digest prompt
 # rules 5 and 7), the right panel the trend window's category rows that reach the pack's min_n
-# (rule 6). The subhead's "about 50 sportswear brands" is this template's fixed description of
-# the series, the prompt's own wording, not a pack field. `src/digest/card.py` fills it; a prompt
+# (rule 6). The subhead's "about 50 sportswear and outdoor brands" is this template's fixed
+# description of the series, the prompt's own wording, not a pack field. `src/digest/card.py` fills it; a prompt
 # version that changes the share's wording or the trend gate updates that module too. The card's
 # figures are claims, checked with the rest of the post under `claims_verified`.
 
 [card]
 title = ["Sportswear Sustainability", "Review · {end}"]
-subhead = "ESG news on about 50 sportswear brands, {window}"
+subhead = "ESG news on about 50 sportswear and outdoor brands, {window}"
 series_mark = "Sportswear Sustainability Review"
 
 [[panel]]

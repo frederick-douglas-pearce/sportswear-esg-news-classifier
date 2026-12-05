@@ -12,9 +12,9 @@ card cannot show a count the post does not:
   the post's trends section uses. A row below it is left blank; when no row reaches it, the panel
   says so.
 
-The subhead's "about 50 sportswear brands" is the template's fixed description of the series (the
-prompt's own wording), not a pack field. The trend table must be the post's (`digest_trend_days`):
-a pack can hold several.
+The subhead's "about 50 sportswear and outdoor brands" is the template's fixed description of the
+series (the prompt's own wording), not a pack field. The trend table must be the post's
+(`digest_trend_days`): a pack can hold several.
 
 Deterministic: the same pack, arguments and template give the same bytes (no date or locale is
 read). A prompt version that changes rule 7's share wording or the trend gate updates this module
@@ -148,7 +148,7 @@ def card_brief(pack: dict[str, Any], trend_days: int | None, template: str | Non
     header = (
         f"# OG-card brief generated from digest pack {pack['content_sha256']} "
         f"({days}-day trend table) by scripts/digest_issue.py card (#343).\n"
-        "# Regenerate rather than edit: every count is a pack field.\n\n"
+        "# Regenerate rather than edit: every count in the panels is a pack field.\n\n"
     )
     body = text[text.index("[card]"):]
     if "{" in body:

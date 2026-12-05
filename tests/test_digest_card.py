@@ -46,7 +46,7 @@ def card_pack(categories=None, share=None, trend_days=(90,), min_n=5, **funnel):
 
 GOLDEN_BODY = """[card]
 title = ["Sportswear Sustainability", "Review · Dec 3, 2026"]
-subhead = "ESG news on about 50 sportswear brands, Nov 20 – Dec 3, 2026"
+subhead = "ESG news on about 50 sportswear and outdoor brands, Nov 20 – Dec 3, 2026"
 series_mark = "Sportswear Sustainability Review"
 
 [[panel]]
@@ -176,7 +176,7 @@ class TestBrief:
     def test_title_and_subhead_name_the_window(self):
         card = brief(card_pack())["card"]
         assert card["title"] == ["Sportswear Sustainability", "Review · Dec 3, 2026"]
-        assert card["subhead"] == "ESG news on about 50 sportswear brands, Nov 20 – Dec 3, 2026"
+        assert card["subhead"] == "ESG news on about 50 sportswear and outdoor brands, Nov 20 – Dec 3, 2026"
         assert card["series_mark"] == "Sportswear Sustainability Review"
 
     def test_a_window_crossing_a_year_names_both_years(self):
@@ -189,7 +189,7 @@ class TestBrief:
         assert card_brief(pack, None).splitlines()[:3] == [
             f"# OG-card brief generated from digest pack {pack['content_sha256']} "
             "(90-day trend table) by scripts/digest_issue.py card (#343).",
-            "# Regenerate rather than edit: every count is a pack field.",
+            "# Regenerate rather than edit: every count in the panels is a pack field.",
             "",
         ]
 

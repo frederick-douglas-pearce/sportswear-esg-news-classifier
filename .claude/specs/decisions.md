@@ -4285,8 +4285,8 @@ category panel would show numbers the post itself does not report.
    reach `min_n`, using the post's own trend table (`--trend-days` equal to `digest_trend_days`).
 4. The digest brief is generated from the pack (`src/digest/card.py`, `digest_issue.py card`), from
    a template in `tooling/`; no brand count from `BRANDS` (the pack records none): the subhead's
-   "about 50 sportswear brands" is the template's fixed wording, the digest prompt's, not a pack
-   field. Right-panel values read "labeled items" (rule 6); `trend_levels`' per-brand share gate,
+   "about 50 sportswear and outdoor brands" is the template's fixed wording, the digest prompt's,
+   not a pack field. Right-panel values read "labeled items" (rule 6); `trend_levels`' per-brand share gate,
    which the card does not read, is passed as a constant.
 5. The launch brief is committed once, at `posts/images/sustainability-review-launch/og-card.toml`.
    AC3's samples are rendered, not committed.

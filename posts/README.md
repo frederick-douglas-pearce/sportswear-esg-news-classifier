@@ -180,8 +180,8 @@ and the series mark `Sportswear Sustainability Review`:
   `judged_articles`" (counts, never a percent; "none judged" when the share is null), and labeled,
   deduplicated (`dedup.after`, the issue's n). Right, `Trend window · <days> days · n ≥ <min_n>`
   (rule 6): each ESG category's deduplicated brand items, as "labeled items", only where they
-  reach the pack's `min_n`, the gate the post's trends section uses; a row below it is blank, and when none reaches it the panel
-  says so. The brief is generated, never hand-filled:
+  reach the pack's `min_n`, the gate the post's trends section uses; a row below it is blank, and
+  when none reaches it the panel says so. The brief is generated, never hand-filled:
 
   ```
   uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json \
@@ -192,11 +192,10 @@ and the series mark `Sportswear Sustainability Review`:
   not match, an existing `--out` without `--force`, and a pack holding several trend tables
   without `--trend-days`. **The card's figures are claims**, checked with the rest of the post
   under `claims_verified`; `digest_issue.py check` reads the post's markdown, not the card, and
-  checking a committed brief against its pack is #349. The subhead's "about 50 sportswear brands"
-  is the template's fixed description of the series (the digest prompt's wording), not a pack
-  field. The
-  card encodes the digest prompt's share wording (rule 7) and trend gate: a prompt version that
-  changes either updates `src/digest/card.py` too.
+  checking a committed brief against its pack is #349. The subhead's "about 50 sportswear and
+  outdoor brands" is the template's fixed description of the series (the digest prompt's
+  wording), not a pack field. The card encodes the digest prompt's share wording (rule 7) and
+  trend gate: a prompt version that changes either updates `src/digest/card.py` too.
 
 - **The launch post's card** has the same chassis and series mark, titled `Review` with no
   window end, and no pack figures:
