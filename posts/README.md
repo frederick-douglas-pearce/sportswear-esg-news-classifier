@@ -169,9 +169,34 @@ Inkscape must be on PATH; `uv` resolves Pillow from the renderer's PEP-723 heade
 `tooling/og-card.example.toml` documents the brief format. **Only `og-card.png` (1200×630) is
 committed**; `og-card.svg` and `og-card@2x.png` are intermediates `.gitignore` keeps out.
 
-`tooling/og-card-template.svg` is the chassis shared with the sibling series. **This series'
-specimen frame is not settled**: it is designed with the first issue (#314). Until then the
-renderer draws the two-panel specimen it was ported with.
+`tooling/og-card-template.svg` is the chassis shared with the sibling series (canvas, palette,
+wordmark, renderer code all unchanged). **This series' frame** (#343, D060) uses its two-panel
+specimen, four rows a panel, under the title `Sportswear Sustainability` / `Review · <window end>`
+and the series mark `Sportswear Sustainability Review`:
+
+- **A digest issue's card** shows the issue's figures, each one pack field worded as the post
+  states it. Left, `This issue`: articles collected (`funnel.collected`), judged sportswear
+  (`esg_share.judged_articles`), with ESG content as "`labeled_judged_articles` of
+  `judged_articles`" (counts, never a percent; "none judged" when the share is null), and labeled,
+  deduplicated (`dedup.after`, the issue's n). Right, `Trend window · <days> days · n ≥ <min_n>`:
+  each ESG category's deduplicated brand items, only where they reach the pack's `min_n`, the gate
+  the post's trends section uses; a row below it is blank, and when none reaches it the panel
+  says so. The brief is generated, never hand-filled:
+
+  ```
+  uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json \
+      --trend-days <the post's digest_trend_days> --out posts/images/<slug>/og-card.toml
+  ```
+
+  It fills `tooling/og-card.digest.toml` (`src/digest/card.py`) and refuses a pack whose hash does
+  not match, an existing `--out` without `--force`, and a pack holding several trend tables
+  without `--trend-days`. **The card's figures are claims**, checked with the rest of the post
+  under `claims_verified`; `digest_issue.py check` reads the post's markdown, not the card. The
+  card encodes the digest prompt's share wording (rule 7) and trend gate: a prompt version that
+  changes either updates `src/digest/card.py` too.
+
+- **The launch post's card** has the same frame and no pack figures:
+  `posts/images/sustainability-review-launch/og-card.toml`.
 
 ## Categories and tags
 

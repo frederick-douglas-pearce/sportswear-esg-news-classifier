@@ -12,10 +12,10 @@ wordmark -- is shared so the series read as the same author, and this repo's
 template is byte-identical to loop's; what differs per series is the *specimen
 frame* (sessions shows a terminal window, vote and loop show record panels).
 
-**This series' own specimen frame is not settled here.** The plan
-(`docs/ESG_DIGEST_SERIES.md` → Series shape) proposes a per-issue specimen such as
-the window's category mix, designed with the first issue (#314). What this
-file ports is the two-panel specimen machinery unchanged.
+This series' frame (#343, D060) uses the two-panel specimen unchanged: a digest
+issue's brief is generated from its data pack (`scripts/digest_issue.py card`,
+filling `tooling/og-card.digest.toml`), and `posts/README.md` -> Share cards
+describes it.
 
 Usage:
     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml

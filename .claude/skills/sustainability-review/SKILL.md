@@ -239,13 +239,18 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    `digest_model`, `digest_trend_days`, `digest_pack_sha256`, `digest_previous_pack_sha256`.
 3. Copy **this issue's** pack, `data/digest_packs/drafts/END.json`, to `data/digest_packs/END.json`
    (never a `main-*.json` file: that is the previous issue's pack).
-4. OG card at `posts/images/<slug>/og-card.png` from its brief.
+4. OG card at `posts/images/<slug>/og-card.png`: generate its brief from this issue's pack, with
+   the post's `digest_trend_days`, then render it and look at it (Inkscape on `PATH`):
+   `uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/END.json --trend-days <digest_trend_days> --out posts/images/<slug>/og-card.toml`,
+   then `uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml`. Commit the brief and
+   `og-card.png`. Regenerate the brief rather than editing it: every figure is a pack field.
 5. Humanizer pass as its own commit; set `humanizer_pass`.
 6. **Re-run the quote check on the post** after the humanizer commit, and get exit 0:
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/END.json`.
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash.
-7. The owner checks every claim against the pack and sets `claims_verified` to that date.
+7. The owner checks every claim against the pack, the card's figures included, and sets
+   `claims_verified` to that date.
 8. `npm run format:check`, then open the PR.
 9. Before merging, re-run `digest_issue.py predecessor --end END` against current `main`: two
    open post PRs would name the same predecessor, and the second to merge breaks the series check.

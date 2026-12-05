@@ -4263,3 +4263,42 @@ rule covers duplicate keys (I2); expected bytes derived from the fixture by lite
 test's `published` set (m4); the README states the boundary (client-side `$…$` only; kramdown `$$`
 is #337's check on digests; `layout: post` only) (m5). Decision 4 came from PR #347's code review: a
 scope ruling found the listing pages, and the owner put the `$` rule in this change.
+
+## D060: The Series OG Card States Pack Figures as the Post States Them (#343)
+
+**Date:** 2026-12-05. **Status:** accepted (owner approved the plan, fork A); implemented with #343.
+
+**Context.** Every post needs an OG card rendered from a TOML brief by `tooling/render-og-card.py`,
+and the series' specimen frame was not settled (#310). A figure on a card is a claim the post's
+readers see first, and `digest_issue.py check` reads only the post's markdown. Over the five
+back-issue draft packs, every 14-day per-category count was below the packs' `min_n`, so a 14-day
+category panel would show numbers the post itself does not report.
+
+**Decision (fork A).**
+1. The chassis (template, palette, wordmark, renderer code) is unchanged; the two-panel specimen
+   carries the series frame.
+2. Left panel: the window's funnel, each row one pack field in the post's wording (prompt rules 5
+   and 7): `funnel.collected`, `esg_share.judged_articles`, "`labeled_judged_articles` of
+   `judged_articles`" (counts, never a percent; `share: null` stated as none judged), and
+   `dedup.after`.
+3. Right panel: the trend window's category brand items from `trend_levels`, only for rows that
+   reach `min_n`, using the post's own trend table (`--trend-days` equal to `digest_trend_days`).
+4. The digest brief is generated from the pack (`src/digest/card.py`, `digest_issue.py card`), from
+   a template in `tooling/`; no brand count from `BRANDS` (the pack records none).
+5. The launch brief is committed once, at `posts/images/sustainability-review-launch/og-card.toml`.
+   AC3's samples are rendered, not committed.
+6. Card figures are checked under `claims_verified`. A series check comparing a committed
+   `og-card.toml`'s rows with its pack is a follow-up.
+
+**Architect review (2026-12-05): approve with changes.** Blocking, all adopted: B1 the card must
+read the post's trend table (a pack can hold 60- and 90-day tables); B2 the ESG share as counts in
+rule 7's wording, not a percent; B3 each left-panel row names one pack field (`funnel.skipped.judged`
+and `esg_share.judged_articles` differ; `dedup.after` is the issue's n). Important, all adopted: I1
+the launch brief at its final path, not a copy in `tooling/`; I2 samples rendered into a throwaway
+directory, not committed (the renderer writes beside its brief, so two briefs in `tooling/`
+overwrite each other); I3 no `len(BRANDS)` on the card; I4 the committed-brief check as a follow-up.
+Minor, adopted: the `n ≥ min_n` sublabel on every card, an "items" unit, `share_min_labeled`'s value
+documented, Pillow imported without `importorskip` in the test.
+
+**Coupling.** `card.py` encodes rule 7's share wording and the trend gate; a digest prompt version
+that changes either updates the card.

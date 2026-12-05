@@ -1,0 +1,36 @@
+# OG-card brief template for a Sportswear Sustainability Review digest issue (#343, D060).
+#
+# Not a brief: the {placeholders} are filled from the issue's data pack by
+#     uv run python scripts/digest_issue.py card --pack <pack> --trend-days <N> \
+#         --out posts/images/<slug>/og-card.toml
+# and the filled brief is rendered with
+#     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
+# Do not render this file: its placeholders are not TOML values.
+#
+# Every figure on the card is a pack field, worded as the post states it (digest prompt rules 5
+# and 7): the left panel is the window's funnel, the right panel the trend window's category
+# rows that reach the pack's min_n. `src/digest/card.py` fills it; a prompt version that changes
+# the share's wording or the trend gate updates that module too. The figures are claims, checked
+# with the rest of the post under `claims_verified`.
+
+[card]
+title = ["Sportswear Sustainability", "Review · {end}"]
+subhead = "ESG news on about 50 sportswear brands, {window}"
+series_mark = "Sportswear Sustainability Review"
+
+[[panel]]
+label = "This issue"
+sublabel = "{window_days} days"
+mono = true
+rows = [
+  ["Articles collected", "{collected}"],
+  ["Judged sportswear", "{judged}"],
+  ["With ESG content", "{with_esg}"],
+  ["Labeled, deduplicated", "{labeled}"],
+]
+
+[[panel]]
+label = "Trend window"
+sublabel = "{trend_days} days · n ≥ {min_n}"
+mono = true
+rows = {trend_rows}
