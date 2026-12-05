@@ -7,14 +7,17 @@ pack it was drafted from, that
 - every double-quoted span (straight or curly, across line breaks) is verbatim, word for word and
   in order, in an excerpt of an article the same paragraph links, and that excerpt is stored under
   a brand B that both the excerpt and the paragraph's prose name, and
-- nothing quote-like or link-like is left over: a quote mark, URL or link syntax the extraction
-  did not account for (a stray or unpaired quote mark, a curly single quote, a blockquote line, a
-  reference link, an autolink, a bare URL, a titled link, a methods footer before the last) is
-  reported as unparsed, for the owner to rule on (D056 §5). The check fails closed: what it cannot
-  read is a finding, never a pass.
+- nothing quote-like or link-like is left over: a quote mark, URL, link syntax, raw HTML tag or
+  HTML entity the extraction did not account for (straight double quotes that do not read as
+  alternating opening and closing marks, a curly single quote, a blockquote line, a reference
+  link, an autolink, a bare URL, a titled link, a methods footer before the last) is reported as
+  unparsed, for the owner to rule on (D056 amendments 2 and 3). URLs, tags and link syntax are
+  looked for everywhere in the paragraph, inside quotes and link text too.
 
-Text in straight single quotes cannot be told from apostrophes cheaply and is left to the skill's
-claim-check reader (D056 §5).
+Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
+cheaply and is left to the skill's claim-check reader (D056 amendment 2). Neither is a figure in
+parentheses ("(5%)" matches "5%"; numbers are the reader's) or Liquid or kramdown syntax checked
+here (D056 amendment 3).
 
 The second rule is a proxy for "the excerpt is about the brand it is credited to": an excerpt that
 says "the sportswear company" does not name it, even when the article means that brand, and
@@ -55,7 +58,23 @@ _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
 _CURLY = re.compile(r"“([^“”]*)”")
 # What is left after verified links and quotes are masked out and must not be: quote marks other
 # than an apostrophe, URLs, link syntax, blockquote lines.
-_RESIDUE = re.compile(r'["“”‘]|https?://|www\.|\]\(|\]:|\]\[|<http|^\s*>', re.MULTILINE | re.IGNORECASE)
+# URLs, link syntax, raw HTML (Jekyll renders it), HTML entities (one may render as a quote mark;
+# fails closed, so even &amp; is reported) and blockquote lines, also inside a list item. Scanned
+# on the paragraph with only inline-link targets blanked, so nothing hides inside a quote or link
+# text.
+_LINK_RESIDUE = re.compile(
+    r"https?://|www\.|\]\(|\]:|\]\[|<[A-Za-z/!?]|&(?:#\d+|#x[0-9a-f]+|[a-z]+);"
+    r"|^\s*(?:(?:[-*+]|\d+[.)])\s+)*>",
+    re.MULTILINE | re.IGNORECASE,
+)
+# Quote marks other than an apostrophe. Scanned with the extracted quotes masked out.
+_QUOTE_RESIDUE = re.compile(r'["“”‘«»„‟＂″]')
+# What may sit around a straight double quote (D056 amendment 3): an opening mark follows the
+# start, whitespace, a bracket, a dash or an emphasis marker and is followed by a non-space; a
+# closing mark follows a non-space and is followed by the end, whitespace, punctuation, a bracket
+# or an emphasis marker.
+_OPEN_BEFORE = "([—–*_"
+_CLOSE_AFTER = ".,;:!?)]*_"
 _ELLIPSIS = re.compile(r"…|\.\.\.")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -63,23 +82,37 @@ _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # "*Methods.*". Its links are the live feed and the repository, not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*\*Methods\.\*", re.MULTILINE)
 UNPARSED = "unparsed"
-_TRANSLATE = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‐": "-", "‑": "-"})
+_TRANSLATE = str.maketrans(
+    {"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-", "‐": "-", "‑": "-", "−": "-"}
+)
 # Edge characters stripped before comparing: not $ % #, which carry a figure's meaning.
 _EDGE = "".join(c for c in string.punctuation if c not in "$%#") + string.whitespace + "…"
+
+
+def _strip_edges(text: str) -> str:
+    """``text`` without edge punctuation, keeping a leading sign before a digit ("-3%" is not
+    "3%")."""
+    text = text.rstrip(_EDGE)
+    start = 0
+    while start < len(text) and text[start] in _EDGE:
+        if text[start] in "-+" and start + 1 < len(text) and text[start + 1].isdigit():
+            break
+        start += 1
+    return text[start:]
 
 
 def normalize(text: str) -> str:
     """Text as quotes are compared: casefolded, one form of quote, apostrophe and dash, single
     spaces, no punctuation at either end."""
     text = text.translate(_TRANSLATE).casefold()
-    return " ".join(text.split()).strip(_EDGE)
+    return _strip_edges(" ".join(text.split()))
 
 
 def tokens(text: str) -> list[str]:
     """Words as quotes are compared: ``normalize``d, split on whitespace, each word without edge
     punctuation (``$``, ``%`` and ``#`` kept). A quote matches whole words, so "000 job cuts" does
     not match "12,000 job cuts" and "$5 billion" does not match "$2.5 billion"."""
-    return [w for w in (word.strip(_EDGE) for word in normalize(text).split()) if w]
+    return [w for w in (_strip_edges(word) for word in normalize(text).split()) if w]
 
 
 def _find_run(haystack: list[str], needle: list[str], start: int) -> int:
@@ -219,14 +252,34 @@ def _matches(
     return found
 
 
+def _straight_kind(unit: str, i: int) -> str | None:
+    """Whether the straight double quote at ``i`` reads as opening, closing, or neither/both (None)."""
+    before = unit[i - 1] if i > 0 else None
+    after = unit[i + 1] if i + 1 < len(unit) else None
+    opening = (before is None or before.isspace() or before in _OPEN_BEFORE) and (
+        after is not None and not after.isspace()
+    )
+    closing = (before is not None and not before.isspace()) and (
+        after is None or after.isspace() or after in _CLOSE_AFTER
+    )
+    if opening == closing:
+        return None
+    return "open" if opening else "close"
+
+
 def _quotes(unit: str) -> tuple[list[tuple[int, int, str]], list[str]]:
-    """The double-quoted spans of a unit as (start, end including marks, inner text), paired
-    across line breaks, and the reasons any quote mark could not be paired."""
+    """The double-quoted spans of a unit as (start, end including marks, inner text), and the
+    reasons any quote mark could not be paired. Straight quotes pair by how each mark reads
+    (``_straight_kind``), across line breaks, and must alternate opening and closing; curly quotes
+    pair as written."""
     spans: list[tuple[int, int, str]] = []
     problems: list[str] = []
     straight = [i for i, ch in enumerate(unit) if ch == '"']
-    if len(straight) % 2:
-        problems.append("an odd number of straight double quotes; pairing is ambiguous")
+    kinds = [_straight_kind(unit, i) for i in straight]
+    if None in kinds:
+        problems.append("a straight double quote that reads as neither opening nor closing (or both)")
+    elif kinds != ["open", "close"] * (len(kinds) // 2) or len(kinds) % 2:
+        problems.append("straight double quotes that do not alternate opening and closing")
     else:
         spans += [(a, b + 1, unit[a + 1 : b]) for a, b in zip(straight[::2], straight[1::2])]
     spans += [(m.start(), m.end(), m.group(1)) for m in _CURLY.finditer(unit)]
@@ -242,13 +295,14 @@ def _mask(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
-def _residue(number: int, unit: str, masked: str) -> list[Unparsed]:
+def _residue(number: int, unit: str, scanned: str, pattern: re.Pattern) -> list[Unparsed]:
     out = []
-    lines, masked_lines = unit.split("\n"), masked.split("\n")
-    for line, masked_line in zip(lines, masked_lines):
-        hit = _RESIDUE.search(masked_line)
+    for line, scanned_line in zip(unit.split("\n"), scanned.split("\n")):
+        hit = pattern.search(scanned_line)
         if hit:
-            out.append(Unparsed(number, line.strip(), f"left over after extraction: {hit.group(0).strip() or '>'}"))
+            out.append(
+                Unparsed(number, line.strip(), f"left over after extraction: {hit.group(0).strip() or '>'}")
+            )
     return out
 
 
@@ -294,9 +348,13 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
             else:
                 status = UNMATCHED
             result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere)))
-        masked = _mask(without_urls, [(s, e) for s, e, _ in spans] + [(m.start(), m.start(1) - 1) for m in links])
+        # Link-like residue on the paragraph with only verified-form link targets blanked, so a
+        # URL, tag or entity inside a quote or link text is still seen; always run.
+        result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)
+        # Quote marks left once the extracted quotes are masked; skipped when pairing already failed
         if not problems:
-            result.unparsed += _residue(number, unit, masked)
+            masked = _mask(without_urls, [(s, e) for s, e, _ in spans])
+            result.unparsed += _residue(number, unit, masked, _QUOTE_RESIDUE)
     return result
 
 

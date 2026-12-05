@@ -210,20 +210,26 @@ CONTEXT_STATUSES = (NOT_NAMING, OTHER_ARTICLE)
 
 
 def yaml_field(text: str, key: str) -> str | None:
-    """One scalar from a post's YAML frontmatter (``key: value``, quotes stripped), or None.
-    Enough for the hex hash a digest post records; not a YAML parser."""
+    """One scalar from a post's YAML frontmatter (``key: value``, quotes stripped), or None;
+    refused when the key appears more than once. Enough for the hex hash a digest post records;
+    not a YAML parser."""
     if not text.startswith("---\n"):
         return None
     end = text.find("\n---\n", 4)
+    values = []
     for line in text[4 : end if end >= 0 else 0].splitlines():
         name, sep, value = line.partition(":")
         if sep and name.strip() == key:
-            return value.strip().strip("'\"") or None
-    return None
+            values.append(value.strip().strip("'\"") or None)
+    if len(values) > 1:
+        # Jekyll reads the last; this check would read the first. Refuse rather than guess.
+        raise DigestInputError(f"{key} appears {len(values)} times in the frontmatter")
+    return values[0] if values else None
 
 
 def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]]) -> str:
-    """The context block for every quote whose excerpt does not name its brand."""
+    """The context block for every quote in ``CONTEXT_STATUSES``: an excerpt that does not name
+    its brand, or a match only in an article the paragraph does not link."""
     flagged = [(q, m) for q in result.quotes if q.status in CONTEXT_STATUSES for m in q.matches]
     lines = [
         "",

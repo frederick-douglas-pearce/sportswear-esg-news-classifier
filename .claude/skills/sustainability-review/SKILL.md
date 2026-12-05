@@ -126,15 +126,18 @@ input file, a database error under `--context`): show the owner the message. The
   links (`unmatched`); that match only an article the paragraph does not link
   (`not_in_linked_article`); or where no matching excerpt names, under its stored brand, a brand
   the paragraph also names (`excerpt_does_not_name_brand`);
-- **unparsed** text: a quote mark, URL or link syntax the check could not account for (an odd
-  number of straight double quotes, a curly single quote, a blockquote line, a reference link,
-  an autolink, a bare URL, a titled link, a methods footer before the last). The check fails
-  closed: what it cannot read, it reports.
+- **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
+  not account for (straight double quotes that do not read as alternating opening and closing
+  marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
+  reference link, an autolink, a bare URL, a titled link; a methods footer before the last). URLs,
+  tags and link syntax are looked for inside quotes and link text too. The check fails closed:
+  what it cannot read, it reports.
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
-quotes under 4 words that match no excerpt as `short_unchecked`. It does not check numbers or text
-in straight single quotes (6b does). `--context` reads the database: for each
+quotes under 4 words that match no excerpt as `short_unchecked`. It does not check numbers, a
+figure in parentheses, or text in straight single quotes or opened with a curly apostrophe (6b
+does). `--context` reads the database: for each
 `excerpt_does_not_name_brand` or `not_in_linked_article` quote it prints the passage around the
 excerpt in the article's stored text and the nearest mention of the brand (its own paragraph
 first), the evidence for 6c. An `unmatched` quote has no excerpt and so no passage.
@@ -149,7 +152,8 @@ the input", so a number the prompt never saw must not pass because the pack hold
   attribution (who reported, who said), every qualifier, every sentiment and category label.
   Report as untraced anything the input does not state, including counts of list entries the draft
   made itself ("all four categories", "the only row"), dropped qualifiers, text copied without
-  quotation marks, any quotation in straight single quotes ('like this', which 6a does not check),
+  quotation marks, any quotation in straight single quotes ('like this') or opened with a curly
+  apostrophe (6a checks neither), any figure whose sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line

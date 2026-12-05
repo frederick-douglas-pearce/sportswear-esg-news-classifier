@@ -4081,3 +4081,23 @@ which would fix links only and treats quotes as text:
 `predecessor` fetches with an explicit refspec, so `origin/main` is updated whatever the remote's
 configured refspec is. Every edit the skill makes to the working copy, from any part of the claim
 check, is one the owner accepted.
+
+**Amendment 3 (owner, after the review's second round).** Round 2 found the residue check blind
+inside the spans it masked, and the owner accepted the architect's ruling:
+1. **Two scans.** URLs, link syntax, raw HTML tags (`<` before a letter, `/`, `!` or `?`), HTML
+   entities (any, so `&amp;` too) and blockquote lines (also in a list item) are looked for on the
+   paragraph with only inline-link targets blanked, so nothing hides inside a quote or link text,
+   and this scan runs even when quote pairing failed. Quote marks (straight and curly double, curly
+   single, « » „ ‟ ＂ ″) are looked for with the extracted quotes masked out.
+2. **Straight quotes pair by how they read.** An opening mark follows the start, whitespace, a
+   bracket, a dash or an emphasis marker and precedes a non-space; a closing mark follows a
+   non-space and precedes the end, whitespace, punctuation, a bracket or an emphasis marker. A mark
+   that reads as both or neither, or a sequence that does not alternate opening and closing, is
+   unparsed. An inch mark (`27"`) is refused; a quote opening on a figure ("100 percent …") pairs.
+3. **A leading sign before a digit is kept** ("-3%" does not match "3%"); U+2212 reads as `-`.
+4. **A post's `digest_pack_sha256` written twice is refused** (Jekyll reads the last).
+Deferred, as recorded gaps: a figure in parentheses (`(5%)` matches `5%`; numbers are the
+claim-check reader's); a curly apostrophe used as an opening quote (the reader's, like straight
+single quotes); protocol-relative URLs need no rule of their own (they become links only through
+HTML or `](`, both reported); Liquid and kramdown syntax are outside a quote and link check
+(#337). The owner directed one more fresh review of this fix, beyond the usual two rounds.

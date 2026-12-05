@@ -230,6 +230,15 @@ class TestCheck:
         assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 2
         assert "records no digest_pack_sha256" in capsys.readouterr().err
 
+    def test_a_post_recording_the_hash_twice_is_refused(self, raw_draft, tmp_path, capsys):
+        _, pack_path = raw_draft("Body.")
+        sha = json.loads(pack_path.read_text())["content_sha256"]
+        post = self._post(tmp_path, sha)
+        text = post.read_text().replace("---\n\n", f'digest_pack_sha256: "{"0" * 64}"\n---\n\n', 1)
+        post.write_text(text)
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 2
+        assert "appears 2 times" in capsys.readouterr().err
+
     def test_a_crlf_post_is_read_like_lf(self, raw_draft, tmp_path):
         _, pack_path = raw_draft("Body.")
         sha = json.loads(pack_path.read_text())["content_sha256"]

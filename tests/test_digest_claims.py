@@ -250,7 +250,7 @@ class TestFailsClosed:
     def test_a_stray_straight_quote_is_a_finding_not_a_shifted_pairing(self):
         body = f'Nike [said]({NIKE_URL}) on a 27" screen and "has also announced layoffs as part of its Pace strategy" today.'
         result = check_draft(_draft(body), PACK)
-        assert [u.reason for u in result.unparsed] == ["an odd number of straight double quotes; pairing is ambiguous"]
+        assert len(result.unparsed) == 1 and "straight double quote" in result.unparsed[0].reason
         assert result.quotes == []
 
     def test_a_quote_wrapped_across_lines_is_checked(self):
@@ -378,3 +378,59 @@ class TestTheRule:
     def test_a_short_quote_matched_only_elsewhere_is_a_finding_not_short(self):
         _, quote = _only(f'[A]({NIKE_URL}) said Puma "completed the 1.51".')
         assert quote.words < QUOTE_MIN_WORDS and quote.status == OTHER_ARTICLE
+
+
+class TestRoundTwo:
+    """The round-2 review's inputs (D056 amendment 3): each passed clean before the fix."""
+
+    def test_a_url_inside_a_quoted_span_is_seen(self):
+        assert _unparsed(f'Nike <a href="https://evil.example/x">cut jobs</a>, [per]({NIKE_URL}).')
+        assert _unparsed(f"Nike [said]({NIKE_URL}) “https://evil.example/x”.")
+        assert _unparsed(f'Nike [said]({NIKE_URL}) "see https://evil.example/x now".')
+
+    def test_even_stray_inch_marks_do_not_pair_around_a_quote(self):
+        body = f'Nike [said]({NIKE_URL}) a 27" model "will cut 5,000 jobs at Nike HQ" and a 32" one.'
+        result = check_draft(_draft(body), PACK)
+        assert result.quotes == [] and result.unparsed
+
+    def test_spaced_marks_that_do_not_read_as_quotes_are_refused(self):
+        # The counterexample to pairing by digit adjacency: no mark touches a digit
+        body = f'Nike [said]({NIKE_URL}) " so "will cut 5,000 jobs at HQ " and " more.'
+        result = check_draft(_draft(body), PACK)
+        assert result.quotes == [] and result.unparsed
+
+    def test_a_quote_opening_on_a_figure_still_pairs(self):
+        pack = {"articles": [_article("x", NIKE_URL, {"Nike": {"social": _entry(
+            "100 percent of profits from the collection will benefit the hospital, Nike said")}})]}
+        result = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "100 percent of profits from the collection".'), pack)
+        assert result.clean and [q.status for q in result.quotes] == [OK]
+
+    def test_link_text_is_seen(self):
+        assert _unparsed(f"Nike [‘will cut 5,000 jobs’]({NIKE_URL}) this year.")
+        assert _unparsed(f"Nike [https://evil.example/x]({NIKE_URL}) this year.")
+
+    def test_a_negative_figure_does_not_match_its_positive(self):
+        pack = {"articles": [_article("x", NIKE_URL, {"Nike": {"social": _entry("Nike sales growth was -3% in China")}})]}
+        bad = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "sales growth was 3% in China".'), pack)
+        good = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "sales growth was -3% in China".'), pack)
+        unicode_minus = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "sales growth was \u22123% in China".'), pack)
+        assert [q.status for q in bad.quotes] == [UNMATCHED]
+        assert [q.status for q in good.quotes] == [OK] == [q.status for q in unicode_minus.quotes]
+
+    def test_a_blockquote_in_a_list_item_is_seen(self):
+        assert _unparsed(f"[A]({NIKE_URL}) reported:\n\n- > Nike will cut 5,000 jobs at its HQ")
+        assert _unparsed(f"[A]({NIKE_URL}) reported:\n\n1. > Nike will cut 5,000 jobs at its HQ")
+
+    def test_raw_html_is_seen_even_without_a_scheme(self):
+        assert _unparsed("Nike cut jobs <a href=//evil.example/x>here</a>.")
+        assert _unparsed("Nike cut jobs <img src=x onerror=alert(1)>.")
+
+    def test_html_entities_and_other_quote_characters_are_seen(self):
+        assert _unparsed("Nike said &ldquo;we will cut jobs&rdquo; today.")
+        assert _unparsed("Nike &amp; Adidas cut jobs.")
+        assert _unparsed("Nike said «we will cut jobs» today.")
+        assert _unparsed("Nike said „we will cut jobs‟ today.")
+
+    def test_an_odd_quote_count_still_reports_a_url(self):
+        items = _unparsed('Nike on a 27" screen, see https://evil.example/x.')
+        assert any("https://" in u.reason for u in items)
