@@ -56,8 +56,6 @@ FINDING_STATUSES = (NOT_NAMING, OTHER_ARTICLE, UNMATCHED)
 
 _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
 _CURLY = re.compile(r"“([^“”]*)”")
-# What is left after verified links and quotes are masked out and must not be: quote marks other
-# than an apostrophe, URLs, link syntax, blockquote lines.
 # URLs, link syntax, raw HTML (Jekyll renders it), HTML entities (one may render as a quote mark;
 # fails closed, so even &amp; is reported) and blockquote lines, also inside a list item. Scanned
 # on the paragraph with only inline-link targets blanked, so nothing hides inside a quote or link
@@ -71,10 +69,10 @@ _LINK_RESIDUE = re.compile(
 _QUOTE_RESIDUE = re.compile(r'["“”‘«»„‟＂″]')
 # What may sit around a straight double quote (D056 amendment 3): an opening mark follows the
 # start, whitespace, a bracket, a dash or an emphasis marker and is followed by a non-space; a
-# closing mark follows a non-space and is followed by the end, whitespace, punctuation, a bracket
-# or an emphasis marker.
+# closing mark follows a non-space and is followed by the end, whitespace, one of . , ; : ! ?, a
+# dash, an ellipsis, a closing bracket or an emphasis marker.
 _OPEN_BEFORE = "([—–*_"
-_CLOSE_AFTER = ".,;:!?)]*_"
+_CLOSE_AFTER = ".,;:!?)]*_—–…"
 _ELLIPSIS = re.compile(r"…|\.\.\.")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -89,13 +87,19 @@ _TRANSLATE = str.maketrans(
 _EDGE = "".join(c for c in string.punctuation if c not in "$%#") + string.whitespace + "…"
 
 
+# Where a figure starts: an optional sign, an optional currency symbol, an optional decimal point,
+# a digit. Edge stripping stops there, so "-3%", "-$5" and ".5%" keep what makes them figures.
+_FIGURE_START = re.compile(r"[-+]?[$€£¥]?\.?\d")
+
+
 def _strip_edges(text: str) -> str:
-    """``text`` without edge punctuation, keeping a leading sign before a digit ("-3%" is not
-    "3%")."""
+    """``text`` without edge punctuation, keeping what starts a figure: a sign, a currency symbol,
+    a leading decimal point ("-3%" is not "3%", "-$5 million" is not "$5 million", ".5%" is not
+    "5%")."""
     text = text.rstrip(_EDGE)
     start = 0
     while start < len(text) and text[start] in _EDGE:
-        if text[start] in "-+" and start + 1 < len(text) and text[start + 1].isdigit():
+        if _FIGURE_START.match(text, start):
             break
         start += 1
     return text[start:]

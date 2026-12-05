@@ -381,7 +381,8 @@ class TestTheRule:
 
 
 class TestRoundTwo:
-    """The round-2 review's inputs (D056 amendment 3): each passed clean before the fix."""
+    """The round-2 review's inputs (D056 amendment 3): each was mishandled before the fix (a pass, an
+    unchecked quote, or an unreported URL), or guards the fix against refusing a real quote."""
 
     def test_a_url_inside_a_quoted_span_is_seen(self):
         assert _unparsed(f'Nike <a href="https://evil.example/x">cut jobs</a>, [per]({NIKE_URL}).')
@@ -434,3 +435,27 @@ class TestRoundTwo:
     def test_an_odd_quote_count_still_reports_a_url(self):
         items = _unparsed('Nike on a 27" screen, see https://evil.example/x.')
         assert any("https://" in u.reason for u in items)
+
+
+class TestRoundThree:
+    """The round-3 review's inputs: each was mishandled before the fix."""
+
+    def _status(self, excerpt, quote):
+        pack = {"articles": [_article("x", NIKE_URL, {"Nike": {"social": _entry(excerpt)}})]}
+        result = check_draft(_draft(f'[A]({NIKE_URL}) said Nike "{quote}".'), pack)
+        return [q.status for q in result.quotes]
+
+    def test_a_sign_before_a_currency_symbol_is_kept(self):
+        assert self._status("Nike posted a loss of -$5 million this quarter", "a loss of $5 million this quarter") == [UNMATCHED]
+        assert self._status("Nike posted a loss of -€3 million this quarter", "a loss of €3 million this quarter") == [UNMATCHED]
+        assert self._status("Nike posted a loss of -$5 million this quarter", "a loss of -$5 million this quarter") == [OK]
+
+    def test_a_leading_decimal_point_is_kept(self):
+        assert self._status("Nike margins rose .5% in the quarter", "margins rose 5% in the quarter") == [UNMATCHED]
+        assert self._status("Nike margins rose .5% in the quarter", "margins rose .5% in the quarter") == [OK]
+
+    def test_a_dash_or_ellipsis_after_a_closing_quote_reads_as_closing(self):
+        for after in ("—a reset", "–a reset", "… and more"):
+            body = f'[A]({NIKE_URL}) said Nike "will cut 2% of its corporate workforce"{after}.'
+            result = check_draft(_draft(body), PACK)
+            assert result.unparsed == [] and [q.status for q in result.quotes] == [OK], after

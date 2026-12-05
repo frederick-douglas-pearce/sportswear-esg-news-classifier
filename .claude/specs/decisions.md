@@ -4101,3 +4101,6 @@ claim-check reader's); a curly apostrophe used as an opening quote (the reader's
 single quotes); protocol-relative URLs need no rule of their own (they become links only through
 HTML or `](`, both reported); Liquid and kramdown syntax are outside a quote and link check
 (#337). The owner directed one more fresh review of this fix, beyond the usual two rounds.
+5. **(Round 3, owner.)** Edge stripping keeps whatever starts a figure: a sign, a currency symbol
+   and a leading decimal point ("-$5 million" is not "$5 million", ".5%" is not "5%"). A closing
+   straight quote may also be followed by a dash or an ellipsis.
