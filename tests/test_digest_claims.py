@@ -558,6 +558,10 @@ class TestJekyllSyntax:
         assert [(h.line, h.token) for h in jekyll_syntax("---\n---\n\n{{ a }}\n---\n")] == [(4, "{{")]
         assert strip_frontmatter_and_footer("---\n---\n\nText.\n").strip() == "Text."
 
+    def test_the_reported_line_is_stripped(self):
+        hits = jekyll_syntax("  Indented {{ x }} line.   \n\t{% y %}\n")
+        assert [h.text for h in hits] == ["Indented {{ x }} line.", "{% y %}"]
+
     def test_hits_on_several_lines_are_all_reported(self):
         assert [(h.line, h.token) for h in jekyll_syntax("A {{ x }}.\n\nB {: y}.\n")] == [(1, "{{"), (3, "{:")]
 
