@@ -1,0 +1,9 @@
+Draft the issue of the Sportswear Sustainability Review for the window {window_start} to {window_end}.
+
+<data_pack>
+{pack_json}
+</data_pack>
+
+<trend_levels>
+{trend_levels_json}
+</trend_levels>

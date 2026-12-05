@@ -260,6 +260,18 @@ class TestCheck:
         text = target.read_text(encoding="utf-8")
         assert ARTICLE_URL in text and "2026-11-19" in text
 
+    def test_write_input_carries_the_system_prompt_and_the_user_message(self, raw_draft, tmp_path):
+        # The claim-check reader needs the rules to tell wording they require from a claim
+        from src.digest.draft import load_prompt
+
+        draft, _ = raw_draft("Body.")
+        target = tmp_path / "input.txt"
+        assert digest_issue.main(["check", "--draft", str(draft), "--write-input", str(target)]) == 0
+        text = target.read_text(encoding="utf-8")
+        system = load_prompt().system_template
+        assert text.startswith(f"<system_prompt>\n{system}\n</system_prompt>\n\n<user_message>\n")
+        assert text.rstrip().endswith("</user_message>") and "<data_pack>" in text
+
     def test_write_input_of_a_view_3_draft_carries_the_excerpt_marks(self, raw_draft, tmp_path):
         draft, _ = raw_draft("Body.", version="v0.2.2")
         target = tmp_path / "input.txt"

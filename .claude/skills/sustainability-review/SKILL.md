@@ -146,8 +146,12 @@ first), the evidence for 6c. An `unmatched` quote has no excerpt and so no passa
 
 Spawn one **fresh, read-only** subagent (no edits, no commands that write). Give it the working
 copy and the input file from 6a, **not the whole pack**: the prompt's rule is "nothing from outside
-the input", so a number the prompt never saw must not pass because the pack holds it. Its prompt:
+the input", so a number the prompt never saw must not pass because the pack holds it. The input
+file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the data). Its prompt:
 
+- Facts come from the `<user_message>` only; the `<system_prompt>` is the rules. Wording a rule
+  requires (a caveat it dictates, a sentence it asks for) is not an untraced claim; a rule the draft
+  breaks is a finding.
 - Check every claim in the working copy against the input: every number and count, every
   attribution (who reported, who said), every qualifier, every sentiment and category label.
   Report as untraced anything the input does not state, including counts of list entries the draft

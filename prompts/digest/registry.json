@@ -38,6 +38,15 @@
         "author": "system",
         "status": "candidate"
       }
+    },
+    "v0.2.3": {
+      "created_at": "2026-12-05T00:00:00Z",
+      "commit_message": "Tighten v0.2.2 after its back-issue claim check (#331, D057)",
+      "description": "v0.2.2 with rules against what its back-issue claim check found: no phrase of three or more words reused from an excerpt that does not name its brand, link addresses copied exactly even when cut off, every label sentence naming its brand, and an ellipsis only on a quote stopped early. View 3, same model and settings.",
+      "tags": {
+        "author": "system",
+        "status": "candidate"
+      }
     }
   }
 }

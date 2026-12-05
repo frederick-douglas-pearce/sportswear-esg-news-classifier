@@ -30,7 +30,7 @@ from src.digest.pack import DEFAULT_MIN_N, DEFAULT_TREND_DAYS, canonical_json, c
 # v0.1.0's were computed on the code PR1 merged (336ed0d), before views existed; v0.2.0's on its
 # first version, after checking its levels block against the fixture by hand; v0.2.1 is v0.2.0's
 # view with revised rules; v0.2.2's (view 3) after checking its marked excerpts against
-# golden_pack_with_articles() by hand.
+# golden_pack_with_articles() by hand; v0.2.3 is v0.2.2's view with revised rules.
 GOLDEN = {
     ("v0.1.0", True): "ebc6f842cfe315da405f93564d5e001286256c2d400fc612c34881e328069531",
     ("v0.1.0", False): "9fb25c8987dab4e033c45dfa155db74326ef9b3070a5d14728492550278f2294",
@@ -40,6 +40,8 @@ GOLDEN = {
     ("v0.2.1", False): "cfed79e537868e03619fa722c99caa59547f54c3b0bb594cb833e8de6b1e18aa",
     ("v0.2.2", True): "667373130b30f6dd3b4f87375a3515b11d9ca341182b9f9b659d8271a2f60cdf",
     ("v0.2.2", False): "f179ee239516fbeb6f5b7334050486a57eef4e7140fe2e39481d24548cdd2ee3",
+    ("v0.2.3", True): "4ac0cb7803cffb673de64db5608512ca8a28974b99aeba5649c38ede4fd0bb5e",
+    ("v0.2.3", False): "87915ce20bffecb7b50a0e9cd2b8c1c4701b1dbef6e311152f2de1d062d0ae25",
 }
 
 # The same over golden_pack_with_articles(): golden_pack() has no articles and no 14-day
@@ -50,6 +52,8 @@ GOLDEN_WITH_ARTICLES = {
     ("v0.2.1", False): "799284387264ea61affc15cd1266ce7312d942596542c0637364643b56354470",
     ("v0.2.2", True): "69e9ad247e76b8be42c1ea5e6c7801121d1a1697f734ac1cf2f28628962ea7b7",
     ("v0.2.2", False): "98891681484a2641d70639467ed2659806da385f4d678186faeaf9eba5e637f3",
+    ("v0.2.3", True): "2d8a1b39d4fd6b954ac4150c23f12181d904b61a223a71da70a27dfc07cca558",
+    ("v0.2.3", False): "6ea57744a9ef172381a24e56da3e4f0a68ebbb9e5894fcf2b268a9a8a3644351",
 }
 
 
@@ -157,7 +161,7 @@ def golden_pack_with_articles():
     return {**body, "content_sha256": content_hash(body)}
 
 
-@pytest.mark.parametrize("version", ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2"])
+@pytest.mark.parametrize("version", ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3"])
 @pytest.mark.parametrize("with_previous", [True, False])
 def test_golden_request_sha(version, with_previous):
     previous = golden_previous() if with_previous else None
@@ -165,7 +169,7 @@ def test_golden_request_sha(version, with_previous):
     assert request_sha256(request) == GOLDEN[(version, with_previous)]
 
 
-@pytest.mark.parametrize("version", ["v0.2.1", "v0.2.2"])
+@pytest.mark.parametrize("version", ["v0.2.1", "v0.2.2", "v0.2.3"])
 @pytest.mark.parametrize("with_previous", [True, False])
 def test_golden_request_sha_with_articles(version, with_previous):
     previous = golden_previous() if with_previous else None
@@ -380,8 +384,9 @@ class TestView3:
                     entry["excerpts"] = [e["text"] for e in entry["excerpts"]]
         assert v2 == v3
 
-    def test_v0_2_2_reads_view_3_with_view_2s_settings(self):
-        prompt, previous = load_prompt("v0.2.2"), load_prompt("v0.2.1")
+    @pytest.mark.parametrize("version", ["v0.2.2", "v0.2.3"])
+    def test_view_3_versions_read_view_3_with_view_2s_settings(self, version):
+        prompt, previous = load_prompt(version), load_prompt("v0.2.1")
         assert (prompt.view, prompt.share_min_labeled) == (3, 3)
         assert prompt.user_variables == previous.user_variables
         assert (prompt.model, prompt.max_tokens, prompt.effort) == (previous.model, previous.max_tokens, previous.effort)
