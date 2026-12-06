@@ -12,10 +12,10 @@ wordmark -- is shared so the series read as the same author, and this repo's
 template is byte-identical to loop's; what differs per series is the *specimen
 frame* (sessions shows a terminal window, vote and loop show record panels).
 
-**This series' own specimen frame is not settled here.** The plan
-(`docs/ESG_DIGEST_SERIES.md` → Series shape) proposes a per-issue specimen such as
-the window's category mix, designed with the first issue (#314). What this
-file ports is the two-panel specimen machinery unchanged.
+This series' frame (#343, D060) uses the two-panel specimen unchanged: a digest
+issue's brief is generated from its data pack (`scripts/digest_issue.py card`,
+filling `tooling/og-card.digest.toml`), and `posts/README.md` -> Share cards
+describes it.
 
 Usage:
     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
@@ -23,11 +23,12 @@ Usage:
 `uv` reads the PEP-723 block above and resolves Pillow per-script, so nothing
 outside this file has to declare the dependency. That is deliberate: the
 stdlib-only rule for `tooling/` (carried from claude-code-loop's D015) binds by
-*reach* -- what the guard workflows and the test suite import or run -- and this
-file is neither (it is run by hand, with
-`uv run`, before a post PR). Keeping
-the dependency inside the one file that has it is what keeps that true. Inkscape
-must be on PATH.
+*reach* -- what the guard workflows and the test suite import or run. No guard
+workflow loads this file; it is run by hand, with `uv run`, before a post PR, and
+`tests/test_digest_card.py` loads it to check that generated briefs build, in
+`ci.yml`'s synced environment, where Pillow is installed (a transitive dependency
+in `uv.lock`). Keeping the dependency inside the one file that has it is what
+keeps the guard workflows stdlib-only. Inkscape must be on PATH.
 
 Writes `og-card.svg`, `og-card@2x.png` (2400x1260), and `og-card.png` (1200x630)
 alongside the brief. **Only `og-card.png` is committed** -- the other two are

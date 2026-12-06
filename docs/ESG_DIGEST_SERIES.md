@@ -276,8 +276,9 @@ different risk: it summarizes news, much of it negative, about named companies.
 - **Charts:** the site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts
   can be data in the markdown, with no image assets for the publisher to handle. The publisher
   copies only the OG card today; inline images would need an extension.
-- **OG card:** one series chassis with a per-issue specimen (for example the window's category-mix
-  bar), rendered from a committed TOML brief.
+- **OG card:** one series chassis with a two-panel per-issue specimen (the window's funnel and the
+  trend window's gated category items), generated from the pack (#343, D060; `posts/README.md` →
+  Share cards).
 
 ## Build order
 

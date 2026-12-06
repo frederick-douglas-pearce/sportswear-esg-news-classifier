@@ -26,7 +26,12 @@ prints the passage around the excerpt and the nearest mention of the brand, the 
 needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
 excerpt has no passage to show: a paraphrase of it needs the source article.
 
-Writes nothing but that copy, the `--write-input` file and stdout.
+`card` writes the issue's OG-card brief from its pack (`src/digest/card.py`, #343, D060): the
+window's funnel and the trend window's category rows that reach `min_n`, worded as the post
+states them. `--trend-days` must be the post's `digest_trend_days` (required when the pack holds
+several tables). It refuses an existing `--out` unless `--force`.
+
+Writes nothing but that copy, the `--write-input` file, the `card` brief and stdout.
 
 Exit codes: 0 done (predecessor found or none; check found nothing); 1 check findings; 2 refused
 (including a database error under `--context`).
@@ -37,6 +42,7 @@ Usage:
     uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json
     uv run python scripts/digest_issue.py check --draft <raw.md> --write-input <scratch file>
     uv run python scripts/digest_issue.py check --draft <working copy> --context   # needs the database
+    uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json --trend-days 90 --out posts/images/<slug>/og-card.toml
 """
 
 from __future__ import annotations
@@ -53,6 +59,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from src.digest.card import card_brief  # noqa: E402
 from src.digest.changes import (  # noqa: E402
     DigestInputError,
     check_pack,
@@ -291,6 +298,18 @@ def check(
     return EXIT_OK if result.clean else EXIT_FINDINGS
 
 
+def card(pack_path: Path, out: Path, trend_days: int | None, force: bool) -> int:
+    pack = load_pack(pack_path, "pack")
+    if out.exists() and not force:
+        raise DigestInputError(f"--out {out} exists; pass --force to replace it")
+    text = card_brief(pack, trend_days)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(f"Card brief written to {display_path(out)} from {display_path(pack_path)} ({pack['content_sha256'][:12]})")
+    print(f"Render: uv run tooling/render-og-card.py {display_path(out)}")
+    return EXIT_OK
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -302,6 +321,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
     chk.add_argument("--write-input", type=Path, help="Also write the request the raw draft was made from (its system prompt and user message)")
     chk.add_argument("--context", action="store_true", help="Show each flagged quote's article passage and nearest brand mention (reads the database)")
+    crd = sub.add_parser("card", help="Write the issue's OG-card brief from its pack")
+    crd.add_argument("--pack", type=Path, required=True, help="The issue's pack")
+    crd.add_argument("--out", type=Path, required=True, help="The brief, posts/images/<slug>/og-card.toml")
+    crd.add_argument("--trend-days", type=int, help="The post's digest_trend_days (required when the pack holds several tables)")
+    crd.add_argument("--force", action="store_true", help="Replace an existing --out")
     args = parser.parse_args(argv)
     if args.command == "predecessor" and args.days < 1:
         parser.error("--days must be at least 1")
@@ -313,6 +337,8 @@ def main(argv: list[str] | None = None, git: GitRunner = run_git) -> int:
     try:
         if args.command == "check":
             return check(args.draft, args.pack, args.write_input, args.context)
+        if args.command == "card":
+            return card(args.pack, args.out, args.trend_days, args.force)
         found = predecessor(args.end, args.days, git=git)
     except (DigestInputError, OSError, KeyError, TypeError, ValueError, SQLAlchemyError) as e:
         print(f"Refused: {e}", file=sys.stderr)
