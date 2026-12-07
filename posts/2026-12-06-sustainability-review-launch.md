@@ -10,7 +10,7 @@ og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
 enable_math: false
 humanizer_pass: v3.0.0
-claims_verified: none
+claims_verified: 2026-12-07
 ---
 
 I've always felt most at home outdoors, and growing up in the Pacific Northwest, I know what a big part the sportswear industry plays in the region's economy. Nike was founded in Oregon, and Columbia Sportswear (Portland) and Brooks Running (Seattle) are based here too. Those companies also depend on the places their gear gets used, so I wanted to know what they were doing to protect those places, and what the news said when they fell short.
@@ -25,11 +25,11 @@ This post explains how an issue is made, how to check one, and where the data ha
 
 ## What it can and can't answer
 
-The question behind it is narrow. Of the news about these brands, how much concerns environmental, social, governance or digital issues, and how was it covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports, with its limits attached.
+Of the news about these brands, how much concerns environmental, social, governance or digital issues, and how was it covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports, with its limits attached.
 
 ## What the pipeline does
 
-The Review covers about 50 sportswear and outdoor brands, from Nike and Adidas to Arc'teryx and Black Diamond. Each issue starts from the same chain:
+The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'teryx and Black Diamond. Each issue starts from the same chain:
 
 1. **Collect.** Articles come from GDELT and NewsData.io, English language, with two low-quality domains blocked. Queries are by brand name only, not by ESG keywords, so the pipeline isn't pre-selecting for ESG stories.
 2. **Filter false brand matches.** "Puma" is also an animal and "Patagonia" is also a region. A classifier and the labeling step both screen these out, along with articles that only mention a brand in passing.
