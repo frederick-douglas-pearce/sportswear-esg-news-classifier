@@ -9,7 +9,7 @@ og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-r
 og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
 enable_math: false
-humanizer_pass: none
+humanizer_pass: v3.0.0
 claims_verified: none
 ---
 
@@ -17,7 +17,7 @@ I've always felt most at home outdoors, and growing up in the Pacific Northwest,
 
 So in December 2025 I started a project that collects news articles about 50 sportswear and outdoor brands and labels them by ESG topic. ESG stands for environmental, social and governance, the three areas investors and analysts use to judge a company's sustainability, meaning how it affects the world beyond its balance sheet. Environmental covers things like emissions, waste and materials. Social covers workers, communities and diversity. Governance covers how the company is run, from its board to how openly it reports and how it sources. I added a fourth category, digital, for technology and data stories such as a customer data breach or an AI tool for tracing the supply chain.
 
-The first public piece was the [Sportswear Sustainability Scorecard](https://frederick-douglas-pearce.github.io/esg-news/), which has been on my website since January. It ranks brands by the tone of their ESG coverage over the last 14 days, and lets you filter the labeled articles by brand, category and sentiment and read the excerpts behind each label. What it can't do is tell you the story. A brand's score is a number, and to learn why, you have to open the articles one by one.
+The first public piece was the [Sportswear Sustainability Scorecard](https://frederick-douglas-pearce.github.io/esg-news/), which has been on my website since January. It ranks brands by the tone of their ESG coverage over the last 14 days, and lets you filter the labeled articles by brand, category and sentiment and read the excerpts behind each label. A brand's score is a number, though, and to learn why it ranks where it does, you have to open the articles one by one.
 
 The Sportswear Sustainability Review is the next step. Every two weeks it takes the same labeled articles and writes up what happened: which stories came up, which brands they concerned, and how they were covered, with a link to each source. You get the fortnight in a few minutes of reading instead of an afternoon in the feed.
 
@@ -25,9 +25,7 @@ This post explains how an issue is made, how to check one, and where the data ha
 
 ## What it can and can't answer
 
-The question behind it is narrow. Of the news about these brands, how much concerns environmental, social, governance or digital issues, and how was it covered? Not "which brand is sustainable." A news corpus can't answer that. It can say what journalists reported, and what the pipeline made of it.
-
-That's what the Review reports, with its limits attached.
+The question behind it is narrow. Of the news about these brands, how much concerns environmental, social, governance or digital issues, and how was it covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports, with its limits attached.
 
 ## What the pipeline does
 
@@ -37,11 +35,11 @@ The Review covers about 50 sportswear and outdoor brands, from Nike and Adidas t
 2. **Filter false brand matches.** "Puma" is also an animal and "Patagonia" is also a region. A classifier and the labeling step both screen these out, along with articles that only mention a brand in passing.
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital) and a sentiment of positive, neutral or negative, with supporting excerpts.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs, where similarity alone caught about 92% of true duplicates. The label check makes the dedup more cautious. On the 128 of those pairs whose articles are both still labeled, about 86% of the pairs it merges are true duplicates, but it catches only about 67% of them, because two write-ups of the same story often get slightly different labels. So it rarely merges distinct stories, and some duplicates get through, which can count one story more than once.
-5. **Build a data pack.** Code, not a model, counts everything and writes one JSON file per issue. The same database state gives the same bytes and the same content hash.
-6. **Draft.** A pinned model with a versioned prompt writes the issue from the pack. It receives numbers. It never computes them.
+5. **Build a data pack.** Code counts everything and writes one JSON file per issue. The same database state gives the same bytes and the same content hash.
+6. **Draft.** A pinned model with a versioned prompt writes the issue from the pack. It receives the numbers and never computes them.
 7. **Check.** I check every claim and quote against the pack before anything ships.
 
-The split matters. A model is good at reading prose. It is a poor counter. So the counting is code, and the model's job is to write up numbers it was handed.
+Models read prose well and count badly, which is why code does the counting and the model only writes up numbers it was handed.
 
 ## What you get every two weeks
 
@@ -59,7 +57,7 @@ I'd rather you read these before the first issue than discover them after.
 
 **The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Most brands will have too few labeled articles to say anything about, so brand-level figures appear only above a stated minimum n. When a window is thin, the issue says so and doesn't pad.
 
-**Sentiment is a model's label, not a measurement.** It is a Claude model's reading of an article, on a three-point scale, about the brand's conduct as reported. Where I've ruled on an article, my ruling overrides the model's. A label is not a finding about a brand, and "the pipeline labeled this negative" is a different statement from "this brand did something wrong."
+**Sentiment is a model's label, not a measurement.** It is a Claude model's reading of an article, on a three-point scale, about the brand's conduct as reported. Where I've ruled on an article, my ruling overrides the model's. "The pipeline labeled this negative" is a different statement from "this brand did something wrong."
 
 **The ESG share measures coverage, not effort.** Negative coverage raises it. A large brand's product and financial news dwarfs its ESG news whatever it does.
 
@@ -77,7 +75,7 @@ If you find an error, open an issue. Corrections are welcome.
 
 ## How it's made, and who stands behind it
 
-An AI model labels the articles. An AI model drafts each issue's body from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md). Mistakes are mine.
+An AI model labels the articles. An AI model drafts each issue's body from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
