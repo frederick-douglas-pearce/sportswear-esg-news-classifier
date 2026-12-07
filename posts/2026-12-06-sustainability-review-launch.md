@@ -1,8 +1,8 @@
 ---
 layout: post
-title: "Sportswear Sustainability Review: What It Is, and What It Can't Tell You"
+title: "The Story Behind the Scorecard: Introducing the Sportswear Sustainability Review"
 date: 2026-12-06 09:00:00-0800
-description: "A biweekly look at ESG news on about 50 sportswear and outdoor brands, how each issue is built and checked, and the limits of the data behind it."
+description: "The narrative companion to the Sportswear Sustainability Scorecard: a biweekly review of ESG news on 50 sportswear brands, how it's built, and its limits."
 categories: ["sportswear-sustainability-review"]
 tags: ["esg", "sustainability", "launch"]
 og_image: https://frederick-douglas-pearce.github.io/assets/img/sustainability-review-launch-og.png
@@ -13,15 +13,21 @@ humanizer_pass: none
 claims_verified: none
 ---
 
-I built a pipeline that reads news about sportswear brands and labels it by ESG category. Then I had to answer a fair question: what is it for?
+I've always felt most at home outdoors, and growing up in the Pacific Northwest, I know what a big part the sportswear industry plays in the region's economy. Nike was founded in Oregon, and Columbia Sportswear (Portland) and Brooks Running (Seattle) are based here too. Those companies also depend on the places their gear gets used, so I wanted to know what they were doing to protect those places, and what the news said when they fell short.
 
-A classifier that sits in a database helps nobody. So every two weeks I'm publishing what it saw. This is the Sportswear Sustainability Review, and this post explains how an issue is made, how to check one, and where the data runs out.
+So in December 2025 I started a project that collects news articles about 50 sportswear and outdoor brands and labels them by ESG topic. ESG stands for environmental, social and governance, the three areas investors and analysts use to judge a company's sustainability, meaning how it affects the world beyond its balance sheet. Environmental covers things like emissions, waste and materials. Social covers workers, communities and diversity. Governance covers how the company is run, from its board to how openly it reports and how it sources. I added a fourth category, digital, for technology and data stories such as a customer data breach or an AI tool for tracing the supply chain.
 
-## Why a series
+The first public piece was the [Sportswear Sustainability Scorecard](https://frederick-douglas-pearce.github.io/esg-news/), which has been on my website since January. It ranks brands by the tone of their ESG coverage over the last 14 days, and lets you filter the labeled articles by brand, category and sentiment and read the excerpts behind each label. What it can't do is tell you the story. A brand's score is a number, and to learn why, you have to open the articles one by one.
+
+The Sportswear Sustainability Review is the next step. Every two weeks it takes the same labeled articles and writes up what happened: which stories came up, which brands they concerned, and how they were covered, with a link to each source. You get the fortnight in a few minutes of reading instead of an afternoon in the feed.
+
+This post explains how an issue is made, how to check one, and where the data has its limits.
+
+## What it can and can't answer
 
 The question behind it is narrow. Of the news about these brands, how much concerns environmental, social, governance or digital issues, and how was it covered? Not "which brand is sustainable." A news corpus can't answer that. It can say what journalists reported, and what the pipeline made of it.
 
-I would rather publish that with its limits attached than keep it in a table nobody reads.
+That's what the Review reports, with its limits attached.
 
 ## What the pipeline does
 
@@ -30,7 +36,7 @@ The Review covers about 50 sportswear and outdoor brands, from Nike and Adidas t
 1. **Collect.** Articles come from GDELT and NewsData.io, English language, with two low-quality domains blocked. Queries are by brand name only, not by ESG keywords, so the pipeline isn't pre-selecting for ESG stories.
 2. **Filter false brand matches.** "Puma" is also an animal and "Patagonia" is also a region. A classifier and the labeling step both screen these out, along with articles that only mention a brand in passing.
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital) and a sentiment of positive, neutral or negative, with supporting excerpts.
-4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. The similarity threshold is 0.56, tuned on 200 labeled pairs for about 92% recall at 73% precision. It will occasionally merge distinct stories and occasionally miss a duplicate.
+4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs, where similarity alone caught about 92% of true duplicates. The label check makes the dedup more cautious. On the 128 of those pairs whose articles are both still labeled, about 86% of the pairs it merges are true duplicates, but it catches only about 67% of them, because two write-ups of the same story often get slightly different labels. So it rarely merges distinct stories, and some duplicates get through, which can count one story more than once.
 5. **Build a data pack.** Code, not a model, counts everything and writes one JSON file per issue. The same database state gives the same bytes and the same content hash.
 6. **Draft.** A pinned model with a versioned prompt writes the issue from the pack. It receives numbers. It never computes them.
 7. **Check.** I check every claim and quote against the pack before anything ships.
