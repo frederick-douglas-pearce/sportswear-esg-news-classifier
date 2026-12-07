@@ -45,7 +45,7 @@ The split matters. A model is good at reading prose. It is a poor counter. So th
 
 ## What you get every two weeks
 
-Each issue states its window and its funnel: how many articles mentioned a tracked brand, and how many had ESG content among those judged to be about the brand's own business. A quiet fortnight then reads as a finding with a denominator, not a shrug.
+Each issue states its window and its funnel: how many articles mentioned a tracked brand, how many of those were judged to be about the brand's own business, and how many of those had ESG content. The last two give the fortnight's ESG share, so a quiet window shows up as a low share of the coverage rather than an empty page.
 
 Then come the stories, grouped by ESG category, each linked to its source and described as what the source reported. There is a section of positive items, and a longer view over the last 90 days, shown as levels, with rows below a minimum of 5 items left out. The 90-day section is also where per-brand figures appear.
 
@@ -55,7 +55,7 @@ Every issue also carries its methods footer with the window, the sources and the
 
 I'd rather you read these before the first issue than discover them after.
 
-**Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish.
+**Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
 
 **The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Most brands will have too few labeled articles to say anything about, so brand-level figures appear only above a stated minimum n. When a window is thin, the issue says so and doesn't pad.
 
@@ -70,7 +70,7 @@ I'd rather you read these before the first issue than discover them after.
 Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post records the pack's hash. Every number in an issue is a field in that file, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
 
 - [The series plan](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/ESG_DIGEST_SERIES.md)
-- [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest)
+- [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest/v0.2.3), v0.2.3 at launch. Each issue's methods footer names the version that drafted it, and [the registry](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/prompts/digest/registry.json) names the current one.
 - [The repository](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier)
 
 If you find an error, open an issue. Corrections are welcome.
