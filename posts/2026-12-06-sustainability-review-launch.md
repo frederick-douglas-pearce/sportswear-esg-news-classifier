@@ -51,8 +51,6 @@ Every issue also carries its methods footer with the window, the sources and the
 
 ## The limits
 
-I'd rather you read these before the first issue than discover them after.
-
 **Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
 
 **The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Most brands will have too few labeled articles to say anything about, so brand-level figures appear only above a stated minimum n. When a window is thin, the issue says so and doesn't pad.
@@ -79,7 +77,7 @@ An AI model labels the articles. An AI model drafts each issue's body from the p
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
-The first issue follows shortly.
+The first issue is coming soon.
 
 ---
 
