@@ -17,7 +17,12 @@ be verbatim from an excerpt that names the brand it is credited to.
 
 Ask for, or take from the request:
 
-- **Window end** (`END`, `YYYY-MM-DD`): default yesterday (UTC). Must be a complete UTC day.
+- **Window end** (`END`, `YYYY-MM-DD`): in `issue` mode, default the most recent Sunday on or
+  before yesterday (UTC): a window ends on a Sunday and the issue is built and published on the
+  Tuesday after, once the Tuesday 06:30 `daily_labeling` run has labeled Sunday's tail (#355,
+  D061). If the owner names an end that is not a Sunday, or runs the skill before that Tuesday
+  run, say so and ask whether to go on. In `back-issue` mode, default yesterday (UTC). Must be a
+  complete UTC day.
 - **Mode:** `issue` (default; the next published issue) or `back-issue` (a past window for
   iteration: no predecessor from `main`, always stops before the PR, every output named
   `backissue-<END>…` so it is never mistaken for a published issue's file). Earlier iterations

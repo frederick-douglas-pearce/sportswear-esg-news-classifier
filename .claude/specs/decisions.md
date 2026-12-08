@@ -4305,3 +4305,25 @@ documented, Pillow imported without `importorskip` in the test.
 
 **Coupling.** `card.py` encodes rule 7's share wording and the trend gate; a digest prompt version
 that changes either updates the card.
+
+## D061: A Digest Window Ends on a Sunday; the Issue Ships on Tuesday (#355)
+
+**Date:** 2026-12-08. **Status:** accepted (owner, while drafting the first issue for #314).
+
+**Context.** Decision 3 in `docs/ESG_DIGEST_SERIES.md` set a 14-day biweekly window but no fixed
+weekday. The skill defaulted `END` to yesterday, so the window moved with whichever day it ran.
+The owner proposed ending on a Sunday and publishing on Monday.
+
+**Decision.** A window ends on a Sunday (UTC). The issue is built, reviewed and published on the
+Tuesday after. In `issue` mode the skill defaults `END` to the most recent Sunday on or before
+yesterday (UTC), and flags a non-Sunday end or a run before Tuesday's labeling.
+`build_digest_pack.py`'s default (yesterday) is unchanged for back-issues and ad hoc packs.
+
+**Why Tuesday, not Monday.** Cron runs on local time (PST). A Sunday UTC ends at 16:00 PST
+Sunday. Its tail is collected at 18:00 Sunday and at 00:00 and 06:00 Monday, and scraped at 03:00
+and 09:00 Monday. Monday's 06:30 `daily_labeling` run labels only what was scraped by 03:00, so a
+Monday build would draft from a pack missing part of Sunday, and a later rebuild would give a
+different hash. Tuesday's 06:30 run has labeled everything scraped through Monday 21:00. The
+owner's review takes about an hour, which fits Tuesday as well. A freshness gate that refuses a
+pack while window articles are pending is #341.
+
