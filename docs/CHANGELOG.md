@@ -4,6 +4,10 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-08: Digest cadence: Sunday window end, Tuesday issue (#355, D061)
+
+A Sportswear Sustainability Review window ends on a Sunday (UTC), and the issue is built and published on the Tuesday after, once the Tuesday 06:30 `daily_labeling` run has labeled Sunday's tail. A Monday build would miss the part of Sunday that is scraped Monday morning. In `issue` mode the `sustainability-review` skill defaults its window end to the most recent Sunday on or before yesterday (UTC), and flags a non-Sunday end or an early run. `build_digest_pack.py` is unchanged. Recorded as decision 9 in `docs/ESG_DIGEST_SERIES.md`.
+
 ### 2026-12-05: The series OG card (#343, D060)
 
 The Sportswear Sustainability Review's share card is settled. The chassis shared with the sibling series (template, palette, wordmark, `tooling/render-og-card.py`'s code) is unchanged, and its two-panel specimen carries the series frame under the title `Sportswear Sustainability` / `Review · <window end>`. A digest issue's card shows the issue's own counts, each one field of its data pack: the window's funnel on the left (articles collected, judged articles, "labeled of judged" articles with ESG content as counts rather than a percent, and the deduplicated n), and on the right each ESG category's brand items over the trend window, only where they reach the pack's minimum n, the gate the post's trends section uses. `scripts/digest_issue.py card` generates the brief from the pack (`src/digest/card.py`, filling `tooling/og-card.digest.toml`); it refuses a pack whose hash does not match, an existing output without `--force`, and a pack with several trend tables unless `--trend-days` names the post's. The figures are claims, checked with the post under `claims_verified`; checking a committed brief against its pack is #349. The subhead's "about 50 sportswear and outdoor brands" is the template's fixed description, not a pack field. The launch post's brief is `posts/images/sustainability-review-launch/og-card.toml`. The skill's post-PR checklist generates and renders the card.

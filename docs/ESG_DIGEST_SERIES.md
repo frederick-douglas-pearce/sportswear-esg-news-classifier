@@ -377,6 +377,12 @@ different risk: it summarizes news, much of it negative, about named companies.
 8. **Series title Sportswear Sustainability Review, category slug
    `sportswear-sustainability-review`** (owner, 2026-12-01). The site's other series use their full
    names as slugs. The skill is `sustainability-review` (build order step 4).
+9. **A window ends on a Sunday (UTC); the issue is built and published on the Tuesday after**
+   (owner, 2026-12-08; #355, D061). Not Monday: cron runs on local time (PST), so a Sunday UTC's
+   tail is collected Sunday evening and early Monday, scraped at 03:00 and 09:00 Monday, and only
+   Tuesday's 06:30 `daily_labeling` run has labeled all of it. A pack built on Monday would miss
+   part of Sunday (#341 is the gate for that). The first issue's window, 2026-11-23 to 2026-12-06,
+   already ends on a Sunday.
 
 ## Still open
 
