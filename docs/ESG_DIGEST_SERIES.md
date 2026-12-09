@@ -387,7 +387,8 @@ different risk: it summarizes news, much of it negative, about named companies.
     and employees watching competitors. They come for a brand, so the post is written as news,
     organized by brand, with the pipeline's counts at the bottom. The owner reviewed a hand-written
     mockup of the first issue (window 2026-11-23 to 2026-12-06, pack `39e71449`) and approved it as
-    the MVP shape; tweaks follow once it is live.
+    the MVP shape; tweaks follow once it is live. The mockup is `docs/mockups/sustainability-review-issue-1.html`
+    (open it in a browser; its yellow boxes are review notes, not post text).
 
     **Structure, top to bottom:**
     - **Working headline**, proposed by the model with the draft and edited by the owner at PR time.

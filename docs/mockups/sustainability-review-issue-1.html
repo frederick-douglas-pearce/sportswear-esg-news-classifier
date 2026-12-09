@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sustainability Review Mockup</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600;7..72,700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column (~66ch) like a blog post; charts sit inside the column; mockup notes are tinted asides. */
+:root {
+  --bg: #fbfbf9;
+  --fg: #1d1e1c;
+  --muted: #5d5f59;
+  --rule: #e3e3de;
+  --note-bg: #fff6d9;
+  --note-fg: #5a4600;
+  --link: #1f5fb0;
+  --esg: #6250d6;
+  --other: #c9c8c1;
+  --pos: #2a78d6;
+  --neg: #e34948;
+  --neu: #8d8c85;
+  --tag-bg: #efefe9;
+  --serif: "Literata", Georgia, "Times New Roman", serif;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171816; --fg: #ecece6; --muted: #a9aaa2; --rule: #33342f;
+    --note-bg: #2f2a14; --note-fg: #f1dc8f; --link: #7fb0f0;
+    --esg: #9085e9; --other: #4a4a45; --pos: #3987e5; --neg: #e66767; --neu: #a6a59c;
+    --tag-bg: #262724; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #171816; --fg: #ecece6; --muted: #a9aaa2; --rule: #33342f;
+  --note-bg: #2f2a14; --note-fg: #f1dc8f; --link: #7fb0f0;
+  --esg: #9085e9; --other: #4a4a45; --pos: #3987e5; --neg: #e66767; --neu: #a6a59c;
+  --tag-bg: #262724; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--serif); font-size: 18px; line-height: 1.65; }
+.wrap { max-width: 42rem; margin: 0 auto; padding-block: 2.5rem 4rem; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 1.1rem; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; margin: 0; }
+h1 { font-size: 2.1rem; font-weight: 700; }
+h2 { font-size: 1.45rem; font-weight: 700; margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid var(--rule); }
+h3 { font-size: 1.2rem; font-weight: 600; margin-top: .8rem; }
+p { margin: 0; }
+a { color: var(--link); }
+.kicker { font-family: var(--sans); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.dek { font-size: 1.15rem; color: var(--muted); }
+.byline { font-family: var(--sans); font-size: .85rem; color: var(--muted); }
+.note { font-family: var(--sans); font-size: .85rem; line-height: 1.5; background: var(--note-bg); color: var(--note-fg); padding: .7rem .9rem; border-radius: 6px; }
+.note b { font-weight: 600; }
+.brands-nav { font-family: var(--sans); font-size: .95rem; display: flex; flex-wrap: wrap; gap: .4rem .9rem; align-items: baseline; }
+.brands-nav span { color: var(--muted); font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; }
+.tags { display: flex; flex-wrap: wrap; gap: .4rem; font-family: var(--sans); font-size: .78rem; }
+.tag { background: var(--tag-bg); padding: .15rem .55rem; border-radius: 999px; display: inline-flex; align-items: center; gap: .35rem; }
+.dot { width: .6rem; height: .6rem; border-radius: 2px; display: inline-block; }
+.dot.neg { background: var(--neg); } .dot.pos { background: var(--pos); } .dot.neu { background: transparent; box-shadow: inset 0 0 0 2px var(--neu); }
+sup.ref { font-family: var(--sans); font-size: .7em; }
+sup.ref a { text-decoration: none; }
+figure { margin: .4rem 0; display: flex; flex-direction: column; gap: .5rem; }
+figcaption { font-family: var(--sans); font-size: .8rem; color: var(--muted); line-height: 1.45; }
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { font-family: var(--sans); fill: var(--fg); }
+.chart .muted { fill: var(--muted); }
+.context { font-family: var(--sans); font-size: .85rem; border: 1px solid var(--rule); border-radius: 6px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .5rem; }
+.context-title { font-size: .72rem; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.units { display: grid; grid-template-columns: 9.5rem 1fr; gap: .35rem .6rem; align-items: center; }
+.units .cat { color: var(--muted); }
+.sq-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.sq { width: 14px; height: 14px; border-radius: 3px; position: relative; }
+.sq.neg { background: var(--neg); } .sq.pos { background: var(--pos); } .sq.neu { background: transparent; box-shadow: inset 0 0 0 2px var(--neu); }
+.sq.now::after { content: ""; position: absolute; inset: -4px; border: 2px solid var(--fg); border-radius: 5px; }
+.context p { color: var(--fg); line-height: 1.5; }
+.legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; font-family: var(--sans); font-size: .78rem; color: var(--muted); align-items: center; }
+.legend .sq { display: inline-block; vertical-align: middle; margin-right: .3rem; }
+ol.refs { font-family: var(--sans); font-size: .85rem; line-height: 1.5; padding-left: 1.6rem; margin: 0; display: flex; flex-direction: column; gap: .45rem; }
+ol.refs .src { color: var(--muted); }
+.methods { font-family: var(--sans); font-size: .82rem; color: var(--muted); line-height: 1.55; display: flex; flex-direction: column; gap: .6rem; }
+.methods table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.methods td { padding: .1rem .9rem .1rem 0; }
+.methods td:last-child { text-align: right; }
+@media (max-width: 480px) { body { font-size: 17px; } h1 { font-size: 1.7rem; } .units { grid-template-columns: 7.5rem 1fr; } }
+</style>
+
+<div class="wrap">
+
+<div class="note"><b>Mockup for #357.</b> This is the first issue (Nov 23 to Dec 6, pack <code>39e71449</code>) rewritten by hand in the proposed format, from the same excerpts and pack numbers the prompt saw. Yellow boxes like this one are notes for the owner and are not part of the post. The 90-day weekly chart uses a direct database query (pre-dedup), not a pack field yet (#358).</div>
+
+<div class="kicker">Sportswear Sustainability Review · Issue 1</div>
+<h1>A jury verdict, a customer data breach and a wage meeting in Bangladesh</h1>
+<p class="dek">What the news said about sportswear brands' environmental, social and governance record, November 23 to December 6, 2026.</p>
+<p class="byline">Frederick Pearce · December 2026</p>
+
+<div class="note"><b>Owner's opening note goes here</b> (first person, written at PR time, decision 7). The model proposes a working headline with no brand in it; you edit it at PR time (D062).</div>
+
+<figure>
+  <svg class="chart" id="funnel" viewBox="0 0 640 170" role="img" aria-labelledby="funnel-t funnel-d">
+    <title id="funnel-t">From news coverage to sustainability news</title>
+    <desc id="funnel-d">159 articles mentioned a tracked brand; 81 were about the brands themselves; 7 of those were about sustainability, labor or governance.</desc>
+  </svg>
+  <figcaption>Of 159 articles that mentioned a brand we track, 81 were about the brands themselves, and 7 of those covered sustainability, labor or governance. The rest were about another company, named a brand only in passing, or couldn't be read.</figcaption>
+</figure>
+<div class="note">Reader-facing names for the pipeline's statuses ("about the brands" for judged, "couldn't be read" for unlabelable) are for the spec to fix, with the ba agent.</div>
+
+<nav class="brands-nav" aria-label="Brands in this issue">
+  <span>Brands in this issue</span>
+  <a href="#adidas">Adidas</a><a href="#decathlon">Decathlon</a><a href="#new-balance">New Balance</a><a href="#nike">Nike</a><a href="#umbro">Umbro</a><a href="#under-armour">Under Armour</a>
+</nav>
+
+<h2>What the news said</h2>
+
+<h3 id="adidas">Adidas</h3>
+<div class="tags"><span class="tag"><i class="dot neg"></i>Social · negative</span><span class="tag"><i class="dot neg"></i>Governance · negative</span></div>
+<p>An Oregon jury found Adidas liable to a former manager who oversaw the company's partnership with Beyoncé and said she lost her job after reporting racial misconduct at work.<sup class="ref"><a href="#ref-2">2</a></sup> "Jurors found Adidas America responsible for maintaining a racially hostile work environment, awarding Burton $1.23 million in punitive damages."<sup class="ref"><a href="#ref-2">2</a></sup> Burton said the company did not deal with her concerns, and later added claims that it had retaliated against her.<sup class="ref"><a href="#ref-2">2</a></sup> One report called the outcome a partial legal win: the company was found liable only on the racial discrimination claim.<sup class="ref"><a href="#ref-1">1</a></sup></p>
+<div class="context">
+  <div class="context-title">Adidas · last 90 days</div>
+  <div class="units" data-brand="Adidas"></div>
+  <p>All four of Adidas's Social items in the last 90 days were negative, and two of them are this verdict. Too few to call a trend.</p>
+</div>
+<div class="note">The two articles are one story here, cited together. In the pipeline they count as two 90-day items because their labels differ; the spec should decide whether brand context counts <b>stories</b> (story groups, #358) or articles. Counting stories, Adidas has 3 Social items, not 4.</div>
+
+<h3 id="decathlon">Decathlon</h3>
+<div class="tags"><span class="tag"><i class="dot neu"></i>Social · neutral</span></div>
+<p>Decathlon wants to expand its long-term investment in Bangladesh, where it met leaders of the garment manufacturers' association, BGMEA.<sup class="ref"><a href="#ref-3">3</a></sup> "Decathlon representatives appreciated Bangladesh’s initiative to increase minimum wages for garment workers," and the two sides talked about factory productivity as living wages are brought in.<sup class="ref"><a href="#ref-3">3</a></sup></p>
+<div class="context">
+  <div class="context-title">Decathlon · last 90 days</div>
+  <div class="units" data-brand="Decathlon"></div>
+  <p>Decathlon's only other item in 90 days was a positive Environmental one.</p>
+</div>
+
+<h3 id="new-balance">New Balance</h3>
+<div class="tags"><span class="tag"><i class="dot neg"></i>Digital · negative</span></div>
+<p>"New Balance Japan has told customers their sensitive data was exposed after one of its service providers got broken into." Up to about 3.74 million records may have been affected.<sup class="ref"><a href="#ref-4">4</a></sup></p>
+<div class="context">
+  <div class="context-title">New Balance · last 90 days</div>
+  <div class="units" data-brand="New Balance"></div>
+  <p>This is New Balance's first ESG item in 90 days.</p>
+</div>
+
+<h3 id="nike">Nike</h3>
+<div class="tags"><span class="tag"><i class="dot neg"></i>Social · negative</span></div>
+<p>A report on Nike's turnaround said employees are expecting more layoffs next year, which would be the fourth round since Hill took the top job in 2024.<sup class="ref"><a href="#ref-5">5</a></sup></p>
+<div class="context">
+  <div class="context-title">Nike · last 90 days</div>
+  <div class="units" data-brand="Nike"></div>
+  <p>Nike had the most ESG coverage of any brand over 90 days: 10 items across three categories. Social is the only category with enough items to describe: 3 negative and 2 positive, this layoffs report among the negatives.</p>
+</div>
+
+<h3 id="umbro">Umbro</h3>
+<div class="tags"><span class="tag"><i class="dot pos"></i>Digital · positive</span></div>
+<p>Umbro launched a new global website. Its agency merged the brand's separate WordPress sites into one publishing platform built on Umbraco Cloud, so the brand team can run campaigns the same way across markets.<sup class="ref"><a href="#ref-6">6</a></sup></p>
+<div class="context">
+  <div class="context-title">Umbro · last 90 days</div>
+  <div class="units" data-brand="Umbro"></div>
+  <p>Umbro's first ESG item in 90 days.</p>
+</div>
+
+<h3 id="under-armour">Under Armour</h3>
+<div class="tags"><span class="tag"><i class="dot neu"></i>Digital · neutral</span></div>
+<p>Under Armour is one of several retailers letting AI software set prices and markdowns this Black Friday. "Under Armour and Family Dollar, meanwhile, rely on a separate platform called First Insight to decide what to charge for products and to estimate how price changes will ripple through sales."<sup class="ref"><a href="#ref-7">7</a></sup></p>
+<div class="context">
+  <div class="context-title">Under Armour · last 90 days</div>
+  <div class="units" data-brand="Under Armour"></div>
+  <p>Three of Under Armour's four items in 90 days were Digital, none negative.</p>
+</div>
+
+<div class="legend" aria-label="Legend for the 90-day squares">
+  <span><i class="sq neg"></i>negative</span><span><i class="sq neu"></i>neutral</span><span><i class="sq pos"></i>positive</span><span><i class="sq neu now" style="box-shadow:none;background:var(--other)"></i>in this issue</span>
+  <span>One square per labeled item (article × brand × category), near-duplicate stories removed.</span>
+</div>
+
+<h3>Sources</h3>
+<ol class="refs">
+  <li id="ref-1"><a href="https://us.headtopics.com/news/adidas-scores-partial-legal-victory-but-liable-for-1-23-90116389">Adidas Scores Partial Legal Victory, But Liable for $1.23 Million on a Racial Claim by a Former Manager</a> <span class="src">· Headtopics · Nov 23</span></li>
+  <li id="ref-2"><a href="https://timesofindia.indiatimes.com/world/us/a-former-adidas-manager-who-oversaw-its-partnership-with-beyonc-says-she-lost-her-job-after-reporting-racial-misconduct-at-work-an-oregon-jury-has-awarded-her-1-23-million-in-punitive-damages/articleshow/136166794.cms">A former Adidas manager who oversaw its partnership with Beyoncé says she lost her job after reporting racial misconduct at work…</a> <span class="src">· The Times of India · Nov 25</span></li>
+  <li id="ref-3"><a href="https://thegoodmorning.net/archives/57181">Decathlon keen to expand long-term investment in Bangladesh</a> <span class="src">· The Good Morning News · Dec 2</span></li>
+  <li id="ref-4"><a href="https://www.techradar.com/pro/security/new-balance-japan-data-breach-spills-data-on-3-7-million-customers">New Balance Japan data breach spills data on 3.7 million customers</a> <span class="src">· TechRadar · Dec 1</span></li>
+  <li id="ref-5"><a href="https://www.ksl.com/article/51648382/for-nike-a-comeback-is-a-marathon-and-not-a-sprint">For Nike, a comeback is a marathon and not a sprint</a> <span class="src">· KSL · Nov 27</span></li>
+  <li id="ref-6"><a href="https://retailtechinnovationhub.com/home/2026/11/24/umbro-appoints-absurd-for-launch-of-new-global-website-built-on-umbraco-cloud-platform">Umbro appoints Absurd for launch of new global website built on Umbraco Cloud platform</a> <span class="src">· Retail Technology Innovation Hub · Nov 24</span></li>
+  <li id="ref-7"><a href="https://hoodline.com/2026/11/black-friday-deals-shrink-as-gap-under-armour-let-ai-set-the-price/">Black Friday Deals Shrink as Gap, Under Armour Let AI Set the Price</a> <span class="src">· Hoodline · Nov 24</span></li>
+</ol>
+<div class="note">Several sentences above use the article <b>titles</b> (Oregon, Beyoncé, "keen to expand", the Black Friday framing). The current prompt only sees titles and one or two excerpts per article; journalism-style summaries read better with more context. Whether v0.3.0 also reads each article's lede or description, and how the claim check covers that, is the open question on #360.</div>
+
+<h2>The last 90 days</h2>
+<p>Sustainability news is a small slice of what's written about these brands. Most weeks, a handful of the articles about them touch on ESG topics.</p>
+<figure>
+  <svg class="chart" id="weekly" viewBox="0 0 640 260" role="img" aria-labelledby="weekly-t weekly-d">
+    <title id="weekly-t">Articles about the brands each week, Sep 7 to Dec 6</title>
+    <desc id="weekly-d">Weekly articles about the tracked brands ranged from 28 to 73; ESG articles from 2 to 14. The last two weeks are this issue.</desc>
+  </svg>
+  <figcaption>Articles about the brands per week (weeks end Sunday), with the share about ESG topics in color. The last two weeks are this issue.</figcaption>
+  <div class="legend"><span><i class="sq" style="background:var(--esg)"></i>about ESG</span><span><i class="sq" style="background:var(--other)"></i>about the brands, other topics</span></div>
+</figure>
+<div class="note">Counts here are before near-duplicate removal (72 ESG articles; 31 after dedup in the pack). The spec must pick one, and say so in the caption. Ninety days is 12 weeks and 6 days; a 91-day trend window (13 full weeks ending Sunday) would make the bars line up. Proposed for #358.</div>
+
+<h2>How this was made</h2>
+<div class="methods">
+  <p>We collect news that mentions about 50 sportswear and outdoor brands through GDELT and NewsData.io, so this is a sample of the coverage, not all of it. A language model reads each article and tags the ESG categories it covers and whether the coverage is positive, neutral or negative for the brand. Those tags are the model's reading of the coverage, not our judgment of the brands. Near-duplicate stories are counted once.</p>
+  <table aria-label="This issue's article counts">
+    <tr><td>Articles mentioning a tracked brand</td><td>159</td></tr>
+    <tr><td>About another company or a passing mention</td><td>20</td></tr>
+    <tr><td>Could not be read (blocked, empty or no brand in the text)</td><td>58</td></tr>
+    <tr><td>About the brands, no ESG topic</td><td>74</td></tr>
+    <tr><td>About the brands and an ESG topic</td><td>7</td></tr>
+  </table>
+  <p>Labeling prompt v1.14.0 in this window; v1.12.0 to v1.14.0 across the 90 days. Drafted by claude-sonnet-5-5 under digest prompt v0.2.3 from data pack <code>39e71449b856</code>, edited and checked by the author. <a href="https://frederick-douglas-pearce.github.io/esg-news/">Live feed</a> · <a href="https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier">Source</a></p>
+</div>
+
+</div>
+
+<script>
+(function () {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs, parent, text) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (text != null) n.textContent = text; if (parent) parent.appendChild(n); return n; };
+
+  // Funnel: horizontal bars to one scale.
+  const funnel = document.getElementById("funnel");
+  const steps = [
+    { label: "Mentioned a tracked brand", n: 159, fill: "var(--other)" },
+    { label: "About the brands", n: 81, fill: "var(--other)" },
+    { label: "About sustainability, labor or governance", n: 7, fill: "var(--esg)" },
+  ];
+  const x0 = 0, maxW = 560, h = 34, gap = 22;
+  steps.forEach((s, i) => {
+    const y = i * (h + gap) + 18;
+    el("text", { x: 0, y: y - 6, "font-size": 14, class: "muted" }, funnel, s.label);
+    const w = Math.max(4, (s.n / 159) * maxW);
+    const r = el("rect", { x: x0, y, width: w, height: h - 12, rx: 4, fill: s.fill }, funnel);
+    el("title", {}, r, `${s.label}: ${s.n}`);
+    el("text", { x: w + 8, y: y + 16, "font-size": 18, "font-weight": 600 }, funnel, String(s.n));
+  });
+
+  // Weekly totals: stacked bars, same unit (articles), one axis.
+  const weeks = [
+    ["Sep 13", 65, 10], ["Sep 20", 50, 14], ["Sep 27", 46, 2], ["Oct 4", 57, 13], ["Oct 11", 38, 5], ["Oct 18", 28, 2],
+    ["Oct 25", 47, 3], ["Nov 1", 42, 4], ["Nov 8", 38, 3], ["Nov 15", 34, 5], ["Nov 22", 73, 4], ["Nov 29", 34, 5], ["Dec 6", 47, 2],
+  ];
+  const svg = document.getElementById("weekly");
+  const L = 36, T = 12, W = 640 - L - 6, H = 200, max = 80;
+  const y = v => T + H - (v / max) * H;
+  [0, 20, 40, 60, 80].forEach(t => {
+    el("line", { x1: L, x2: L + W, y1: y(t), y2: y(t), stroke: "var(--rule)", "stroke-width": 1 }, svg);
+    el("text", { x: L - 6, y: y(t) + 4, "font-size": 11, "text-anchor": "end", class: "muted" }, svg, String(t));
+  });
+  const bw = W / weeks.length;
+  weeks.forEach(([wk, about, esg], i) => {
+    const x = L + i * bw + 4, w = bw - 8;
+    const g = el("g", {}, svg);
+    el("title", {}, g, `Week ending ${wk}: ${about} articles about the brands, ${esg} about ESG`);
+    el("rect", { x, y: y(about), width: w, height: y(esg) - y(about) - 2, rx: 3, fill: "var(--other)" }, g);
+    el("rect", { x, y: y(esg), width: w, height: Math.max(1, T + H - y(esg)), fill: "var(--esg)" }, g);
+    if (i % 2 === 0 || i === weeks.length - 1) el("text", { x: x + w / 2, y: T + H + 16, "font-size": 10.5, "text-anchor": "middle", class: "muted" }, svg, wk);
+  });
+  const xi = L + (weeks.length - 2) * bw;
+  el("rect", { x: xi, y: T - 4, width: bw * 2, height: H + 4, fill: "none", stroke: "var(--fg)", "stroke-width": 1.5, "stroke-dasharray": "4 3", rx: 4 }, svg);
+  el("text", { x: xi + bw, y: T + H + 36, "font-size": 11.5, "text-anchor": "middle", "font-weight": 600 }, svg, "This issue");
+
+  // Per-brand 90-day unit squares: [category, negative, neutral, positive, in-this-issue by sentiment]
+  const brands = {
+    "Adidas": [["Social", 4, 0, 0, { neg: 2 }], ["Governance", 1, 0, 0, { neg: 1 }]],
+    "Decathlon": [["Social", 0, 1, 0, { neu: 1 }], ["Environmental", 0, 0, 1, {}]],
+    "New Balance": [["Digital", 1, 0, 0, { neg: 1 }]],
+    "Nike": [["Social", 3, 0, 2, { neg: 1 }], ["Governance", 1, 2, 0, {}], ["Environmental", 1, 0, 1, {}]],
+    "Umbro": [["Digital", 0, 0, 1, { pos: 1 }]],
+    "Under Armour": [["Digital", 0, 2, 1, { neu: 1 }], ["Governance", 0, 1, 0, {}]],
+  };
+  document.querySelectorAll(".units").forEach(box => {
+    (brands[box.dataset.brand] || []).forEach(([cat, neg, neu, pos, now]) => {
+      const c = document.createElement("div"); c.className = "cat"; c.textContent = `${cat} (${neg + neu + pos})`; box.appendChild(c);
+      const row = document.createElement("div"); row.className = "sq-row"; box.appendChild(row);
+      const add = (kind, n, label) => { const nowN = now[kind] || 0; for (let i = 0; i < n; i++) { const s = document.createElement("span"); s.className = `sq ${kind}${i < nowN ? " now" : ""}`; s.title = `${cat}, ${label}${i < nowN ? ", in this issue" : ""}`; row.appendChild(s); } };
+      add("neg", neg, "negative"); add("neu", neu, "neutral"); add("pos", pos, "positive");
+    });
+  });
+})();
+</script>
