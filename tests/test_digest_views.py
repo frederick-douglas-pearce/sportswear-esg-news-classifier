@@ -328,6 +328,42 @@ class TestPromptViews:
         assert '"tallies"' in pack_part  # the 14-day window's own tallies stay
         assert "<trend_levels>" in user and "trend_changes" not in user
 
+    @staticmethod
+    def _as_1_1(pack, extra):
+        """The pack as schema 1.1, with its 1.1 sections when ``extra``."""
+        body = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
+        body["schema_version"] = "1.1"
+        if extra:
+            body["story_groups"] = {"threshold": 0.7, "groups": [{"anchor_id": "a1", "members": []}]}
+            body["trends"]["90"]["brand_items"] = {"Nike": [{"article_id": "a1", "in_window": True}]}
+            body["trends"]["90"]["weekly"] = [{"week_end": "2026-11-22", "labeled": 1}]
+        return {**body, "content_sha256": content_hash(body)}
+
+    @pytest.mark.parametrize("view", [prompt_view, prompt_view_v2, prompt_view_v3])
+    def test_views_1_to_3_drop_the_1_1_sections(self, view):
+        # D063: the views drop schema 1.1's sections, so a 1.1 pack with them sends what it sends
+        # without them
+        with_sections = self._as_1_1(golden_pack_with_articles(), True)
+        without = self._as_1_1(golden_pack_with_articles(), False)
+        assert view(with_sections, 90) == view(without, 90)
+
+    @pytest.mark.parametrize("version", ["v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3"])
+    def test_a_1_1_pack_sends_what_the_same_pack_without_its_1_1_sections_sends(self, version):
+        # Views 2 and 3 carry no pack hash, so the whole request is equal. View 1's trend changes
+        # record each pack's content_sha256, which differs with the body; its view is pinned above.
+        as_1_1 = self._as_1_1
+
+        prompt = load_prompt(version)
+        for previous in (None, golden_previous()):
+            with_sections = build_request(prompt, as_1_1(golden_pack_with_articles(), True),
+                                          previous and as_1_1(previous, True), 90)
+            without = build_request(prompt, as_1_1(golden_pack_with_articles(), False),
+                                    previous and as_1_1(previous, False), 90)
+            assert request_sha256(with_sections) == request_sha256(without)
+            user = with_sections["messages"][0]["content"]
+            for key in ('"story_groups"', '"brand_items"', '"weekly"'):
+                assert key not in user
+
     def test_check_predecessor_is_shared_with_the_change_view(self):
         check_predecessor(golden_previous(), golden_pack())
         with pytest.raises(DigestInputError, match="not before"):
@@ -492,8 +528,9 @@ class TestVersionViews:
 
 
 def test_pack_defaults_are_the_settled_trend_window_and_min_n():
-    # Decisions 4 and 5 (docs/ESG_DIGEST_SERIES.md, D054); a built pack's own arguments govern it
-    assert (DEFAULT_TREND_DAYS, DEFAULT_MIN_N) == ((90,), 5)
+    # Decision 10 (docs/ESG_DIGEST_SERIES.md, D062, D063): 13 weeks ending Sunday, revising D054's 90;
+    # min_n stays 5. A built pack's own arguments govern it
+    assert (DEFAULT_TREND_DAYS, DEFAULT_MIN_N) == ((91,), 5)
 
 
 def test_the_footer_names_the_trend_windows_labeling_prompts():

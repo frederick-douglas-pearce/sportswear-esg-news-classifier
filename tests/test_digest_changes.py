@@ -88,6 +88,11 @@ class TestCheckPack:
         with pytest.raises(DigestInputError, match="schema_version"):
             check_pack(pack)
 
+    def test_schema_1_1_is_read(self):
+        # D063: 1.1 adds sections and changes no 1.0 field
+        pack = rehash({**make_pack(), "schema_version": "1.1"})
+        assert check_pack(pack) is pack
+
     def test_a_body_edited_after_build_is_refused(self):
         pack = make_pack()
         pack["funnel"]["collected"] = 41

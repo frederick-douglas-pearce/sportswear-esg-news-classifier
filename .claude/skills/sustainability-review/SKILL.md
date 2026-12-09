@@ -56,7 +56,7 @@ uv run python scripts/digest_issue.py predecessor --end END
 - On success it copies the pack to `data/digest_packs/drafts/main-<its window end>.json` and prints
   `--min-n` and `--trend-days` to use for the build. Use those unless the owner explicitly overrides
   them (say so in the report). `none` means this is the first issue: build with no `--min-n` or
-  `--trend-days` (the defaults, 5 and 90, D054) and pass no `--previous-pack` in step 4.
+  `--trend-days` (the defaults, 5 and 91, D062, D063) and pass no `--previous-pack` in step 4.
 
 In `back-issue` mode skip this step (no predecessor) unless the owner names one.
 
@@ -76,13 +76,17 @@ uv run python scripts/build_digest_pack.py --end END -o data/digest_packs/drafts
 
 The script refuses to overwrite an existing file. **Never pass `--force` without asking the
 owner.** Show the owner the summary it printed (window, funnel, labeled after dedup, articles per
-category with thin ones marked, trend tables with brands below min n, prompt versions, and the
-`content_sha256`), then ask with AskUserQuestion: **go** (draft from this pack) or **no-go**. On
+category with thin ones marked, story groups with their titles, trend tables with brands below
+min n, prompt versions, and the `content_sha256`). Ask the owner to confirm each story group is one
+story: from #360's prompt on, the draft writes a group as one story, so a wrong group is then a
+no-go. Then ask with
+AskUserQuestion: **go** (draft from this pack) or **no-go**. On
 no-go, stop; ask whether to delete the pack file or leave it.
 
 ## Step 4: Draft with the production prompt
 
-`D` below is **one** trend length: `90`, the series' trend window (D054). The draft takes a single
+`D` below is **one** trend length: `91`, the series' trend window (13 weeks ending Sunday, D062,
+D063; packs built before #358 hold `90`). The draft takes a single
 `--trend-days`, even when the pack (or step 2's line) holds several.
 
 ```bash

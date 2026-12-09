@@ -4,6 +4,16 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-09: Digest pack schema 1.1: story groups, brand items, weekly totals (#358, D063)
+
+The digest data pack (`scripts/build_digest_pack.py`, `src/digest/pack.py`) moves to schema 1.1 for the reader-facing format (D062). It adds sections and changes no 1.0 field:
+
+- `story_groups`: the window's deduplicated articles that cover one story, by text similarity alone (threshold 0.70, no label guard). Grouping is anchor-based: newest first, each anchor takes every later article at or above the threshold to it, so groups do not chain. The dry-run summary lists each group's titles for the owner to check. #360's prompt (view 4) is to write a group as one story; views 1-3 leave groups out.
+- `brand_items`, in each trend table: every deduplicated (article, brand, category) item of each brand that has an item in the window, brands below `min_n` included, with `in_window` marking the window's. The brand context counts these items (the scorecard's unit), not story groups.
+- `weekly`, in each trend table: collected, judged and ESG articles per week ending Sunday, after near-duplicate removal. Labeled articles, judged skips and the rest are deduplicated as separate classes, so every week has ESG <= judged <= collected. ESG means labeled with a sportswear judgment (the ESG share's numerator). Every calendar week is listed; a partial week says so in `days_in_trend`. The funnel chart counts before near-duplicate removal and the weekly chart after, so the two do not sum to each other.
+
+The trend window default is 91 days (13 weeks ending Sunday), and a trend table shorter than the window is refused. A build embeds every article once (`embedding_text` in `src/scorecard/dedup.py` is the one text rule, used by the scorecard dedup too) and deduplicates the labeled articles once, over the longest trend table: the window and every trend table read their kept sets, counts and removed pairs off that pass, so they cannot disagree. `check_pack` reads 1.0 and 1.1; prompt views 1-3 drop the new sections, so a 1.1 pack's v0.2.x request differs from a 1.0 pack's only in `schema_version`; #360's view 4 reads them.
+
 ### 2026-12-09: The digest's reader-facing format (#357, D062)
 
 The Sportswear Sustainability Review is written as news for nontechnical readers, organized by brand: a working headline the model proposes (no brand named), the owner's opening note carrying the positive items, a three-number funnel chart, links to each brand's section, alphabetical brand sections that summarize the coverage with numbered citations to one source list, per-brand trend-window context as unit squares with counts, a weekly chart across all brands, and the full pipeline funnel in the methods footer. The trend window becomes 91 days (13 weeks ending Sunday). Spec only: the pack (#358), charts (#359), prompt v0.3.0 (#360) and claim check (#361) implement it, and the first digest (#314) waits for them. Recorded as decision 10 in `docs/ESG_DIGEST_SERIES.md`.

@@ -101,7 +101,7 @@ and refused on the `launch` post:
 ```yaml
 digest_prompt_version: v0.2.1
 digest_model: claude-sonnet-5-5
-digest_trend_days: 90
+digest_trend_days: 91
 digest_pack_sha256: <the pack's 64-hex content_sha256>
 digest_previous_pack_sha256: <the previous issue's pack's content_sha256> | none
 ```

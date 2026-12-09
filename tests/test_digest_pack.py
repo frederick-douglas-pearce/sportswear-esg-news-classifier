@@ -28,7 +28,11 @@ from src.data_collection.models import (
 from src.data_collection.provenance import HUMAN_RULINGS
 from src.digest.pack import (
     CONFLICTING,
+    DEFAULT_TREND_DAYS,
+    SCHEMA_1_1_KEYS,
+    SCHEMA_1_1_TREND_KEYS,
     SCHEMA_VERSION,
+    STORY_GROUP_THRESHOLD,
     SPORTSWEAR_CONTENT_TYPES,
     ArticleRecord,
     EvidenceRecord,
@@ -112,11 +116,36 @@ def snap(day, ranks, period_days=14, month=3):
                           datetime(2001, month, day, tzinfo=timezone.utc), 0.56, True, ranks)
 
 
-def build(articles=(), judgments=(), snapshots=(), null_published_at=0, **params):
+def vector_embed(vectors: dict[str, tuple[float, float]]):
+    """An embedder keyed on a ``V-<name>`` marker in the text, so a test sets each pair's cosine
+    similarity; a text with no marker gets its own orthogonal direction."""
+    def embed(texts: list[str]) -> np.ndarray:
+        out = np.zeros((len(texts), 2 + len(texts)))
+        for row, text in enumerate(texts):
+            if m := re.search(r"V-(\w+)", text):
+                out[row, :2] = vectors[m.group(1)]
+            else:
+                out[row, 2 + row] = 1.0
+        return out
+    return embed
+
+
+def guarded(brand="Nike", **cats) -> LabelRecord:
+    """A label with one evidence row per category: the dedup's label guard reads evidence rows
+    (``get_article_labels``, #324), so two such labels on different categories differ for it."""
+    return label(brand, evidence=[EvidenceRecord(c, f"{brand} {c}", 0.5, 0.5) for c in cats], **cats)
+
+
+def unit(similarity: float) -> tuple[float, float]:
+    """A unit vector at cosine ``similarity`` to (1, 0)."""
+    return (similarity, (1 - similarity ** 2) ** 0.5)
+
+
+def build(articles=(), judgments=(), snapshots=(), null_published_at=0, embed=one_hot_embed, **params):
     params = PackParams(start=params.pop("start", START), end=params.pop("end", END),
                         trend_days=params.pop("trend_days", (30,)), **params)
     inputs = PackInputs(tuple(articles), tuple(judgments), tuple(snapshots), null_published_at)
-    return build_pack(inputs, params, embed=one_hot_embed, embedding_model="one-hot")
+    return build_pack(inputs, params, embed=embed, embedding_model="one-hot")
 
 
 class TestFunnel:
@@ -377,15 +406,386 @@ class TestDedupAndItems:
         assert len(pack["positive_items"]["items"]) == 1
 
 
+class TestStoryGroups:
+    """D063 §3: the window's kept articles, similarity alone, anchor-based, threshold 0.70."""
+
+    def test_the_threshold_is_pinned_at_0_70(self):
+        assert STORY_GROUP_THRESHOLD == 0.70
+
+    def _pair(self, similarity, **article_fields):
+        newer = article(day=8, title="V-a verdict", labels=[guarded("Adidas", social=-1)])
+        older = article(day=6, title="V-b verdict", labels=[guarded("Adidas", governance=-1)])
+        if article_fields:
+            newer, older = replace(newer, **article_fields), replace(older, **article_fields)
+        pack = build([older, newer], embed=vector_embed({"a": unit(1.0), "b": unit(similarity)}))
+        return newer, older, pack
+
+    def test_one_story_under_two_label_sets_is_one_group(self):
+        # The label guard keeps both (different categories); the story group joins them
+        newer, older, pack = self._pair(0.781234)
+        assert pack["dedup"]["after"] == 2
+        groups = pack["story_groups"]
+        assert (groups["threshold"], groups["label_guard"]) == (0.70, False)
+        assert groups["embedding_model"] == "one-hot"
+        # similarities rounded to SIMILARITY_DIGITS (4)
+        assert groups["groups"] == [
+            {"anchor_id": newer.id, "members": [{"id": older.id, "similarity": 0.7812}]}
+        ]
+
+    def test_the_threshold_is_the_one_compared(self):
+        # either side of 0.70, not at it: the exact boundary is a float coin toss
+        assert len(self._pair(0.705)[2]["story_groups"]["groups"]) == 1
+        assert self._pair(0.695)[2]["story_groups"]["groups"] == []
+
+    def test_a_pair_exactly_at_the_threshold_is_grouped(self, monkeypatch):
+        # (1, 0) and (0.6, 0.8) have cosine exactly 0.6 in float: with the threshold set there, only
+        # an at-or-above comparison groups the pair
+        import src.digest.pack as pack_module
+
+        monkeypatch.setattr(pack_module, "STORY_GROUP_THRESHOLD", 0.6)
+        newer = article(day=8, title="V-a", labels=[guarded(social=-1)])
+        older = article(day=6, title="V-b", labels=[guarded(governance=-1)])
+        pack = build([older, newer], embed=vector_embed({"a": (1.0, 0.0), "b": (0.6, 0.8)}))
+        assert pack["story_groups"]["groups"] == [
+            {"anchor_id": newer.id, "members": [{"id": older.id, "similarity": 0.6}]}
+        ]
+
+    def test_a_pair_the_dedup_keeps_apart_below_the_threshold_is_not_grouped(self):
+        # 0.65: at or above the dedup's 0.56 (so only the guard keeps them apart), below 0.70
+        _, _, pack = self._pair(0.65)
+        assert pack["dedup"]["after"] == 2
+        assert pack["story_groups"]["groups"] == []
+
+    def test_long_content_embeds_by_the_one_text_rule(self):
+        # every pass reads vectors embed_once made from embedding_text; a pass building its text
+        # another way (e.g. a shorter content cut) would miss the lookup and raise
+        _, _, pack = self._pair(0.78, full_content="x" * 1500, description="d")
+        assert len(pack["story_groups"]["groups"]) == 1
+
+    def test_groups_do_not_chain(self):
+        # a~b and b~c at 0.75, a~c at about 0.13: the anchor takes b only, and c is left alone
+        a = article(day=9, title="V-a", labels=[guarded(social=-1)])
+        b = article(day=8, title="V-b", labels=[guarded(governance=-1)])
+        c = article(day=7, title="V-c", labels=[guarded(environmental=-1)])
+        angle = np.arccos(0.75)
+        vectors = {"a": (1.0, 0.0), "b": (np.cos(angle), np.sin(angle)),
+                   "c": (np.cos(2 * angle), np.sin(2 * angle))}
+        pack = build([c, a, b], embed=vector_embed(vectors))
+        assert [(g["anchor_id"], [m["id"] for m in g["members"]])
+                for g in pack["story_groups"]["groups"]] == [(a.id, [b.id])]
+
+    def test_an_article_joins_one_group_only(self):
+        # a (newest) and b each at about 0.77 to c, a~b about 0.17: a takes c; b may not take it again
+        a = article(day=9, title="V-a", labels=[guarded(social=-1)])
+        b = article(day=8, title="V-b", labels=[guarded(governance=-1)])
+        c = article(day=7, title="V-c", labels=[guarded(environmental=-1)])
+        angle = np.radians(40)
+        vectors = {"a": (np.cos(angle), np.sin(angle)), "b": (np.cos(angle), -np.sin(angle)),
+                   "c": (1.0, 0.0)}
+        pack = build([a, b, c], embed=vector_embed(vectors))
+        assert pack["dedup"]["after"] == 3
+        assert [(g["anchor_id"], [m["id"] for m in g["members"]])
+                for g in pack["story_groups"]["groups"]] == [(a.id, [c.id])]
+
+    def test_groups_sort_by_anchor_and_members_oldest_first(self):
+        early = [article(day=d, title=f"V-{n}", labels=[guarded(**{cat: 1})])
+                 for d, n, cat in ((3, "x", "social"), (2, "y", "governance"))]
+        late = [article(day=d, title=f"V-{n}", labels=[guarded(**{cat: 1})])
+                for d, n, cat in ((12, "p", "social"), (10, "q", "governance"), (11, "r", "environmental"))]
+        vectors = {"x": (1.0, 0.0), "y": (1.0, 0.0), "p": (0.0, 1.0), "q": (0.0, 1.0), "r": (0.0, 1.0)}
+        pack = build(late + early, embed=vector_embed(vectors))
+        groups = pack["story_groups"]["groups"]
+        assert [g["anchor_id"] for g in groups] == [early[0].id, late[0].id]
+        assert [m["id"] for m in groups[1]["members"]] == [late[1].id, late[2].id]
+
+    def test_only_the_windows_kept_articles_are_grouped(self):
+        # a trend-only article on the same story is not a window story
+        window = article(day=8, title="V-a", labels=[guarded(social=-1)])
+        trend_only = at(article(title="V-b", labels=[guarded(governance=-1)]),
+                        datetime(2001, 2, 20, 12, tzinfo=timezone.utc))
+        pack = build([window, trend_only], embed=vector_embed({"a": unit(1.0), "b": unit(0.9)}))
+        assert pack["story_groups"]["groups"] == []
+
+    def test_a_removed_duplicate_and_a_skip_are_not_grouped(self):
+        # the dedup removes the older of two same-story, same-label articles; a skipped article on
+        # the story is not labeled. Only the kept article is left, so no group
+        kept = article(day=8, title="V-a dup", labels=[guarded(social=-1)])
+        removed = article(day=6, title="V-a dup", labels=[guarded(social=-1)])
+        skip = article("skipped", day=7, title="V-a skip", reason=SKIP_NO_ESG_CATEGORIES)
+        pack = build([kept, removed, skip], embed=vector_embed({"a": unit(1.0)}))
+        assert pack["dedup"]["after"] == 1
+        assert pack["story_groups"]["groups"] == []
+
+
+class TestEmbedOnce:
+    """D063 §2: one embed call per build over every distinct text in the trend window, in id order."""
+
+    def test_every_pass_reads_one_call(self):
+        calls: list[list[str]] = []
+
+        def counting(texts):
+            calls.append(list(texts))
+            return one_hot_embed(texts)
+
+        rows = [article(day=d, title=f"story {d % 3}", labels=[label(social=1)]) for d in range(1, 10)]
+        rows += [article("skipped", day=4, title="skip"), article("false_positive", day=5, title="fp")]
+        rows += [at(article(title="old", labels=[label(social=1)]),
+                    datetime(2001, 2, 20, tzinfo=timezone.utc))]
+        build(rows, [judged(a) for a in rows], embed=counting, trend_days=(30, 20))
+        assert len(calls) == 1
+        by_id = sorted(rows, key=lambda a: a.id)
+        expected: list[str] = []
+        for a in by_id:
+            if f"{a.title} " not in expected:
+                expected.append(f"{a.title} ")
+        assert calls[0] == expected
+
+    def test_no_articles_no_call(self):
+        def refuse(texts):
+            raise AssertionError("embed called")
+
+        assert build([], embed=refuse)["story_groups"]["groups"] == []
+
+    def test_embedding_text_is_the_title_and_the_start_of_the_content(self):
+        from src.scorecard.dedup import embedding_text
+
+        a = replace(article(title="T"), full_content="x" * 1500, description="d")
+        assert embedding_text(a) == "T " + "x" * 1000
+        assert embedding_text(replace(a, full_content=None)) == "T d"
+        assert embedding_text(replace(a, full_content=None, description=None)) == "T "
+
+
+class TestOneDedupPass:
+    """D063 §2: the labeled articles are deduplicated once, over the longest trend table; the window
+    and every trend table read their kept sets, counts and removed pairs off that pass."""
+
+    def _rows(self):
+        utc = timezone.utc
+        self.window_new = article(day=8, title="story A", labels=[label(social=1)])
+        self.feb_twin = at(article(title="story A", labels=[label(social=1)]), datetime(2001, 2, 20, tzinfo=utc))
+        self.dup_new = article(day=6, title="story B", labels=[label(social=1)])
+        self.dup_old = article(day=3, title="story B", labels=[label(social=1)])
+        self.other = article(day=5, title="story C", labels=[label(governance=1)])
+        return [self.window_new, self.feb_twin, self.dup_new, self.dup_old, self.other]
+
+    def test_one_labeled_pass_for_every_table(self, monkeypatch):
+        import src.digest.pack as pack_module
+
+        real, labeled_calls = pack_module.deduplicate_articles, []
+
+        def spy(articles, **kw):
+            if any(a.labeling_status == "labeled" for a in articles):
+                labeled_calls.append(len(articles))
+            return real(articles, **kw)
+
+        monkeypatch.setattr(pack_module, "deduplicate_articles", spy)
+        build(self._rows(), trend_days=(30, 20))
+        assert labeled_calls == [5]  # the 30-day table's labeled articles, once
+
+    def test_each_range_is_the_pass_restricted_to_it(self):
+        from src.scorecard.dedup import deduplicate_articles
+
+        rows = self._rows()
+        pack = build(rows, trend_days=(30, 20))
+        # the window: what a pass over the window alone keeps, with its own pair only
+        window = [a for a in rows if a.published_at >= datetime(2001, 3, 1, tzinfo=timezone.utc)]
+        alone, _ = deduplicate_articles(
+            sorted(window, key=lambda a: (-a.published_at.timestamp(), a.id)),
+            similarity_threshold=0.56, require_label_match=True, embed=one_hot_embed,
+        )
+        assert {a["id"] for a in pack["articles"]} == {a.id for a in alone}
+        assert (pack["dedup"]["before"], pack["dedup"]["after"], pack["dedup"]["removed"]) == (4, 3, 1)
+        assert [(p["kept_id"], p["removed_id"]) for p in pack["dedup"]["removed_pairs"]] == [
+            (self.dup_new.id, self.dup_old.id)
+        ]
+        # the 30-day table also removes the February twin, against the window's article
+        thirty = pack["trends"]["30"]["dedup"]
+        assert (thirty["before"], thirty["after"], thirty["removed"]) == (5, 3, 2)
+        assert {(p["kept_id"], p["removed_id"]) for p in thirty["removed_pairs"]} == {
+            (self.dup_new.id, self.dup_old.id), (self.window_new.id, self.feb_twin.id),
+        }
+        # the 20-day table starts 2001-02-23, after the twin
+        twenty = pack["trends"]["20"]["dedup"]
+        assert (twenty["before"], twenty["after"]) == (4, 3)
+
+
+    def test_a_removed_pairs_similarity_is_rounded(self):
+        # removed_pairs record the similarity to SIMILARITY_DIGITS (4), in the window and the trend
+        newer = article(day=8, title="V-a", labels=[label(social=1)])
+        older = article(day=6, title="V-b", labels=[label(social=1)])
+        pack = build([older, newer], embed=vector_embed({"a": unit(1.0), "b": unit(0.912345)}))
+        for dedup in (pack["dedup"], pack["trends"]["30"]["dedup"]):
+            assert dedup["removed_pairs"] == [
+                {"kept_id": newer.id, "removed_id": older.id, "similarity": 0.9123}
+            ]
+
+
+class TestTrendLength:
+    def test_a_trend_window_shorter_than_the_window_is_refused(self):
+        with pytest.raises(ValueError, match="at least the window"):
+            PackParams(start=START, end=END, trend_days=(30, 13))
+        PackParams(start=START, end=END, trend_days=(14,))
+
+    def test_the_default_trend_window_is_13_weeks(self):
+        assert DEFAULT_TREND_DAYS == (91,)
+        assert PackParams(start=START, end=END).trend_days == (91,)
+
+
+class TestBrandItems:
+    """D063 §4: deduplicated (article, brand, category) items, every window brand, window marked."""
+
+    def _pack(self):
+        utc = timezone.utc
+        self.feb = at(article(labels=[label("Nike", social=1, governance=0)]), datetime(2001, 2, 20, tzinfo=utc))
+        self.window_nike = article(day=5, labels=[label("Nike", social=-1), label("Puma", social=1)])
+        self.hoka = article(day=6, labels=[label("Hoka", environmental=1)])
+        self.adidas_trend_only = at(article(labels=[label("Adidas", social=1)]), datetime(2001, 2, 21, tzinfo=utc))
+        self.removed = article(day=3, title="dup", labels=[label("Hoka", environmental=1)])
+        self.kept_dup = article(day=4, title="dup", labels=[label("Hoka", environmental=1)])
+        return build([self.feb, self.window_nike, self.hoka, self.adidas_trend_only, self.removed,
+                      self.kept_dup], min_n=5)
+
+    def test_every_window_brand_below_min_n_included_and_no_other(self):
+        items = self._pack()["trends"]["30"]["brand_items"]
+        assert list(items) == ["Hoka", "Nike", "Puma"]  # Adidas has no window item
+
+    def test_items_mark_the_window_by_id_and_sort_by_date(self):
+        items = self._pack()["trends"]["30"]["brand_items"]
+        assert items["Nike"] == [
+            {"article_id": self.feb.id, "date": "2001-02-20", "category": "governance",
+             "sentiment": "neutral", "in_window": False},
+            {"article_id": self.feb.id, "date": "2001-02-20", "category": "social",
+             "sentiment": "positive", "in_window": False},
+            {"article_id": self.window_nike.id, "date": "2001-03-05", "category": "social",
+             "sentiment": "negative", "in_window": True},
+        ]
+        # the removed duplicate is not an item
+        assert [i["article_id"] for i in items["Hoka"]] == [self.kept_dup.id, self.hoka.id]
+
+    def test_one_days_items_sort_by_article_id_not_the_pass_order(self):
+        # the dedup pass hands items over newest first; the lower id is the older article here, so
+        # only a sort on article_id puts it first
+        utc = timezone.utc
+        early = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000001"),
+                   datetime(2001, 3, 7, 6, tzinfo=utc))
+        late = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000002"),
+                  datetime(2001, 3, 7, 18, tzinfo=utc))
+        items = build([late, early])["trends"]["30"]["brand_items"]["Nike"]
+        assert [i["article_id"] for i in items] == [early.id, late.id]
+
+    def test_items_aggregate_to_the_trend_and_window_tallies(self):
+        pack = self._pack()
+        trend = pack["trends"]["30"]
+        for brand, rows in trend["brand_items"].items():
+            for scope, tallies, keep in (("trend", trend["tallies"], lambda r: True),
+                                         ("window", pack["tallies"], lambda r: r["in_window"])):
+                counts: dict = {}
+                for r in filter(keep, rows):
+                    counts.setdefault(r["category"], {}).setdefault(r["sentiment"], 0)
+                    counts[r["category"]][r["sentiment"]] += 1
+                expected = {
+                    cat: {b: n for b, n in c.items() if b != "n" and n}
+                    for cat, c in tallies["brands"][brand]["categories"].items()
+                }
+                assert counts == expected, (brand, scope)
+
+
+class TestWeekly:
+    """D063 §5: weeks ending Sunday, after near-duplicate removal, nested by construction."""
+
+    def _pack(self):
+        utc = timezone.utc
+        esg = article(day=5, labels=[label(social=1)])
+        labeled_unjudged = article(day=6, labels=[label(social=1)])
+        skip_old = article("skipped", day=6, title="dup skip", reason=SKIP_NO_ESG_CATEGORIES)
+        skip_new = article("skipped", day=7, title="dup skip", reason=SKIP_NO_ESG_CATEGORIES)
+        # same text as the judged skips and newer: a mixed pass would remove them; its own class does not
+        fp_same_text = article("false_positive", day=8, title="dup skip")
+        feb_fp = at(article("false_positive"), datetime(2001, 2, 20, 12, tzinfo=utc))
+        unjudged_skip = article("skipped", day=12, reason=SKIP_INSUFFICIENT_CONTENT)
+        # two judged ESG articles on one story with one label set: the labeled class is deduplicated
+        esg_dup_old = article(day=2, title="esg dup", labels=[label(governance=-1)])
+        esg_dup_new = article(day=3, title="esg dup", labels=[label(governance=-1)])
+        # two false positives on one story: the rest class is deduplicated
+        fp_dup_a = article("false_positive", day=9, title="fp dup")
+        fp_dup_b = article("false_positive", day=10, title="fp dup")
+        # judged, but not sportswear: collected only
+        mention_labeled = article(day=13, labels=[label(social=1)])
+        mention_skip = article("skipped", day=14, reason=SKIP_NO_ESG_CATEGORIES)
+        # judged in the trend-only stretch, outside the window's judgments
+        feb_esg = at(article(labels=[label(social=1)]), datetime(2001, 2, 21, 12, tzinfo=utc))
+        feb_skip = at(article("skipped", reason=SKIP_NO_ESG_CATEGORIES), datetime(2001, 2, 22, 12, tzinfo=utc))
+        rows = [esg, labeled_unjudged, skip_old, skip_new, fp_same_text, feb_fp, unjudged_skip,
+                esg_dup_old, esg_dup_new, fp_dup_a, fp_dup_b, mention_labeled, mention_skip,
+                feb_esg, feb_skip]
+        judgments = [judged(a) for a in (esg, skip_old, skip_new, esg_dup_old, esg_dup_new, feb_esg, feb_skip)]
+        judgments += [judged(mention_labeled, content_type="mention_only"),
+                      judged(mention_skip, content_type="mention_only")]
+        return build(rows, judgments)
+
+    def test_every_week_ending_sunday_is_listed_with_its_days(self):
+        weekly = self._pack()["trends"]["30"]["weekly"]
+        # trend 2001-02-13 (Tue) .. 2001-03-14 (Wed); window from 2001-03-01 (Thu)
+        assert [(w["week_end"], w["days_in_trend"], w["days_in_window"]) for w in weekly] == [
+            ("2001-02-18", 6, 0), ("2001-02-25", 7, 0), ("2001-03-04", 7, 4),
+            ("2001-03-11", 7, 7), ("2001-03-18", 3, 3),
+        ]
+        assert sum(w["days_in_trend"] for w in weekly) == 30
+        assert sum(w["days_in_window"] for w in weekly) == 14
+
+    def test_counts_after_dedup_per_class(self):
+        weekly = {w["week_end"]: w for w in self._pack()["trends"]["30"]["weekly"]}
+        assert {k: (w["collected"], w["judged"], w["labeled"]) for k, w in weekly.items()} == {
+            "2001-02-18": (0, 0, 0),  # an empty week is a zero, not a gap
+            # the February false positive, ESG article and judged skip
+            "2001-02-25": (3, 2, 1),
+            # the kept one of the two judged ESG duplicates
+            "2001-03-04": (1, 1, 1),
+            # esg; labeled without a judgment (collected only); one of the two judged skips;
+            # the false positive sharing their text, deduplicated in its own class; one of the
+            # two duplicate false positives
+            "2001-03-11": (5, 2, 1),
+            # the unjudged skip, and the two judged not sportswear (collected only)
+            "2001-03-18": (3, 0, 0),
+        }
+
+    def test_the_series_nest_in_every_week(self):
+        for w in self._pack()["trends"]["30"]["weekly"]:
+            assert w["labeled"] <= w["judged"] <= w["collected"]
+
+    def test_labeled_counts_after_dedup_unlike_the_esg_share(self):
+        # esg_share counts before dedup: esg, both ESG duplicates and the February one; the weekly
+        # series removes one of the duplicates
+        trend = self._pack()["trends"]["30"]
+        assert trend["esg_share"]["labeled_judged_articles"] == 4
+        assert sum(w["labeled"] for w in trend["weekly"]) == 3
+
+    def test_a_window_ending_sunday_is_13_whole_weeks(self):
+        utc = timezone.utc
+        sunday_late = at(article("pending"), datetime(2001, 3, 11, 23, 59, 59, tzinfo=utc))
+        monday_early = at(article("pending"), datetime(2001, 3, 12, 0, 0, tzinfo=utc))
+        pack = build([sunday_late, monday_early], end=date(2001, 3, 18), trend_days=(91,))
+        weekly = pack["trends"]["91"]["weekly"]
+        assert len(weekly) == 13 and all(w["days_in_trend"] == 7 for w in weekly)
+        assert (weekly[0]["week_end"], weekly[-1]["week_end"]) == ("2000-12-24", "2001-03-18")
+        by_week = {w["week_end"]: w["collected"] for w in weekly}
+        assert (by_week["2001-03-11"], by_week["2001-03-18"]) == (1, 1)
+
+
 class TestSchema:
     def test_the_key_sets_are_frozen(self):
         # D052 §5: no build time or builder commit in the hashed body. Adding a key is a schema
         # change, made here on purpose and with SCHEMA_VERSION in mind.
         pack = build([article(labels=[label(social=1)])], trend_days=(90, 60))
-        assert pack["schema_version"] == SCHEMA_VERSION
-        assert set(pack) == {
+        assert pack["schema_version"] == SCHEMA_VERSION == "1.1"
+        # 1.1 adds keys and changes no 1.0 one (D063): the 1.0 sets below are frozen
+        assert set(pack) - set(SCHEMA_1_1_KEYS) == {
             "schema_version", "window", "funnel", "esg_share", "dedup", "articles", "tallies",
             "label_duplicates", "positive_items", "trends", "provenance",
+        }
+        assert set(SCHEMA_1_1_KEYS) == {"story_groups"} <= set(pack)
+        assert set(pack["story_groups"]) == {
+            "threshold", "label_guard", "embedding_model", "embedding_text", "groups",
         }
         assert set(pack["provenance"]) == {
             "arguments", "query", "row_counts", "prompt_versions", "notes",
@@ -398,9 +798,16 @@ class TestSchema:
             "embedding_model", "removed_pairs",
         }
         assert set(pack["trends"]) == {"90", "60"}
-        assert set(pack["trends"]["60"]) == {
+        assert set(pack["trends"]["60"]) - set(SCHEMA_1_1_TREND_KEYS) == {
             "start", "end", "days", "dedup", "tallies", "label_duplicates", "esg_share",
             "esg_share_by_brand", "below_min_n", "rank_movement", "prompt_versions",
+        }
+        assert set(SCHEMA_1_1_TREND_KEYS) == {"brand_items", "weekly"} <= set(pack["trends"]["60"])
+        assert set(pack["trends"]["60"]["brand_items"]["Nike"][0]) == {
+            "article_id", "date", "category", "sentiment", "in_window",
+        }
+        assert set(pack["trends"]["60"]["weekly"][0]) == {
+            "week_end", "days_in_trend", "days_in_window", "collected", "judged", "labeled",
         }
         assert set(pack["esg_share"]) == {
             "judged_articles", "labeled_judged_articles", "share", "labeled_without_judgment",
@@ -505,6 +912,27 @@ class TestCli:
             build_digest_pack.parse_args(["--start", "2001-03-01", "--days", "7"], now=self.NOW)
         args = build_digest_pack.parse_args(["--days", "7", "--end", "2001-03-14"], now=self.NOW)
         assert args.start == date(2001, 3, 8)
+
+    def test_a_trend_window_shorter_than_the_window_is_refused(self):
+        import build_digest_pack
+
+        with pytest.raises(SystemExit):
+            build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "91,7"], now=self.NOW)
+        with pytest.raises(SystemExit):  # one day short of the 14-day window
+            build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "13"], now=self.NOW)
+        args = build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "14"], now=self.NOW)
+        assert args.trend_days == (14,)
+        assert build_digest_pack.parse_args([], now=self.NOW).trend_days == (91,)
+
+    def test_the_summary_lists_each_story_group_for_the_owner(self):
+        import build_digest_pack
+
+        newer = article(day=8, title="V-a Adidas verdict", labels=[guarded("Adidas", social=-1)])
+        older = article(day=6, title="V-b Adidas ruling", labels=[guarded("Adidas", governance=-1)])
+        pack = build([older, newer], embed=vector_embed({"a": unit(1.0), "b": unit(0.78)}))
+        text = build_digest_pack.summary(pack)
+        assert "Story groups (similarity >= 0.7, no label guard): 1" in text
+        assert "  V-a Adidas verdict\n    0.7800  V-b Adidas ruling" in text
 
     def test_the_default_output_is_a_draft(self, monkeypatch, tmp_path, capsys):
         import build_digest_pack

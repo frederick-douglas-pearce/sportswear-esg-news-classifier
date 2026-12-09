@@ -193,8 +193,9 @@ listed in `label_duplicates`, and disagreeing rows count `conflicting`. The funn
 by `derive_label_source`. The ESG share's denominator is `labeled` or `skipped` articles with a
 sportswear `brand_judgments` row, its numerator the labeled ones among them, `null` when none was
 judged; labeled articles outside the denominator are counted apart. Per-brand shares appear only
-in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (90 days by
-default since decision 5 settled, D054; a pack can hold several) are keyed by brand then category, with scorecard rank movement
+in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (91 days by
+default since decision 10, D063; 90 under decision 5, D054; a pack can hold several, each at least the
+window's length) are keyed by brand then category, with scorecard rank movement
 read from stored snapshots, which are frozen when saved while the rest of the pack is recomputed
 over current labels. The same database state, arguments and environment (embedding model and
 library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`.
@@ -342,7 +343,7 @@ different risk: it summarizes news, much of it negative, about named companies.
    lets one- or two-item rows through; 8 leaves the section empty. `min_n` gates both a trend row's
    items and a brand's judged articles for its share; it is read from each pack, so the defaults
    (`DEFAULT_TREND_DAYS = (90,)`, `DEFAULT_MIN_N = 5` in `src/digest/pack.py`) govern new packs
-   only.
+   only. Revised to `(91,)` by decision 10 (#358, D063).
 
    **Back-issue evidence** (five packs for 14-day windows ending 2026-10-08, 10-22, 11-05, 11-19 and
    12-03, built 2026-12-04, not published). Labeled articles per window: 4 to 18; deduplicated
@@ -420,14 +421,25 @@ different risk: it summarizes news, much of it negative, about named companies.
       prompt versions and the pack hash.
 
     **Trend window 91 days** (13 weeks ending Sunday, one quarter; revises decision 5's 90), so the
-    weekly bars are whole weeks (D061). `min_n` stays 5. The default changes with #358; packs keep
-    the window they were built with.
+    weekly bars are whole weeks (D061). `min_n` stays 5. The default changed with #358 (D063); packs
+    keep the window they were built with.
+
+    **The pack's schema 1.1 sections (#358, D063).** `story_groups`: the window's deduplicated
+    articles that cover one story, by text similarity alone (threshold 0.70, no label guard,
+    anchor-based so groups do not chain); the build's summary lists them for the owner's go/no-go.
+    In each trend table, `brand_items`: every deduplicated (article, brand, category) item of each
+    brand in the window, below `min_n` included, with this window's items marked (the brand
+    context's squares; the counting unit is the scorecard's deduplicated items, not story groups);
+    and `weekly`: collected, judged and ESG (labeled and judged) articles per week ending Sunday,
+    after near-duplicate removal, nested so that ESG <= judged <= collected every week. The
+    funnel chart counts before near-duplicate removal and the weekly chart after, so the window's
+    weeks do not sum to the funnel. Prompt views 1-3 leave these sections out.
 
     **Settled in the implementing issues, with the architect's review:**
     - Whether brand context counts stories or articles (#358). Counting stories reads better (the
       two Adidas verdict articles are one story), but the scorecard counts deduplicated articles,
-      and the post and the `/esg-news` page should not disagree. The pack's deduplicated items are
-      what the scorecard counts and are the default.
+      and the post and the `/esg-news` page should not disagree. Settled: the pack's deduplicated
+      items (D063 §4).
     - What the prompt reads beyond the excerpts (#360). The owner leans to the full text, with the
       lede at least: excerpts come from retrieval and can miss the point, and the mockup's best
       details came from titles. Cost and how the claim check covers that text decide it.

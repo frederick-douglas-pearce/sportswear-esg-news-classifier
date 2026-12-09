@@ -32,6 +32,21 @@ def get_article_labels(article: Any) -> frozenset[tuple[str, str]]:
     return frozenset(labels)
 
 
+# What ``embedding_text`` embeds, in words, for the records that state it (the digest pack, D063)
+EMBEDDING_TEXT_RULE = "title, a space, then the first 1000 characters of full_content (else description)"
+
+
+def embedding_text(article: Any) -> str:
+    """The text the dedup embeds for an article: its title and the start of its content.
+
+    The one text rule for every similarity the scorecard and the digest pack compute (D063), so the
+    dedup and the digest's story groups compare the same thing.
+    """
+    content = article.full_content or article.description or ""
+    # Limit content length to avoid very long texts dominating
+    return f"{article.title} {content[:1000]}"
+
+
 def _novelty_embed(texts: list[str]) -> np.ndarray:
     """Embed with the NoveltyScorer's sentence-transformer, as the scorecard always has."""
     from src.deployment.novelty import NoveltyScorer
@@ -80,14 +95,7 @@ def deduplicate_articles(
 
     logger = logging.getLogger(__name__)
 
-    # Get article texts (title + content for better matching)
-    texts = []
-    for article in articles:
-        # Use title + first part of content for embedding
-        content = article.full_content or article.description or ""
-        # Limit content length to avoid very long texts dominating
-        content_preview = content[:1000] if content else ""
-        texts.append(f"{article.title} {content_preview}")
+    texts = [embedding_text(article) for article in articles]
 
     # Pre-compute article labels if label matching is required
     article_labels = None

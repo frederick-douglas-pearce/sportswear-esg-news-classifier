@@ -4355,3 +4355,63 @@ at least), charts as images or as post chart data (#359), citation markup and it
 likely folded in. The claim check (#361) moves from paragraph links to numbered references. The
 OG card (D060) is unchanged. The first digest (#314) waits for #358 to #361.
 
+## D063: Pack Schema 1.1 — Story Groups, Brand Items and Weekly Totals (#358)
+
+**Date:** 2026-12-09. **Status:** accepted (architect review of #358's plan: approve with changes;
+the owner approved the plan as recommended: threshold 0.70, weekly `collected` kept, deduplicated
+items as the brand-context unit).
+
+**Context.** D062's reader-facing format needs three things the 1.0 pack does not hold: which of the
+window's articles are one story, every window brand's trend-window items with this issue's marked,
+and weekly totals across all brands. No pack is committed yet, so a schema change costs no
+comparability (D054).
+
+**Decision.**
+1. **Schema 1.1, additive.** New keys: `story_groups` (top level) and `brand_items`, `weekly` (in each
+   `trends[<days>]` table). No existing field changes. `READABLE_SCHEMA_VERSIONS` gains `"1.1"`
+   (amends D053 §1, "refused when not 1.0"); views 1-3 drop the new keys, so a 1.1 pack's v0.2.x
+   request differs from the same data's 1.0 request only in `schema_version`, and requests from 1.0
+   packs are unchanged. #360's view 4 reads the new keys and must refuse a 1.0 pack that lacks them.
+2. **One embedding per article and one labeled dedup per build.** `src/scorecard/dedup.py`'s
+   `embedding_text` is the one text rule; `build_pack` embeds each trend-window article once, and
+   every pass reads its vectors from that call. The labeled articles are deduplicated once, over the
+   longest trend table: the window's and every shorter trend table's kept sets, counts and removed
+   pairs are that pass restricted to their range (each is a newest-first prefix of its order, and a
+   removed article's kept twin precedes it in that order (no older), so is in the range too). One pass means no pair is compared
+   twice, so the window, the trend tables and the weekly totals cannot disagree about which labeled
+   articles were kept. Separate passes would not guarantee it: identical vectors give similarities
+   that differ in the last bits with the matrix's size, so a pair at the threshold could be removed
+   in one pass and kept in another. `trend_days < window_days` is refused.
+3. **Story groups: the window's deduplicated articles, similarity only, threshold 0.70,
+   anchor-based** (an anchor takes every unassigned article at ≥ 0.70 to it; no chaining; groups of
+   two or more). With the label guard on and the dedup threshold below 0.70, two kept articles at or
+   above the dedup threshold always differ in labels, so the groups are drawn from the pairs the
+   guard kept apart; a dedup threshold above 0.70 (#351 retunes it) would let a group also hold a
+   pair the dedup never merged. The threshold was chosen for precision over recall on the validation
+   pairs a story group can see (both labeled, different label sets); the measurement and the script
+   that derives it are on #358. Precision first: a false merge makes the prompt write two stories as
+   one. The threshold is its own constant. With the label guard off and the dedup threshold below
+   0.70 the section is empty, since two articles the dedup keeps are then below its threshold.
+   Groups drive the prose only.
+4. **Brand context counts deduplicated (article, brand, category) items**, the owner's default:
+   `trend_levels` gates trend rows at `min_n` on this unit, story groups exist for the window only, and it is the
+   scorecard's unit (agreement with `/esg-news` is approximate: the scorecard counts points per label
+   row over its own rolling 14 days). Every brand with an item in the window is listed, below `min_n`
+   included; the view gates.
+5. **Weekly totals nest by construction.** The trend window's collected articles are split into
+   labeled, judged skips and the rest; each class is deduplicated on its own (labeled is the trend
+   table's kept set, read off §2's one pass). Per week ending Sunday: `labeled` = kept labeled articles with a sportswear
+   judgment (`esg_share`'s numerator definition), `judged` = that plus kept judged skips, `collected` =
+   all three classes; every calendar week is listed, partial weeks stated by `days_in_trend`.
+   Unlabeled articles have empty label sets, so they dedup on similarity alone.
+6. **Trend window 91 days** (`DEFAULT_TREND_DAYS = (91,)`, amends D054 §1). After the first issue the
+   length carries forward through `digest_issue.py predecessor`; a later change needs an explicit
+   override.
+
+**Consequences.** The funnel chart counts before dedup and the weekly chart after, so the window's
+weeks do not sum to the funnel; #359's caption and #360's prompt must not compare them. #359 needs a
+square style for `conflicting`. The frozen v0.2.3 prompt says "over the 90 days"; no issue ships
+before v0.3.0. #324 (the label-match key) and #351 (the dedup threshold) are unchanged; either would
+move `trend_kept` and the weekly counts, and both thresholds are recorded in the pack. Once #314
+commits the first 1.1 pack, a change to these definitions needs a schema bump.
+

@@ -42,7 +42,7 @@ Usage:
     uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json
     uv run python scripts/digest_issue.py check --draft <raw.md> --write-input <scratch file>
     uv run python scripts/digest_issue.py check --draft <working copy> --context   # needs the database
-    uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json --trend-days 90 --out posts/images/<slug>/og-card.toml
+    uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json --trend-days 91 --out posts/images/<slug>/og-card.toml
 """
 
 from __future__ import annotations
