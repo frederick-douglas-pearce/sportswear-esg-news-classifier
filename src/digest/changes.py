@@ -93,7 +93,8 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     Left out: the dedup ``removed_pairs`` lists, the ``label_duplicates`` lists (their
     ``label_rows_collapsed`` count stays), ``provenance.row_counts``, every trend table but
     the one in use, and schema 1.1's sections (``SCHEMA_1_1_KEYS``, ``SCHEMA_1_1_TREND_KEYS``),
-    so views 1-3 read a 1.1 pack as they read a 1.0 one (D063). Numbers the prompt states are
+    so views 1-3 send a 1.1 pack's 1.0 fields only; its ``schema_version`` still reads 1.1 (D063).
+    Numbers the prompt states are
     untouched.
     """
     view = copy.deepcopy({

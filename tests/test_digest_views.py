@@ -341,7 +341,8 @@ class TestPromptViews:
 
     @pytest.mark.parametrize("view", [prompt_view, prompt_view_v2, prompt_view_v3])
     def test_views_1_to_3_drop_the_1_1_sections(self, view):
-        # D063: the views drop schema 1.1's sections, so they read a 1.1 pack as a 1.0 one
+        # D063: the views drop schema 1.1's sections, so a 1.1 pack with them sends what it sends
+        # without them
         with_sections = self._as_1_1(golden_pack_with_articles(), True)
         without = self._as_1_1(golden_pack_with_articles(), False)
         assert view(with_sections, 90) == view(without, 90)

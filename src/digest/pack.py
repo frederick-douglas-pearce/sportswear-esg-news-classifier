@@ -9,7 +9,9 @@ check reads this file. Two layers:
   hash. The environment is the embedding model and library versions, ``DEDUP_*`` and
   ``NOVELTY_EMBEDDING_MODEL``: dedup compares float similarities with the threshold, so a pair
   near it can flip across machines; each ``dedup`` section records the pairs it removed. Within
-  one build every article is embedded once (``embed_once``), so every pass reads the same vector.
+  one build every article is embedded once (``embed_once``), and the labeled articles are
+  deduplicated once, over the longest trend table: the window and every trend table read their
+  kept sets off that one pass (``_restrict``).
 
 Schema 1.1 (#358, D063) adds ``story_groups`` (the window's articles on one story, by similarity
 alone) and, in each trend table, ``brand_items`` (each window brand's deduplicated items, the
@@ -69,7 +71,8 @@ SNAPSHOT_PERIOD_DAYS = 14  # scorecard snapshots read for rank movement
 FLOAT_DIGITS = 6
 SIMILARITY_DIGITS = 4
 # Story groups: similarity alone, no label guard. Chosen for precision on the validation pairs a
-# story group can see (both labeled, different label sets); the measurement is in D063 §3.
+# story group can see (both labeled, different label sets); the measurement and its script are on
+# issue #358 (D063 §3).
 STORY_GROUP_THRESHOLD = 0.70
 
 # (category, BrandLabel flag attribute, BrandLabel sentiment attribute)
@@ -421,37 +424,70 @@ def esg_share_by_brand(
     return shares, below
 
 
-def _dedup(
+@dataclass(frozen=True)
+class _DedupPass:
+    """One run of the scorecard's dedup over the longest trend table's labeled articles."""
+
+    ordered: tuple[ArticleRecord, ...]  # newest first, id breaking ties
+    kept_ids: frozenset[str]
+    pairs: tuple[tuple[str, str, float], ...]  # (kept id, removed id, similarity)
+
+
+def _dedup_pass(
     labeled: Sequence[ArticleRecord],
     params: PackParams,
     embed: Callable[[list[str]], np.ndarray],
-    embedding_model: str,
-) -> tuple[list[ArticleRecord], dict[str, Any]]:
-    """The scorecard's dedup over articles ordered newest first, id breaking ties."""
+) -> _DedupPass:
     ordered = _newest_first(labeled)
     pairs: list[tuple[int, int, float]] = []
-    kept, removed = deduplicate_articles(
+    kept, _ = deduplicate_articles(
         ordered,
         similarity_threshold=params.similarity_threshold,
         require_label_match=params.require_label_match,
         embed=embed,
         removed_pairs=pairs,
     )
-    return list(kept), {
+    return _DedupPass(
+        ordered=tuple(ordered),
+        kept_ids=frozenset(a.id for a in kept),
+        pairs=tuple((ordered[i].id, ordered[j].id, sim) for i, j, sim in pairs),
+    )
+
+
+def _restrict(
+    dedup: _DedupPass,
+    start: date,
+    end: date,
+    params: PackParams,
+    embedding_model: str,
+) -> tuple[list[ArticleRecord], dict[str, Any]]:
+    """The dedup of the labeled articles in ``start``..``end``, read off the one pass (D063 §2).
+
+    Every range ends at the pack's end and is at most the longest trend table, so its articles are
+    a newest-first prefix of the pass's order. The greedy dedup decides an article only from the
+    articles before it, so a separate pass over the prefix would keep the same articles and remove
+    each one against the same kept twin, which is newer and so in the range too. One pass means no
+    pair is compared twice, so the window, the trend tables and the weekly totals cannot disagree.
+    """
+    ordered = [a for a in dedup.ordered if in_range(a, start, end)]
+    ids = {a.id for a in ordered}
+    kept = [a for a in ordered if a.id in dedup.kept_ids]
+    pairs = [p for p in dedup.pairs if p[1] in ids]
+    return kept, {
         "before": len(ordered),
         "after": len(kept),
-        "removed": removed,
+        "removed": len(ordered) - len(kept),
         "similarity_threshold": params.similarity_threshold,
         "require_label_match": params.require_label_match,
         "embedding_model": embedding_model,
         "removed_pairs": sorted(
             (
                 {
-                    "kept_id": ordered[i].id,
-                    "removed_id": ordered[j].id,
+                    "kept_id": kept_id,
+                    "removed_id": removed_id,
                     "similarity": round(sim, SIMILARITY_DIGITS),
                 }
-                for i, j, sim in pairs
+                for kept_id, removed_id, sim in pairs
             ),
             key=lambda p: (p["kept_id"], p["removed_id"]),
         ),
@@ -484,9 +520,8 @@ def embed_once(
 ) -> Callable[[list[str]], np.ndarray]:
     """One ``embed`` call over every distinct article text, in id order, and a lookup in its place.
 
-    A sentence-transformer batches by length, so the same text embedded in two calls can come back
-    with slightly different floats, and a pair at a threshold could flip between the window's pass
-    and a trend table's. Every pass reads vectors from this one call instead (D063 §2).
+    One model call per build, and every pass (the labeled dedup, the weekly classes, the story
+    groups) reads the same vector for the same text (D063 §2).
     """
     texts: list[str] = []
     seen: set[str] = set()
@@ -512,8 +547,10 @@ def story_groups(
 
     Anchor-based: newest first, each article not yet grouped takes every later ungrouped article at
     or above ``STORY_GROUP_THRESHOLD`` *to it*, so A~B and B~C never chain A to C. Only groups of
-    two or more are listed. With the label guard on, two kept articles at or above the dedup
-    threshold always differ in labels, so these are the pairs the guard kept apart.
+    two or more are listed. With the label guard on and the dedup threshold below this one, two
+    kept articles at or above the dedup threshold always differ in labels, so the groups are pairs
+    the guard kept apart; at a higher dedup threshold a group can also hold a pair the dedup never
+    merged because it fell below that threshold.
     """
     ordered = _newest_first(articles)
     groups: list[tuple[ArticleRecord, dict[str, Any]]] = []
@@ -596,7 +633,8 @@ def weekly(
     The trend window's collected articles are split into three disjoint classes, each deduplicated
     on its own: labeled (the trend table's kept set), judged skips (a sportswear judgment, not
     labeled) and the rest. Unlabeled articles have no labels, so they dedup on similarity alone.
-    ``labeled`` counts kept labeled articles with a sportswear judgment (the ESG share's numerator),
+    ``labeled`` counts kept labeled articles with a sportswear judgment (the membership rule of the
+    ESG share's numerator, counted after dedup),
     ``judged`` adds kept judged skips and ``collected`` every kept article, so
     labeled <= judged <= collected in every week. Every calendar week is listed; a partial first or
     last week says so in ``days_in_trend``.
@@ -779,12 +817,13 @@ def build_pack(
 ) -> dict[str, Any]:
     """The pack dict, a pure function of ``inputs`` and ``params``; ``render_pack`` hashes it."""
     longest = params.trend_start(max(params.trend_days))
-    embed = embed_once((a for a in inputs.articles if in_range(a, longest, params.end)), embed)
+    in_longest = [a for a in inputs.articles if in_range(a, longest, params.end)]
+    embed = embed_once(in_longest, embed)
+    one_pass = _dedup_pass([a for a in in_longest if a.labeling_status == "labeled"], params, embed)
     window = [a for a in inputs.articles if in_range(a, params.start, params.end)]
     window_judgments = [j for j in inputs.judgments if j.article_id in {a.id for a in window}]
     labeled = [a for a in window if a.labeling_status == "labeled"]
-    kept, dedup = _dedup(labeled, params, embed, embedding_model)
-    kept_ids = {a.id for a in kept}
+    kept, dedup = _restrict(one_pass, params.start, params.end, params, embedding_model)
 
     trends: dict[str, Any] = {}
     trend_kept: dict[int, list[ArticleRecord]] = {}
@@ -794,16 +833,7 @@ def build_pack(
         ids = {a.id for a in in_trend}
         trend_judgments = [j for j in inputs.judgments if j.article_id in ids]
         trend_labeled = [a for a in in_trend if a.labeling_status == "labeled"]
-        trend_kept[days], trend_dedup = _dedup(trend_labeled, params, embed, embedding_model)
-        in_window = {a.id for a in trend_kept[days] if in_range(a, params.start, params.end)}
-        if in_window != kept_ids:
-            # holds by construction (the window is a prefix of the trend order, D063 §2); brand
-            # items and weekly totals mark the window's items by this set, so refuse a pack where
-            # it fails rather than publish two counts of one window
-            raise ValueError(
-                f"the {days}-day trend table kept {len(in_window)} window articles, the window kept "
-                f"{len(kept_ids)}; they must be the same set"
-            )
+        trend_kept[days], trend_dedup = _restrict(one_pass, start, params.end, params, embedding_model)
         sportswear_ids = {
             j.article_id for j in trend_judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES
         }

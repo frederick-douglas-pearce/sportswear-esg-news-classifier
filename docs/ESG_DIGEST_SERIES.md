@@ -343,7 +343,7 @@ different risk: it summarizes news, much of it negative, about named companies.
    lets one- or two-item rows through; 8 leaves the section empty. `min_n` gates both a trend row's
    items and a brand's judged articles for its share; it is read from each pack, so the defaults
    (`DEFAULT_TREND_DAYS = (90,)`, `DEFAULT_MIN_N = 5` in `src/digest/pack.py`) govern new packs
-   only.
+   only. Revised to `(91,)` by decision 10 (#358, D063).
 
    **Back-issue evidence** (five packs for 14-day windows ending 2026-10-08, 10-22, 11-05, 11-19 and
    12-03, built 2026-12-04, not published). Labeled articles per window: 4 to 18; deduplicated

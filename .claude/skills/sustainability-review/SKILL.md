@@ -76,8 +76,11 @@ uv run python scripts/build_digest_pack.py --end END -o data/digest_packs/drafts
 
 The script refuses to overwrite an existing file. **Never pass `--force` without asking the
 owner.** Show the owner the summary it printed (window, funnel, labeled after dedup, articles per
-category with thin ones marked, trend tables with brands below min n, prompt versions, and the
-`content_sha256`), then ask with AskUserQuestion: **go** (draft from this pack) or **no-go**. On
+category with thin ones marked, story groups with their titles, trend tables with brands below
+min n, prompt versions, and the `content_sha256`). Ask the owner to confirm each story group is one
+story: from #360's prompt on, the draft writes a group as one story, so a wrong group is then a
+no-go. Then ask with
+AskUserQuestion: **go** (draft from this pack) or **no-go**. On
 no-go, stop; ask whether to delete the pack file or leave it.
 
 ## Step 4: Draft with the production prompt
