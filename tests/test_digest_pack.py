@@ -638,14 +638,16 @@ class TestBrandItems:
         # the removed duplicate is not an item
         assert [i["article_id"] for i in items["Hoka"]] == [self.kept_dup.id, self.hoka.id]
 
-    def test_one_days_items_sort_by_article_id_not_time(self):
+    def test_one_days_items_sort_by_article_id_not_the_pass_order(self):
+        # the dedup pass hands items over newest first; the lower id is the older article here, so
+        # only a sort on article_id puts it first
         utc = timezone.utc
-        late = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000001"),
-                  datetime(2001, 3, 7, 18, tzinfo=utc))
-        early = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000002"),
+        early = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000001"),
                    datetime(2001, 3, 7, 6, tzinfo=utc))
-        items = build([early, late])["trends"]["30"]["brand_items"]["Nike"]
-        assert [i["article_id"] for i in items] == [late.id, early.id]
+        late = at(article(labels=[label("Nike", social=1)], id="00000000-0000-0000-0000-000000000002"),
+                  datetime(2001, 3, 7, 18, tzinfo=utc))
+        items = build([late, early])["trends"]["30"]["brand_items"]["Nike"]
+        assert [i["article_id"] for i in items] == [early.id, late.id]
 
     def test_items_aggregate_to_the_trend_and_window_tallies(self):
         pack = self._pack()

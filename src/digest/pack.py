@@ -465,8 +465,9 @@ def _restrict(
 
     Every range ends at the pack's end and is at most the longest trend table, so its articles are
     a newest-first prefix of the pass's order. The greedy dedup decides an article only from the
-    articles before it, so a separate pass over the prefix would keep the same articles and remove
-    each one against the same kept twin, which is newer and so in the range too. One pass means no
+    articles before it, so given the same similarities a separate pass over the prefix would keep
+    the same articles and remove each one against the same kept twin, which precedes it in the
+    newest-first order (no older), so is in the range too. One pass means no
     pair is compared twice, so the window, the trend tables and the weekly totals cannot disagree.
     """
     ordered = [a for a in dedup.ordered if in_range(a, start, end)]

@@ -4377,7 +4377,7 @@ comparability (D054).
    every pass reads its vectors from that call. The labeled articles are deduplicated once, over the
    longest trend table: the window's and every shorter trend table's kept sets, counts and removed
    pairs are that pass restricted to their range (each is a newest-first prefix of its order, and a
-   removed article's kept twin is newer, so in the range too). One pass means no pair is compared
+   removed article's kept twin precedes it in that order (no older), so is in the range too). One pass means no pair is compared
    twice, so the window, the trend tables and the weekly totals cannot disagree about which labeled
    articles were kept. Separate passes would not guarantee it: identical vectors give similarities
    that differ in the last bits with the matrix's size, so a pair at the threshold could be removed
