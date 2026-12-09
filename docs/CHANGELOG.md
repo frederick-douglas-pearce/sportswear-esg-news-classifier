@@ -4,6 +4,10 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-09: The digest's reader-facing format (#357, D062)
+
+The Sportswear Sustainability Review is written as news for nontechnical readers, organized by brand: a working headline the model proposes (no brand named), the owner's opening note carrying the positive items, a three-number funnel chart, links to each brand's section, alphabetical brand sections that summarize the coverage with numbered citations to one source list, per-brand trend-window context as unit squares with counts, a weekly chart across all brands, and the full pipeline funnel in the methods footer. The trend window becomes 91 days (13 weeks ending Sunday). Spec only: the pack (#358), charts (#359), prompt v0.3.0 (#360) and claim check (#361) implement it, and the first digest (#314) waits for them. Recorded as decision 10 in `docs/ESG_DIGEST_SERIES.md`.
+
 ### 2026-12-08: Digest cadence: Sunday window end, Tuesday issue (#355, D061)
 
 A Sportswear Sustainability Review window ends on a Sunday (UTC), and the issue is built and published on the Tuesday after, once the Tuesday 06:30 `daily_labeling` run has labeled Sunday's tail. A Monday build would miss the part of Sunday that is scraped Monday morning. In `issue` mode the `sustainability-review` skill defaults its window end to the most recent Sunday on or before yesterday (UTC), and flags a non-Sunday end or an early run. `build_digest_pack.py` is unchanged. Recorded as decision 9 in `docs/ESG_DIGEST_SERIES.md`.

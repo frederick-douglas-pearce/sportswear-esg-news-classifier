@@ -4327,3 +4327,31 @@ different hash. Tuesday's 06:30 run has labeled everything scraped through Monda
 owner's review takes about an hour, which fits Tuesday as well. A freshness gate that refuses a
 pack while window articles are pending is #341.
 
+## D062: The Digest Is Written as News, by Brand, for Nontechnical Readers (#357)
+
+**Date:** 2026-12-09. **Status:** accepted (owner reviewed and approved the mockup as the MVP shape).
+
+**Context.** The first issue's v0.2.3 draft (window 2026-11-23 to 2026-12-06) was organized by ESG
+category, opened with pipeline counts, named the brand at the end of each record-like sentence, and
+stated 90-day levels in dense counting sentences. The owner's readers are nontechnical: consumers
+following the brands they buy and employees watching competitors. Brand loyalty or dislike drives
+the traffic, so readers look for a brand first.
+
+**Decision.** The structure in `docs/ESG_DIGEST_SERIES.md` decision 10: a model-proposed working
+headline with no brand in it; the owner's opening note carrying the positive items (no Bright spots
+section, no tabloid tone); a three-number funnel chart; brand links; alphabetical brand sections
+written as news with numbered citations to one source list, story groups written as one story;
+per-brand trend-window context as unit squares and counts, with "too few to call a trend" below
+`min_n`; a weekly chart across all brands after near-duplicate removal; the full funnel in the
+methods footer. The trend window becomes 91 days (13 weeks ending Sunday, D061), revising D054's
+90; `min_n` stays 5.
+
+**Deferred to the implementing issues, with architect review:** stories vs articles in brand
+context (#358; the scorecard's deduplicated articles are the default so the post and `/esg-news`
+agree), what the prompt reads beyond the excerpts (#360; the owner leans to the full text, the lede
+at least), charts as images or as post chart data (#359), citation markup and its check (#361).
+
+**Consequences.** Digest prompt v0.3.0 (#360) supersedes v0.2.x's section rules; #339 (v0.2.4) is
+likely folded in. The claim check (#361) moves from paragraph links to numbered references. The
+OG card (D060) is unchanged. The first digest (#314) waits for #358 to #361.
+
