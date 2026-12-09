@@ -269,10 +269,9 @@ different risk: it summarizes news, much of it negative, about named companies.
   `display_categories`). Tags carry the kind, exactly one of `launch` or `digest`, and topics
   (`esg`, `sustainability`, `trends`, brand names). `trends` is a section of every digest, so it is
   a topic tag rather than a kind (#310).
-- **Sections:** a short first-person note; the funnel; what happened (by ESG category, brands named,
-  cited); bright spots; where coverage stood over the 90-day trend window (levels, not changes,
-  for the MVP: decisions 4 and 5); a methods footer (window, collection sources, prompt
-  version, link to the live `/esg-news` page and the repo).
+- **Sections:** superseded by decision 10 (the reader-facing format, #357, D062). Before it: a
+  short first-person note; the funnel; what happened (by ESG category, brands named, cited);
+  bright spots; where coverage stood over the 90-day trend window; a methods footer.
 - **Charts:** the site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts
   can be data in the markdown, with no image assets for the publisher to handle. The publisher
   copies only the OG card today; inline images would need an extension.
@@ -383,6 +382,58 @@ different risk: it summarizes news, much of it negative, about named companies.
    Tuesday's 06:30 `daily_labeling` run has labeled all of it. A pack built on Monday would miss
    part of Sunday (#341 is the gate for that). The first issue's window, 2026-11-23 to 2026-12-06,
    already ends on a Sunday.
+10. **The reader-facing format (owner, 2026-12-09; #357, D062).** The first issue's v0.2.3 draft
+    read as a pipeline audit. The readers are nontechnical: people following the brands they buy,
+    and employees watching competitors. They come for a brand, so the post is written as news,
+    organized by brand, with the pipeline's counts at the bottom. The owner reviewed a hand-written
+    mockup of the first issue (window 2026-11-23 to 2026-12-06, pack `39e71449`) and approved it as
+    the MVP shape; tweaks follow once it is live.
+
+    **Structure, top to bottom:**
+    - **Working headline**, proposed by the model with the draft and edited by the owner at PR time.
+      It names no brand.
+    - **Opening note** (first person, the owner's, decision 7). Positive items are mentioned here,
+      sourced; the tone is measured, never tabloid. There is no separate Bright spots section.
+    - **Lead-in funnel chart** with three numbers: articles that mentioned a tracked brand
+      (`funnel.collected`), articles about the brands (`esg_share.judged_articles`) and articles
+      about ESG topics (`esg_share.labeled_judged_articles`), plus the date range. No other pipeline
+      count appears above the methods footer.
+    - **"Brands in this issue"**: a row of links to each brand's section.
+    - **What the news said**: one section per brand, **alphabetical** (predictable, so readers find
+      their brand). Each section summarizes what the coverage says in plain language, with the
+      ESG category and sentiment as tags, and cites articles by number. Articles are references,
+      not the subject of each sentence. Articles the pack groups as one story (#358) are written as
+      one story and cite all of them. Quotes follow D057: verbatim, only from excerpts that name
+      the brand.
+    - **Brand context** under each section: the brand's items over the trend window, one square per
+      item colored by sentiment (neutral hollow, so color is not the only cue), this issue's items
+      outlined, and one sentence stated as counts. Below `min_n` the sentence says there are too
+      few to call a trend; no "improving" or "worse" without the items behind it (D054's noise
+      finding stands).
+    - **Sources**: one numbered list for the whole post, so an article about two brands is listed
+      once.
+    - **The last 13 weeks**: a weekly chart across all brands of articles about the brands, with
+      the ESG articles in color and this issue's two weeks marked. Counts are after near-duplicate
+      removal. No per-brand series.
+    - **How this was made**: the methods footer (code-written) with the full funnel in plain words,
+      prompt versions and the pack hash.
+
+    **Trend window 91 days** (13 weeks ending Sunday, one quarter; revises decision 5's 90), so the
+    weekly bars are whole weeks (D061). `min_n` stays 5. The default changes with #358; packs keep
+    the window they were built with.
+
+    **Settled in the implementing issues, with the architect's review:**
+    - Whether brand context counts stories or articles (#358). Counting stories reads better (the
+      two Adidas verdict articles are one story), but the scorecard counts deduplicated articles,
+      and the post and the `/esg-news` page should not disagree. The pack's deduplicated items are
+      what the scorecard counts and are the default.
+    - What the prompt reads beyond the excerpts (#360). The owner leans to the full text, with the
+      lede at least: excerpts come from retrieval and can miss the point, and the mockup's best
+      details came from titles. Cost and how the claim check covers that text decide it.
+    - Charts as committed images or as chart data in the post (#359). The site enables Chart.js,
+      ECharts and Plotly per post (theme-aware, no image files), while the publisher copies only
+      the OG card today, so images need a publisher extension.
+    - The citation markup and how the claim check resolves it (#361).
 
 ## Still open
 
