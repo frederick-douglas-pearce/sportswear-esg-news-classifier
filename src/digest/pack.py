@@ -8,7 +8,13 @@ check reads this file. Two layers:
   state, arguments and environment give the same dict, and ``render_pack`` the same bytes and
   hash. The environment is the embedding model and library versions, ``DEDUP_*`` and
   ``NOVELTY_EMBEDDING_MODEL``: dedup compares float similarities with the threshold, so a pair
-  near it can flip across machines; each ``dedup`` section records the pairs it removed.
+  near it can flip across machines; each ``dedup`` section records the pairs it removed. Within
+  one build every article is embedded once (``embed_once``), so every pass reads the same vector.
+
+Schema 1.1 (#358, D063) adds ``story_groups`` (the window's articles on one story, by similarity
+alone) and, in each trend table, ``brand_items`` (each window brand's deduplicated items, the
+window's marked) and ``weekly`` (collected, judged and ESG articles per week ending Sunday, after
+near-duplicate removal).
 
 Counting unit (D052): categories and sentiments come from the ``brand_labels`` columns of
 ``labeled`` articles only. Every tally counts distinct ``(article, brand, category)`` tuples,
@@ -41,13 +47,16 @@ from src.data_collection.provenance import (
 )
 from src.data_collection.text_normalize import normalize_text
 from src.labeling.models import CONTENT_TYPE_RULES, normalize_brand
-from src.scorecard.dedup import deduplicate_articles
+from src.scorecard.dedup import EMBEDDING_TEXT_RULE, deduplicate_articles, embedding_text
 
 # A pack whose schema differs from the reader's must be refused or handled knowingly (#312).
-SCHEMA_VERSION = "1.0"
+# 1.1 added the keys below and changed no 1.0 field (#358, D063).
+SCHEMA_VERSION = "1.1"
+SCHEMA_1_1_KEYS = ("story_groups",)  # top level
+SCHEMA_1_1_TREND_KEYS = ("brand_items", "weekly")  # in each trends[<days>] table
 
 DEFAULT_WINDOW_DAYS = 14  # the scorecard's default period (decision 3)
-DEFAULT_TREND_DAYS = (90,)  # decision 5, settled from the back-issue packs (#312, D054)
+DEFAULT_TREND_DAYS = (91,)  # 13 weeks ending Sunday (D062, D063; D054 had 90)
 DEFAULT_MIN_N = 5  # judged articles for a per-brand share; the digest also gates trend rows on it (D054)
 DEFAULT_TOP_EVIDENCE = 3
 
@@ -59,6 +68,9 @@ def window_start(end: date, days: int) -> date:
 SNAPSHOT_PERIOD_DAYS = 14  # scorecard snapshots read for rank movement
 FLOAT_DIGITS = 6
 SIMILARITY_DIGITS = 4
+# Story groups: similarity alone, no label guard. Chosen for precision on the validation pairs a
+# story group can see (both labeled, different label sets); the measurement is in D063 §3.
+STORY_GROUP_THRESHOLD = 0.70
 
 # (category, BrandLabel flag attribute, BrandLabel sentiment attribute)
 CATEGORIES: tuple[tuple[str, str, str], ...] = (
@@ -182,6 +194,11 @@ class PackParams:
             raise ValueError(f"trend_days must be positive: {self.trend_days}")
         if self.min_n < 1 or self.top_evidence < 1:
             raise ValueError("min_n and top_evidence must be at least 1")
+        if any(d < self.window_days for d in self.trend_days):
+            # a trend table must contain the window, or its brand items cannot mark the window's
+            raise ValueError(
+                f"trend_days {self.trend_days} must each be at least the window's {self.window_days} days"
+            )
 
     @property
     def window_days(self) -> int:
@@ -411,7 +428,7 @@ def _dedup(
     embedding_model: str,
 ) -> tuple[list[ArticleRecord], dict[str, Any]]:
     """The scorecard's dedup over articles ordered newest first, id breaking ties."""
-    ordered = sorted(labeled, key=lambda a: (-a.published_at.timestamp(), a.id))
+    ordered = _newest_first(labeled)
     pairs: list[tuple[int, int, float]] = []
     kept, removed = deduplicate_articles(
         ordered,
@@ -439,6 +456,187 @@ def _dedup(
             key=lambda p: (p["kept_id"], p["removed_id"]),
         ),
     }
+
+
+def _newest_first(articles: Iterable[ArticleRecord]) -> list[ArticleRecord]:
+    """The order every dedup and grouping pass reads: newest first, id breaking ties. The window is
+    the newest stretch of each trend window, so it is a prefix of the trend table's order."""
+    return sorted(articles, key=lambda a: (-a.published_at.timestamp(), a.id))
+
+
+def _kept(
+    articles: Sequence[ArticleRecord],
+    params: PackParams,
+    embed: Callable[[list[str]], np.ndarray],
+) -> list[ArticleRecord]:
+    """The scorecard's dedup over ``articles``, newest first, without the removed-pair record."""
+    kept, _ = deduplicate_articles(
+        _newest_first(articles),
+        similarity_threshold=params.similarity_threshold,
+        require_label_match=params.require_label_match,
+        embed=embed,
+    )
+    return list(kept)
+
+
+def embed_once(
+    articles: Iterable[ArticleRecord], embed: Callable[[list[str]], np.ndarray]
+) -> Callable[[list[str]], np.ndarray]:
+    """One ``embed`` call over every distinct article text, in id order, and a lookup in its place.
+
+    A sentence-transformer batches by length, so the same text embedded in two calls can come back
+    with slightly different floats, and a pair at a threshold could flip between the window's pass
+    and a trend table's. Every pass reads vectors from this one call instead (D063 §2).
+    """
+    texts: list[str] = []
+    seen: set[str] = set()
+    for article in sorted(articles, key=lambda a: a.id):
+        text = embedding_text(article)
+        if text not in seen:
+            seen.add(text)
+            texts.append(text)
+    vectors = dict(zip(texts, np.asarray(embed(texts)))) if texts else {}
+
+    def lookup(batch: list[str]) -> np.ndarray:
+        return np.stack([vectors[text] for text in batch])
+
+    return lookup
+
+
+def story_groups(
+    articles: Sequence[ArticleRecord],
+    embed: Callable[[list[str]], np.ndarray],
+    embedding_model: str,
+) -> dict[str, Any]:
+    """Articles that cover one story, by similarity alone (no label guard; D063 §3).
+
+    Anchor-based: newest first, each article not yet grouped takes every later ungrouped article at
+    or above ``STORY_GROUP_THRESHOLD`` *to it*, so A~B and B~C never chain A to C. Only groups of
+    two or more are listed. With the label guard on, two kept articles at or above the dedup
+    threshold always differ in labels, so these are the pairs the guard kept apart.
+    """
+    ordered = _newest_first(articles)
+    groups: list[tuple[ArticleRecord, dict[str, Any]]] = []
+    if len(ordered) > 1:
+        from sklearn.metrics.pairwise import cosine_similarity
+
+        sim = cosine_similarity(embed([embedding_text(a) for a in ordered]))
+        grouped: set[int] = set()
+        for i, anchor in enumerate(ordered):
+            if i in grouped:
+                continue
+            members = [
+                j for j in range(i + 1, len(ordered))
+                if j not in grouped and sim[i, j] >= STORY_GROUP_THRESHOLD
+            ]
+            if not members:
+                continue
+            grouped.update([i, *members])
+            groups.append((anchor, {
+                "anchor_id": anchor.id,
+                "members": [
+                    {"id": ordered[j].id, "similarity": round(float(sim[i, j]), SIMILARITY_DIGITS)}
+                    for j in sorted(members, key=lambda j: (ordered[j].published_at, ordered[j].id))
+                ],
+            }))
+    groups.sort(key=lambda g: (g[0].published_at, g[0].id))
+    return {
+        "threshold": STORY_GROUP_THRESHOLD,
+        "label_guard": False,
+        "embedding_model": embedding_model,
+        "embedding_text": EMBEDDING_TEXT_RULE,
+        "groups": [group for _, group in groups],
+    }
+
+
+def brand_items(
+    trend_kept: Iterable[ArticleRecord], window_kept: Sequence[ArticleRecord]
+) -> dict[str, list[dict[str, Any]]]:
+    """Every deduplicated (article, brand, category) item in a trend table, for each brand with an
+    item in the window, below ``min_n`` included; ``in_window`` marks the window's (D063 §4)."""
+    window_ids = {a.id for a in window_kept}
+    brands = {brand for a in window_kept for brand, _ in article_tuples(a)}
+    items: dict[str, list[dict[str, Any]]] = {brand: [] for brand in sorted(brands)}
+    for article in trend_kept:
+        for (brand, category), entry in article_tuples(article).items():
+            if brand in items:
+                items[brand].append({
+                    "article_id": article.id,
+                    "date": article.published_at.date().isoformat(),
+                    "category": category,
+                    "sentiment": entry.bucket,
+                    "in_window": article.id in window_ids,
+                })
+    for rows in items.values():
+        rows.sort(key=lambda r: (r["date"], r["article_id"], r["category"]))
+    return items
+
+
+def week_end(day: date) -> date:
+    """The Sunday that ends ``day``'s ISO week (D061)."""
+    return day + timedelta(days=6 - day.weekday())
+
+
+def _days_in(week: date, start: date, end: date) -> int:
+    first = max(week - timedelta(days=6), start)
+    last = min(week, end)
+    return max((last - first).days + 1, 0)
+
+
+def weekly(
+    in_trend: Sequence[ArticleRecord],
+    trend_kept: Sequence[ArticleRecord],
+    judged_ids: set[str],
+    params: PackParams,
+    start: date,
+    embed: Callable[[list[str]], np.ndarray],
+) -> list[dict[str, Any]]:
+    """Weekly totals across all brands, after near-duplicate removal, nested by construction (D063 §5).
+
+    The trend window's collected articles are split into three disjoint classes, each deduplicated
+    on its own: labeled (the trend table's kept set), judged skips (a sportswear judgment, not
+    labeled) and the rest. Unlabeled articles have no labels, so they dedup on similarity alone.
+    ``labeled`` counts kept labeled articles with a sportswear judgment (the ESG share's numerator),
+    ``judged`` adds kept judged skips and ``collected`` every kept article, so
+    labeled <= judged <= collected in every week. Every calendar week is listed; a partial first or
+    last week says so in ``days_in_trend``.
+    """
+    labeled_ids = {a.id for a in in_trend if a.labeling_status == "labeled"}
+    skips = [a for a in in_trend if a.labeling_status == "skipped" and a.id in judged_ids]
+    skip_ids = {a.id for a in skips}
+    rest = [a for a in in_trend if a.id not in labeled_ids and a.id not in skip_ids]
+    kept_skips = _kept(skips, params, embed)
+    kept_rest = _kept(rest, params, embed)
+
+    weeks: dict[date, dict[str, Any]] = {}
+    week = week_end(start)
+    while week <= week_end(params.end):
+        weeks[week] = {
+            "week_end": week.isoformat(),
+            "days_in_trend": _days_in(week, start, params.end),
+            "days_in_window": _days_in(week, params.start, params.end),
+            "collected": 0,
+            "judged": 0,
+            "labeled": 0,
+        }
+        week += timedelta(days=7)
+
+    def bucket(article: ArticleRecord) -> dict[str, Any]:
+        return weeks[week_end(article.published_at.date())]
+
+    for article in trend_kept:
+        row = bucket(article)
+        row["collected"] += 1
+        if article.id in judged_ids:
+            row["judged"] += 1
+            row["labeled"] += 1
+    for article in kept_skips:
+        row = bucket(article)
+        row["collected"] += 1
+        row["judged"] += 1
+    for article in kept_rest:
+        bucket(article)["collected"] += 1
+    return list(weeks.values())
 
 
 def _evidence_key(ev: EvidenceRecord) -> tuple:
@@ -580,10 +778,13 @@ def build_pack(
     embedding_model: str,
 ) -> dict[str, Any]:
     """The pack dict, a pure function of ``inputs`` and ``params``; ``render_pack`` hashes it."""
+    longest = params.trend_start(max(params.trend_days))
+    embed = embed_once((a for a in inputs.articles if in_range(a, longest, params.end)), embed)
     window = [a for a in inputs.articles if in_range(a, params.start, params.end)]
     window_judgments = [j for j in inputs.judgments if j.article_id in {a.id for a in window}]
     labeled = [a for a in window if a.labeling_status == "labeled"]
     kept, dedup = _dedup(labeled, params, embed, embedding_model)
+    kept_ids = {a.id for a in kept}
 
     trends: dict[str, Any] = {}
     trend_kept: dict[int, list[ArticleRecord]] = {}
@@ -594,6 +795,18 @@ def build_pack(
         trend_judgments = [j for j in inputs.judgments if j.article_id in ids]
         trend_labeled = [a for a in in_trend if a.labeling_status == "labeled"]
         trend_kept[days], trend_dedup = _dedup(trend_labeled, params, embed, embedding_model)
+        in_window = {a.id for a in trend_kept[days] if in_range(a, params.start, params.end)}
+        if in_window != kept_ids:
+            # holds by construction (the window is a prefix of the trend order, D063 §2); brand
+            # items and weekly totals mark the window's items by this set, so refuse a pack where
+            # it fails rather than publish two counts of one window
+            raise ValueError(
+                f"the {days}-day trend table kept {len(in_window)} window articles, the window kept "
+                f"{len(kept_ids)}; they must be the same set"
+            )
+        sportswear_ids = {
+            j.article_id for j in trend_judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES
+        }
         shares, below = esg_share_by_brand(in_trend, trend_judgments, params.min_n)
         trends[str(days)] = {
             "start": start.isoformat(),
@@ -607,6 +820,8 @@ def build_pack(
             "below_min_n": below,
             "rank_movement": rank_movement(inputs.snapshots, start, params.end),
             "prompt_versions": prompt_versions(trend_labeled),
+            "brand_items": brand_items(trend_kept[days], kept),
+            "weekly": weekly(in_trend, trend_kept[days], sportswear_ids, params, start, embed),
         }
 
     positives = positive_items(kept)
@@ -630,6 +845,7 @@ def build_pack(
         ],
         "tallies": tally(kept),
         "label_duplicates": label_duplicates(labeled),
+        "story_groups": story_groups(kept, embed, embedding_model),
         "positive_items": {
             "fallback": fallback,
             "fallback_days": max(params.trend_days) if fallback else None,

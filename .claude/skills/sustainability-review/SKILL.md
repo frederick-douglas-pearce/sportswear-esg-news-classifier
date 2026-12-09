@@ -56,7 +56,7 @@ uv run python scripts/digest_issue.py predecessor --end END
 - On success it copies the pack to `data/digest_packs/drafts/main-<its window end>.json` and prints
   `--min-n` and `--trend-days` to use for the build. Use those unless the owner explicitly overrides
   them (say so in the report). `none` means this is the first issue: build with no `--min-n` or
-  `--trend-days` (the defaults, 5 and 90, D054) and pass no `--previous-pack` in step 4.
+  `--trend-days` (the defaults, 5 and 91, D062, D063) and pass no `--previous-pack` in step 4.
 
 In `back-issue` mode skip this step (no predecessor) unless the owner names one.
 
@@ -82,7 +82,8 @@ no-go, stop; ask whether to delete the pack file or leave it.
 
 ## Step 4: Draft with the production prompt
 
-`D` below is **one** trend length: `90`, the series' trend window (D054). The draft takes a single
+`D` below is **one** trend length: `91`, the series' trend window (13 weeks ending Sunday, D062,
+D063; packs built before #358 hold `90`). The draft takes a single
 `--trend-days`, even when the pack (or step 2's line) holds several.
 
 ```bash

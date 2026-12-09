@@ -15,7 +15,7 @@ Usage:
     uv run python scripts/build_digest_pack.py --dry-run                 # Summary only, writes nothing
     uv run python scripts/build_digest_pack.py                           # 14 days ending yesterday (UTC)
     uv run python scripts/build_digest_pack.py --start 2026-11-01 --end 2026-11-14
-    uv run python scripts/build_digest_pack.py --days 14 --end 2026-11-14 --trend-days 90 --min-n 5
+    uv run python scripts/build_digest_pack.py --days 14 --end 2026-11-15 --trend-days 91 --min-n 5
 """
 
 import argparse
@@ -74,7 +74,7 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
     parser.add_argument("--start", type=date.fromisoformat, help="First day of the window (UTC)")
     parser.add_argument("--end", type=date.fromisoformat, help="Last day of the window, inclusive (default: yesterday UTC)")
     parser.add_argument("--days", type=int, help=f"Window length ending --end (default {DEFAULT_WINDOW_DAYS}); not with --start")
-    parser.add_argument("--trend-days", type=_trend_days, default=DEFAULT_TREND_DAYS, help="Trend windows, comma-separated (default: 90)")
+    parser.add_argument("--trend-days", type=_trend_days, default=DEFAULT_TREND_DAYS, help=f"Trend windows, comma-separated, each at least the window's length (default: {','.join(map(str, DEFAULT_TREND_DAYS))})")
     parser.add_argument("--min-n", type=int, default=DEFAULT_MIN_N, help="Judged articles a brand needs for a per-brand share; the digest also reports only trend rows with at least this many items (default: 5)")
     parser.add_argument("--top-evidence", type=int, default=DEFAULT_TOP_EVIDENCE, help="Excerpts per brand and category")
     parser.add_argument("-o", "--output", type=Path, help="Output file (default: data/digest_packs/drafts/<end>.json)")
@@ -97,6 +97,9 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
         args.start = window_start(args.end, days)
     if args.start > args.end:
         parser.error(f"--start {args.start} is after --end {args.end}")
+    window_days = (args.end - args.start).days + 1
+    if any(d < window_days for d in args.trend_days):
+        parser.error(f"--trend-days must each be at least the window's {window_days} days")
     if args.min_n < 1 or args.top_evidence < 1:
         parser.error("--min-n and --top-evidence must be at least 1")
     return args
@@ -104,7 +107,7 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
 
 def summary(pack: dict) -> str:
     """The go/no-go summary --dry-run prints (and #313's skill will show): the funnel, thin
-    categories, below-min-n brands, prompt versions and duplicates."""
+    categories, story groups, below-min-n brands, prompt versions and duplicates."""
     funnel = pack["funnel"]
     share = pack["esg_share"]
     lines = [
@@ -123,6 +126,14 @@ def summary(pack: dict) -> str:
     for category in ("environmental", "social", "governance", "digital_transformation"):
         n = categories.get(category, {}).get("n", 0)
         lines.append(f"  {category}: {n}{'  <- thin' if n < 2 else ''}")
+    stories = pack["story_groups"]
+    titles = {a["id"]: a["title"] for a in pack["articles"]}
+    lines.append(f"Story groups (similarity >= {stories['threshold']}, no label guard): "
+                 f"{len(stories['groups'])}; check each is one story")
+    for group in stories["groups"]:
+        lines.append(f"  {titles.get(group['anchor_id'])}")
+        for member in group["members"]:
+            lines.append(f"    {member['similarity']:.4f}  {titles.get(member['id'])}")
     for days, trend in pack["trends"].items():
         below = ", ".join(f"{b} ({n})" for b, n in sorted(trend["below_min_n"].items()))
         lines.append(f"Trend {days}d: {len(trend['esg_share_by_brand'])} brands at min n; below: {below or 'none'}")

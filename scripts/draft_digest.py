@@ -19,9 +19,9 @@ is printed to stderr so the paid reply is kept).
 recorded packs and version, and refuses when any recorded hash no longer matches.
 
 Usage:
-    uv run python scripts/draft_digest.py --pack data/digest_packs/drafts/2026-12-02.json --trend-days 90 --dry-run
-    uv run python scripts/draft_digest.py --pack <pack> --previous-pack <prev> --trend-days 90 --max-cost 0.5
-    uv run python scripts/draft_digest.py --pack <pack> --version v0.1.0 --trend-days 90 --max-cost 0.5 -o <out>
+    uv run python scripts/draft_digest.py --pack data/digest_packs/drafts/2026-12-06.json --trend-days 91 --dry-run
+    uv run python scripts/draft_digest.py --pack <pack> --previous-pack <prev> --trend-days 91 --max-cost 0.5
+    uv run python scripts/draft_digest.py --pack <pack> --version v0.1.0 --trend-days 91 --max-cost 0.5 -o <out>
     (--trend-days may be left out only when the pack holds one trend table)
     uv run python scripts/draft_digest.py --from-draft social/drafts/<draft>.raw.md --max-cost 0.5
 """

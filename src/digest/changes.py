@@ -20,10 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from src.digest.claims import names_brand
-from src.digest.pack import content_hash
+from src.digest.pack import SCHEMA_1_1_KEYS, SCHEMA_1_1_TREND_KEYS, content_hash
 
-# The pack schema versions this module reads (D052)
-READABLE_SCHEMA_VERSIONS = frozenset({"1.0"})
+# The pack schema versions this module reads (D052); 1.1 adds sections views 1-3 drop (D063)
+READABLE_SCHEMA_VERSIONS = frozenset({"1.0", "1.1"})
 
 # The sentiment buckets a trend tally counts (pack.tally)
 BUCKETS = ("positive", "neutral", "negative", "conflicting")
@@ -91,10 +91,14 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     """The pack as the prompt sees it: one trend table, without what only an auditor reads.
 
     Left out: the dedup ``removed_pairs`` lists, the ``label_duplicates`` lists (their
-    ``label_rows_collapsed`` count stays), ``provenance.row_counts``, and every trend table but
-    the one in use. Numbers the prompt states are untouched.
+    ``label_rows_collapsed`` count stays), ``provenance.row_counts``, every trend table but
+    the one in use, and schema 1.1's sections (``SCHEMA_1_1_KEYS``, ``SCHEMA_1_1_TREND_KEYS``),
+    so views 1-3 read a 1.1 pack as they read a 1.0 one (D063). Numbers the prompt states are
+    untouched.
     """
-    view = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
+    view = copy.deepcopy({
+        k: v for k, v in pack.items() if k != "content_sha256" and k not in SCHEMA_1_1_KEYS
+    })
 
     def trim(section: dict[str, Any]) -> None:
         dedup = section.get("dedup")
@@ -112,6 +116,8 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
         raise DigestInputError(f"pack has no {trend_days}-day trend table")
     view["trends"] = {key: view["trends"][key]}
     trim(view["trends"][key])
+    for field in SCHEMA_1_1_TREND_KEYS:
+        view["trends"][key].pop(field, None)
     view.get("provenance", {}).pop("row_counts", None)
     return view
 
