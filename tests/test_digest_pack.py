@@ -437,6 +437,19 @@ class TestStoryGroups:
         assert len(self._pair(0.705)[2]["story_groups"]["groups"]) == 1
         assert self._pair(0.695)[2]["story_groups"]["groups"] == []
 
+    def test_a_pair_exactly_at_the_threshold_is_grouped(self, monkeypatch):
+        # (1, 0) and (0.6, 0.8) have cosine exactly 0.6 in float: with the threshold set there, only
+        # an at-or-above comparison groups the pair
+        import src.digest.pack as pack_module
+
+        monkeypatch.setattr(pack_module, "STORY_GROUP_THRESHOLD", 0.6)
+        newer = article(day=8, title="V-a", labels=[guarded(social=-1)])
+        older = article(day=6, title="V-b", labels=[guarded(governance=-1)])
+        pack = build([older, newer], embed=vector_embed({"a": (1.0, 0.0), "b": (0.6, 0.8)}))
+        assert pack["story_groups"]["groups"] == [
+            {"anchor_id": newer.id, "members": [{"id": older.id, "similarity": 0.6}]}
+        ]
+
     def test_a_pair_the_dedup_keeps_apart_below_the_threshold_is_not_grouped(self):
         # 0.65: at or above the dedup's 0.56 (so only the guard keeps them apart), below 0.70
         _, _, pack = self._pair(0.65)
@@ -594,6 +607,17 @@ class TestOneDedupPass:
         # the 20-day table starts 2001-02-23, after the twin
         twenty = pack["trends"]["20"]["dedup"]
         assert (twenty["before"], twenty["after"]) == (4, 3)
+
+
+    def test_a_removed_pairs_similarity_is_rounded(self):
+        # removed_pairs record the similarity to SIMILARITY_DIGITS (4), in the window and the trend
+        newer = article(day=8, title="V-a", labels=[label(social=1)])
+        older = article(day=6, title="V-b", labels=[label(social=1)])
+        pack = build([older, newer], embed=vector_embed({"a": unit(1.0), "b": unit(0.912345)}))
+        for dedup in (pack["dedup"], pack["trends"]["30"]["dedup"]):
+            assert dedup["removed_pairs"] == [
+                {"kept_id": newer.id, "removed_id": older.id, "similarity": 0.9123}
+            ]
 
 
 class TestTrendLength:
@@ -894,6 +918,8 @@ class TestCli:
 
         with pytest.raises(SystemExit):
             build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "91,7"], now=self.NOW)
+        with pytest.raises(SystemExit):  # one day short of the 14-day window
+            build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "13"], now=self.NOW)
         args = build_digest_pack.parse_args(["--end", "2001-03-14", "--trend-days", "14"], now=self.NOW)
         assert args.trend_days == (14,)
         assert build_digest_pack.parse_args([], now=self.NOW).trend_days == (91,)
