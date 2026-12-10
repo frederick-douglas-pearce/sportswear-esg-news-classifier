@@ -4,6 +4,17 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-09: Digest charts drawn from the pack (#359, D064)
+
+The reader-facing format's charts (D062) are inline SVG in the post body, generated from the issue's pack and checked against it, so every plotted value is a pack field:
+
+- `src/digest/charts.py` draws the window's funnel (articles that mentioned a tracked brand, about the brands, about ESG topics, counted before near-duplicate removal), the trend window's weekly totals (articles about the brands per week ending Sunday, the ESG part in color, the window's weeks outlined (dashed), after near-duplicate removal; `collected` is not plotted) and, for each brand with items in the window, its items as marks in a row per category, grouped by sentiment and told by shape as well as hue (negative a filled square, neutral a hollow square, positive a circle, mixed a half-filled outlined square), with the window's items ringed. The weekly chart sets the ESG part off with a gap and outlines this issue's weeks. Each chart has a title, and a caption that states every number in words.
+- Text, axes and outlines are `currentColor`, so the charts follow the site's light/dark toggle; the fixed fills clear 3:1 against both site backgrounds. Each chart is drawn on a 360-unit canvas shown at most 432px wide, so its text reads at phone width. No `<style>` element, ids prefixed `digest-chart-`, no blank line inside a block, nothing Jekyll reads as Liquid, kramdown syntax or an emoji shortcode.
+- `scripts/digest_issue.py charts --pack <pack> --post <post> --write` fills the blocks between `<!-- digest-chart: <id> -->` and `<!-- /digest-chart -->` markers (ids `funnel`, `weekly`, `brand:<Brand>`), leaving every byte outside them unchanged; the trend table and pack hash come from the post's frontmatter. `--preview` writes a page showing each chart on both backgrounds and at a phone's width.
+- `digest_issue.py check` verifies the charts before the claim check (`CHART` findings): a post on a schema 1.1 pack must hold exactly the expected charts, each equal to what the pack generates; a draft has only its non-empty blocks verified, though an empty pair's id is still checked once the draft records `digest_trend_days`. The claim check reads the text with the blocks blanked, line numbers kept; `src/digest/claims.py` is unchanged.
+- `tests/test_posts_frontmatter.py` checks each committed digest post's charts against its committed pack.
+- The publisher is unchanged: the charts travel in the post body. The `sustainability-review` skill's post-PR checklist places the markers and fills them after the humanizer commit; prompt v0.3.0 (#360) is to emit the markers. A production site build and how feed readers show the charts are #342.
+
 ### 2026-12-09: Digest pack schema 1.1: story groups, brand items, weekly totals (#358, D063)
 
 The digest data pack (`scripts/build_digest_pack.py`, `src/digest/pack.py`) moves to schema 1.1 for the reader-facing format (D062). It adds sections and changes no 1.0 field:

@@ -143,8 +143,13 @@ input file, a database error under `--context`): show the owner the message. The
   what it cannot read, it reports.
 - **Jekyll syntax** (`SYNTAX`, by file line): a Liquid tag (`{{`, `{%`), a kramdown attribute list
   or extension (`{:`, `{::`) or kramdown math (`$$`) anywhere after the frontmatter, HTML comments
-  and the methods footer included. Jekyll would run or render it, and a malformed Liquid tag fails
-  the site build, so it never ships: put each to the owner to remove or rewrite.
+  and the methods footer included, except inside a chart block, which must instead equal the
+  generated chart. Jekyll would run or render it, and a malformed Liquid tag fails the site build,
+  so it never ships: put each to the owner to remove or rewrite.
+- **charts** (`CHART`, #359, D064): a chart marker that is malformed, nested, unclosed, repeated or
+  without its blank lines, an unknown id or a brand with no items, or a non-empty block that
+  differs from what the pack generates. In a draft or working copy an empty marker pair counts as
+  not there yet, though its id is still checked; a post must hold every chart (post-PR checklist).
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
@@ -254,12 +259,25 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    then `uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml`. Commit the brief and
    `og-card.png`. Regenerate the brief rather than editing it: every count in the panels is a pack field.
 5. Humanizer pass as its own commit; set `humanizer_pass`.
-6. **Re-run the quote check on the post** after the humanizer commit, and get exit 0:
+6. **Charts, after the humanizer commit** (the humanizer may touch captions). Place a marker pair
+   on its own lines for each chart (grammar in `posts/README.md`): `<!-- digest-chart: funnel -->`
+   after the opening note, `<!-- digest-chart: brand:<Brand> -->` after each brand's section, and
+   `<!-- digest-chart: weekly -->` after Sources, each followed by `<!-- /digest-chart -->`, with a
+   blank line before and after the pair. Until prompt v0.3.0 (#360) emits them, the owner places
+   them. Then fill them from the pack and look at them in both themes and at phone width:
+   `uv run python scripts/digest_issue.py charts --pack data/digest_packs/END.json --post posts/<post>.md --write --preview <scratch>/charts.html`.
+   It reads the trend table and pack hash from the post's frontmatter and exits 1 while an
+   expected chart (the funnel, the weekly totals, one per brand with items in the window) has no
+   marker. Never edit a block by hand: `check` and the test suite compare every block with what
+   the pack generates.
+7. **Re-run the quote check on the post** after the humanizer commit and the charts, and get exit 0:
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/END.json`.
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
-   the post's `digest_pack_sha256` is missing or is not that pack's hash.
-7. The owner checks every claim against the pack, the card's figures included, and sets
-   `claims_verified` to that date.
-8. `npm run format:check`, then open the PR.
-9. Before merging, re-run `digest_issue.py predecessor --end END` against current `main`: two
-   open post PRs would name the same predecessor, and the second to merge breaks the series check.
+   the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
+   missing chart or one that differs from the pack.
+8. The owner checks every claim against the pack, the card's figures included, and sets
+   `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
+   their captions.
+9. `npm run format:check`, then open the PR.
+10. Before merging, re-run `digest_issue.py predecessor --end END` against current `main`: two
+    open post PRs would name the same predecessor, and the second to merge breaks the series check.
