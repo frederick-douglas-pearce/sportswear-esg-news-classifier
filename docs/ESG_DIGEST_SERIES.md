@@ -448,7 +448,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       SVG in the post body, generated from the pack by `src/digest/charts.py` between
       `<!-- digest-chart: <id> -->` markers and checked byte for byte against it (D064). No
       publisher change; text and outlines in `currentColor` follow the site's theme toggle; each
-      chart's title, description and caption state its numbers in words.
+      chart's title names it and its caption states every number in words.
     - The citation markup and how the claim check resolves it (#361).
 
 ## Still open

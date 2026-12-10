@@ -1340,6 +1340,11 @@ class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
         text = text.replace("digest_trend_days: %d" % self.days, "digest_trend_days: 182", 1)
         self._assert_complains(_digest_chart_problems([(stem, text)], self.packs), "does not match the pack")
 
+    def test_charts_that_cannot_be_checked_are_reported(self) -> None:
+        stem, text = self._post(self._filled())
+        text = text.replace("digest_trend_days: %d" % self.days, "digest_trend_days: 182", 1)  # no such table
+        self._assert_complains(_digest_chart_problems([(stem, text)], self.packs), "charts not checked")
+
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post("Body.\n")
         self.assertEqual(_digest_chart_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
