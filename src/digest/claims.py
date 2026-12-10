@@ -27,7 +27,7 @@ links, and the token and a generated brand heading (exactly ``refs.brand_heading
 pack's articles are labeled for; any other heading is prose) are blanked before quotes are paired
 and residue is looked for. On a view-4 file the caller excises the Sources and brand blocks
 (``refs.excise``) after ``refs.verify`` has compared them with what code writes; on any other file
-it reports their markers instead. Whether a paragraph cites only its own brand's articles, and
+it reports their markers and any citation token instead (``refs.markers``). Whether a paragraph cites only its own brand's articles, and
 the numbering, are #361's and ``refs.verify``'s.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
