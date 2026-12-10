@@ -387,6 +387,10 @@ class TestRender:
         with pytest.raises(DigestInputError, match=reason):
             working_copy(reply=reply_with(**change))
 
+    def test_markup_within_one_segment_is_reported_for_that_segment(self):
+        with pytest.raises(DigestInputError, match="Adidas: a segment holds markup"):
+            working_copy(reply=reply_with(**{"brands.0.paragraphs.0.segments.0.text": "Adidas <img src=x> lost"}))
+
     def test_comparisons_and_single_braces_are_plain_text(self):
         reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "Sales fell < 5% and {one} brace, 3 > 2."})
         assert "Sales fell < 5% and {one} brace, 3 > 2." in working_copy(reply=reply)
@@ -445,6 +449,10 @@ class TestClaimsTokens:
         assert not result.clean and any("<h" in u.reason for u in result.unparsed)
         other_brand = '<h3 id="digest-brand-puma">Puma</h3>\n'  # not a brand the pack's articles name
         assert check_draft(other_brand, v4_pack()).unparsed
+
+    def test_a_generated_heading_inside_a_prose_line_is_not_masked(self):
+        result = check_draft(f'Nike did a thing {refs.brand_heading("Nike")} today.\n', v4_pack())
+        assert not result.clean and any("<h" in u.reason for u in result.unparsed)
 
     def test_tokens_and_headings_are_not_residue_but_other_html_is(self):
         text = f'{refs.brand_heading("Adidas")}\n\nAdidas lost.{refs.token(["a1", "a2"])}\n\nAdidas <b>lost</b>.\n'

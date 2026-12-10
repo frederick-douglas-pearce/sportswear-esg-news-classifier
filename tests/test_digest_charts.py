@@ -823,6 +823,11 @@ def test_zero_counts_are_left_out_of_the_caption():
     assert "Governance: 1 item (1 negative), 1 in this issue, too few to call a trend." in caption(figure)
 
 
+def test_brand_chart_ids_are_alphabetical_ignoring_case():
+    pack = chart_pack(brand_items={"ASICS": UNDER_ARMOUR, "Adidas": ADIDAS})
+    assert charts.expected_ids(pack, DAYS) == [charts.FUNNEL, charts.WEEKLY, "brand:Adidas", "brand:ASICS"]
+
+
 class TestTooFew:
     """Below the pack's min_n a category row says there are too few to call a trend (#360, D065)."""
 

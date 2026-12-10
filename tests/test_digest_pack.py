@@ -889,6 +889,10 @@ class TestArticleText:
     def test_a_cut_sentence_keeps_its_closing_quote_or_bracket(self, text, expected):
         assert capped_text(text, len(expected) + 5) == expected
 
+    def test_the_last_sentence_that_fits_may_end_in_a_closing_quote(self):
+        # Without the closer in the sentence end, '."' before a space is no cut point and only "One." fits
+        assert capped_text('One. He said "go." Three is long enough to exceed the cap here', 20) == 'One. He said "go."'
+
     @pytest.mark.parametrize("cap", [1, 5, 40])
     def test_never_longer_than_the_cap(self, cap):
         for text in ("abc def ghi jkl", "x" * 100, "One. Two. Three.", "a\n\nb\n\nc"):

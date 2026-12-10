@@ -83,6 +83,14 @@ class TestFill:
             refs.fill(post(f"A.{tok(('a1', 0))}"), pack, DAYS)
         assert any("not an http" in f for f in refs.verify(post(f"A.{tok(('a1', 0))}"), pack, DAYS))
 
+    def test_a_renumber_that_changes_a_tokens_length_leaves_later_tokens_in_place(self):
+        # "12" becomes "1" and "3" becomes "2": each replacement shortens the text, so splicing front
+        # to back with the original offsets would cut later tokens at the wrong place
+        source = post(f"A {tok(('a2', 12))} B {tok(('a1', 3))} end")
+        text, _ = refs.fill(source, PACK, DAYS)
+        assert f"A {tok(('a2', 1))} B {tok(('a1', 2))} end" in text
+        assert refs.verify(text, PACK, DAYS) == []
+
     def test_a_source_line_holds_the_linked_title_source_and_date(self):
         text, _ = refs.fill(post(f"A.{tok(('a2', 0))}"), PACK, DAYS)
         assert block(text, "refs").split("\n")[1] == (
