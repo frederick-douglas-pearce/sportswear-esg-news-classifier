@@ -609,6 +609,19 @@ def _digest_chart_problems(posts, packs_dir):
     return problems
 
 
+def _placeholder_problems(posts):
+    """Return each post's render-step comments still in it (#360, D065): the working headline
+    and the owner-note scaffold that ``digest_issue.py render`` writes into a working copy. Both
+    are deleted at PR time; left in, they publish in the page source. ``src.digest.refs`` is
+    stdlib-only; imported inside the function, as the series check imports."""
+    from src.digest.refs import placeholders
+
+    problems = []
+    for stem, text in posts:
+        problems.extend("post %s: %s" % (stem, f) for f in placeholders(text.replace("\r\n", "\n")))
+    return problems
+
+
 def _live_posts():
     if not _POSTS_DIR.is_dir():
         return []
@@ -652,6 +665,16 @@ class LiveSeriesTests(unittest.TestCase):
             problems,
             [],
             "the digest series violates the chain rule (D055):\n  - %s" % "\n  - ".join(problems),
+        )
+
+    def test_no_post_keeps_a_render_placeholder(self) -> None:
+        posts = [(p.stem, p.read_text(encoding="utf-8")) for p in _live_posts()]
+        problems = _placeholder_problems(posts)
+        self.assertEqual(
+            problems,
+            [],
+            "a post still carries a render-step comment; write the title and the owner's note, "
+            "then delete the comment:\n  - %s" % "\n  - ".join(problems),
         )
 
     def test_digest_charts_equal_what_their_packs_generate(self) -> None:
@@ -1348,6 +1371,26 @@ class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post("Body.\n")
         self.assertEqual(_digest_chart_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+
+class PlaceholderBatteryTests(unittest.TestCase):
+    """The placeholder check works on posts the live test cannot hold (#360, D065)."""
+
+    def test_a_left_headline_comment_is_caught(self) -> None:
+        text = _GOOD + "\n<!-- HEADLINE: A working headline -->\n"
+        self.assertEqual(
+            _placeholder_problems([("2026-12-15-x", text)]),
+            ["post 2026-12-15-x: line %d: the working headline comment is still in the file" % text.count("\n")],
+        )
+
+    def test_a_left_owner_note_scaffold_is_caught(self) -> None:
+        text = _GOOD + "\n<!-- OWNER NOTE: write a note\n- Nike, Social: x\n-->\n"
+        problems = _placeholder_problems([("2026-12-15-x", text)])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("owner-note scaffold", problems[0])
+
+    def test_the_control_has_none(self) -> None:
+        self.assertEqual(_placeholder_problems([("2026-12-15-x", _GOOD)]), [])
 
 
 if __name__ == "__main__":

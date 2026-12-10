@@ -4,6 +4,19 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-10: Digest prompt v0.3.0 candidate, pack schema 1.2 and numbered references (#360, D065)
+
+The reader-facing format (D062) gets its prompt, the post code writes around the reply, and the citation markup #361's check will resolve:
+
+- **Pack schema 1.2**: each window article gains its feed `description` (at most 600 characters) and a `lede`, the opening of its scraped text without a cookie notice (whole paragraphs, else sentences, else words, at most 1,200 characters), `null` when absent. Views 1-3 drop both, so v0.2.x requests are unchanged for the same data. Not the full text: committed packs are public.
+- **View 4** (`prompt_view_v4`): the window's articles by citation key (`a1`... in pack order; `p1`... for fallback positive items), with title, source, date, description, lede and excerpts, each text marked per brand by whether it names it, and the window brands with their articles and story groups (members labeled for that brand only). No URL, funnel, share, tally, trend row or positive item. Refused for a pack before 1.2.
+- **Prompt v0.3.0**, registered as a **candidate** (production stays v0.2.3; promotion is #361's): structured output under `reply_schema.json`, a working headline with no brand and, per brand, paragraphs of segments, each a plain text and the keys it cites. Same model and settings as v0.2.3; folds in #339's surviving items. Its raw draft is the reply JSON byte for byte, with no footer; a reply not of the schema's shape is not written.
+- **`digest_issue.py render`** (`src/digest/render.py`) writes the working copy from a view-4 raw draft: headline and owner-note scaffold comments (the scaffold lists the pack's positive items with citation tokens), chart marker pairs, the "Brands in this issue" row, alphabetical brand sections with headings, tags and the model's paragraphs, the Sources list and the methods footer. It refuses a reply whose brands, keys or strings the pack does not admit.
+- **`digest_issue.py refs`** (`src/digest/refs.py`) numbers citation tokens by first citation and writes the Sources list and brand row between markers; `check` on a view-4 file reports what it would change (`REFS`), refuses a raw view-4 draft, and on a post reports a left headline or owner-note comment (`PLACEHOLDER`, also in `tests/test_posts_frontmatter.py`). Grammar in `posts/README.md`.
+- **Claim check**: a citation token's articles count as its paragraph's links, an unknown key is reported, and tokens and generated brand headings are masked before quotes are paired. The methods footer pattern also accepts `_Methods._`, the form Prettier leaves.
+- **Charts**: a brand chart's caption says "too few to call a trend" for a category below the pack's `min_n`; the view-4 methods footer states the funnel in the funnel caption's words (`charts.funnel_caption`).
+- The OG card's redesign for this format is #365. The paid back-issue and first-issue drafts are #360's second PR.
+
 ### 2026-12-09: Digest charts drawn from the pack (#359, D064)
 
 The reader-facing format's charts (D062) are inline SVG in the post body, generated from the issue's pack and checked against it, so every plotted value is a pack field:

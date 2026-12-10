@@ -221,14 +221,46 @@ its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated, 
 form or without its blank lines, any other HTML comment naming `digest-chart`, an unknown id, a
 brand with no items, and a block that differs from what the pack generates are findings in
 `digest_issue.py check` (`CHART`) and in `tests/test_posts_frontmatter.py`'s chart check on
-committed posts. In a draft an empty pair counts as not there yet, though its id is still checked once the draft records `digest_trend_days`. Prompt v0.3.0 (#360) is to emit
-the markers.
+committed posts. In a draft an empty pair counts as not there yet, though its id is still checked once the draft records `digest_trend_days`. For prompt v0.3.0
+onward, `digest_issue.py render` writes every pair into the working copy (#360).
 
 The blocks need no frontmatter switch and no image files: the publisher copies the body as it is.
 Text, axes and outlines use `currentColor`, so the charts follow the site's light/dark toggle;
 `charts --preview <file.html>` shows them on both backgrounds and at a phone's width. Each has a
 title, and a caption that states its numbers in words, which is what a screen reader reads with
 it and what a feed reader that drops SVG shows.
+
+## Citations in a digest post
+
+From digest prompt v0.3.0 (#360, D065) a digest post cites articles by number, and one Sources list
+serves the whole post. The model cites by key; code writes every piece of markup below, and
+`scripts/digest_issue.py refs --write` (`src/digest/refs.py`) renumbers it after an edit. Keys are
+`a1`, `a2`, ... for the pack's window articles in pack order and `p1`, `p2`, ... for positive items
+from the trend window that are not window articles.
+
+- **Inline citation**, one token per citation point, right after the text it supports:
+  `<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, <a href="#digest-ref-a5">2</a></sup>`.
+  The anchor carries the key; the number is the key's place in order of first citation.
+- **Brand heading**: `<h3 id="digest-brand-<slug>">Brand</h3>`, the slug as the charts' ids slug it
+  (`under-armour`).
+- **Brand row**, between `<!-- digest-nav -->` and `<!-- /digest-nav -->`: one line,
+  `<nav class="digest-brands" aria-label="Brands in this issue">`, a link to each window brand's
+  heading, alphabetical.
+- **Sources**, between `<!-- digest-refs -->` and `<!-- /digest-refs -->` under `## Sources`:
+  `<ol class="digest-refs">`, one `<li id="digest-ref-<key>" style="scroll-margin-top: 66px">` per
+  cited key in number order, each the article's linked title, its source and date when the pack has
+  them. Titles and sources are HTML-escaped with braces as entities, so no Liquid can form.
+
+Each marker is alone on its line, with a blank line before the opener and after the closer, as for
+the charts. A token in an HTML comment or inside a generated block is not a citation. `digest_issue.py
+check` reports (`REFS`) a malformed token, a key the pack does not hold, numbers out of order and a
+block that differs from what `refs --write` writes, and blanks both blocks before the quote check,
+which counts a token's articles as its paragraph's links. Checking that each brand's section cites
+only that brand's articles, and committed posts in the test suite, are #361's.
+
+The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the
+model's working headline, and the `<!-- OWNER NOTE … -->` scaffold. `check` on a post and
+`tests/test_posts_frontmatter.py` report either as `PLACEHOLDER`.
 
 ## Categories and tags
 

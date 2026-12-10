@@ -3,8 +3,12 @@
 A digest prompt version pins its model, max_tokens and effort in its ``config.json``; the draft
 cannot override them, so a version names one request surface. It also selects the view the
 request is built from (``"view"`` in its ``config.json``, D054): the trend changes since the
-previous issue (view 1, v0.1.0), the trend window's current levels (view 2), or those levels with
-each excerpt marked by whether it names its brand (view 3, v0.2.2). The request's sha256
+previous issue (view 1, v0.1.0), the trend window's current levels (view 2), those levels with
+each excerpt marked by whether it names its brand (view 3, v0.2.2), or the window's articles by
+citation key and brand for the reader-facing format (view 4, v0.3.0, D065). A view-4 version
+pins a reply schema (``reply_schema.json``), sent as structured outputs; its raw draft holds the
+reply JSON byte for byte with no footer, and ``src.digest.render`` turns it into the working copy.
+The request's sha256
 (``digest_request_sha256``) is recorded in the draft's frontmatter beside the version, the model
 and both packs' ``content_sha256``. Regenerating a draft rebuilds the request from that
 frontmatter and refuses any hash that no longer matches: a pack rebuilt with other data, or a
@@ -27,9 +31,11 @@ from src.digest.changes import (
     prompt_view,
     prompt_view_v2,
     prompt_view_v3,
+    prompt_view_v4,
     trend_changes,
     trend_levels,
 )
+from src.digest.charts import funnel_caption
 from src.digest.pack import canonical_json
 from src.labeling.config import labeling_model_spec, worst_case_call_cost_usd
 from src.labeling.messages import ApiReply, messages_request
@@ -80,6 +86,8 @@ class DigestPrompt:
     view: int = 1
     # Views 2 and 3: the labeled articles a brand needs for its ESG share to be stated
     share_min_labeled: int | None = None
+    # View 4: the JSON schema the reply is constrained to (structured outputs)
+    reply_schema: dict[str, Any] | None = None
 
 
 def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_DIR) -> DigestPrompt:
@@ -103,7 +111,12 @@ def load_prompt(version: str | None = None, prompts_dir: Path = DIGEST_PROMPTS_D
         raise DigestInputError(
             f"digest prompt {loaded.version} (view {view}) needs a positive integer share_min_labeled in config.json"
         )
+    if view == 4 and loaded.reply_schema is None:
+        raise DigestInputError(f"digest prompt {loaded.version} (view 4) names no reply_schema_file in config.json")
+    if view != 4 and loaded.reply_schema is not None:
+        raise DigestInputError(f"digest prompt {loaded.version} (view {view}) names a reply schema; only view 4 takes one")
     return DigestPrompt(
+        reply_schema=loaded.reply_schema,
         version=loaded.version,
         system_template=loaded.system_prompt,
         user_template=loaded.user_prompt,
@@ -138,6 +151,7 @@ def build_request(
         system=prompt.system_template,
         user=prompt.user_template.format(**values),
         effort=prompt.effort,
+        reply_schema=prompt.reply_schema,
     )
 
 
@@ -180,9 +194,21 @@ def _view_3_values(
     }
 
 
+def _view_4_values(
+    prompt: DigestPrompt, pack: dict[str, Any], previous: dict[str, Any] | None, trend_days: int
+) -> dict[str, str]:
+    """View 4: the window's articles by citation key and brand, no pipeline count (D065). The
+    previous pack is not read; a draft still records it for the series check (D055)."""
+    return {
+        "window_start": pack["window"]["start"],
+        "window_end": pack["window"]["end"],
+        "issue_json": canonical_json(prompt_view_v4(pack, trend_days)),
+    }
+
+
 # Each view supplies every value its versions' user template reads (D054); a version selects
 # one with "view" in its config.json (absent = 1)
-VIEWS = {1: _view_1_values, 2: _view_2_values, 3: _view_3_values}
+VIEWS = {1: _view_1_values, 2: _view_2_values, 3: _view_3_values, 4: _view_4_values}
 
 
 def request_sha256(request: dict[str, Any]) -> str:
@@ -198,14 +224,74 @@ def worst_case_cost(request: dict[str, Any]) -> float:
     return worst_case_call_cost_usd(prompt_chars, 0, request["max_tokens"], request["model"])
 
 
-def reply_problem(reply: ApiReply) -> str | None:
-    """Why a reply cannot be written as a draft, or None when it can."""
+# The closed shape of a view-4 reply (prompts/digest/v0.3.0/reply_schema.json); checked here as
+# well, so a reply the API let through in another shape is not written as a draft
+_REPLY_SHAPE = {
+    "reply": ("headline", "brands"),
+    "brand": ("brand", "paragraphs"),
+    "paragraph": ("segments",),
+    "segment": ("text", "cites"),
+}
+
+
+def _object(value: Any, what: str) -> dict[str, Any]:
+    if not isinstance(value, dict) or set(value) != set(_REPLY_SHAPE[what]):
+        keys = sorted(value) if isinstance(value, dict) else type(value).__name__
+        raise DigestInputError(f"reply {what} has {keys}, not {list(_REPLY_SHAPE[what])}")
+    return value
+
+
+def _strings(value: Any, what: str) -> list[str]:
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise DigestInputError(f"reply {what} is not a list of strings")
+    return value
+
+
+def parse_reply(text: str) -> dict[str, Any]:
+    """A view-4 reply as a dict, refused unless it is JSON of exactly the schema's shape: a
+    headline and a list of brands, each with one or more paragraphs of one or more segments, each
+    segment a text and a list of citation keys."""
+    try:
+        reply = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise DigestInputError(f"the reply is not JSON: {e}") from e
+    _object(reply, "reply")
+    if not isinstance(reply["headline"], str):
+        raise DigestInputError("reply headline is not a string")
+    if not isinstance(reply["brands"], list):
+        raise DigestInputError("reply brands is not a list")
+    for brand in reply["brands"]:
+        _object(brand, "brand")
+        if not isinstance(brand["brand"], str):
+            raise DigestInputError("reply brand name is not a string")
+        if not isinstance(brand["paragraphs"], list) or not brand["paragraphs"]:
+            raise DigestInputError(f"reply brand {brand['brand']!r} has no paragraphs")
+        for paragraph in brand["paragraphs"]:
+            _object(paragraph, "paragraph")
+            if not isinstance(paragraph["segments"], list) or not paragraph["segments"]:
+                raise DigestInputError(f"reply brand {brand['brand']!r} has a paragraph with no segments")
+            for segment in paragraph["segments"]:
+                _object(segment, "segment")
+                if not isinstance(segment["text"], str):
+                    raise DigestInputError(f"reply brand {brand['brand']!r} has a segment whose text is not a string")
+                _strings(segment["cites"], "segment cites")
+    return reply
+
+
+def reply_problem(reply: ApiReply, prompt: DigestPrompt | None = None) -> str | None:
+    """Why a reply cannot be written as a draft, or None when it can. A version with a reply
+    schema also needs JSON of the schema's shape (``parse_reply``)."""
     if reply.stop_reason == "refusal":
         return f"the model refused (category {reply.refusal_category or 'unknown'})"
     if reply.stop_reason == "max_tokens":
         return "the reply was cut off at max_tokens"
     if not reply.text.strip():
         return f"the reply has no text (stop_reason {reply.stop_reason})"
+    if prompt is not None and prompt.reply_schema is not None:
+        try:
+            parse_reply(reply.text)
+        except DigestInputError as e:
+            return str(e)
     return None
 
 
@@ -224,6 +310,22 @@ def methods_footer(pack: dict[str, Any], prompt: DigestPrompt, trend_days: int) 
     labeling = _versions_text(versions)
     trend = pack["trends"][str(trend_days)]
     trend_labeling = _versions_text((trend.get("prompt_versions") or {}).get("versions") or [])
+    if prompt.view == 4:
+        # The reader-facing format states no pipeline count above the footer (D062); the funnel
+        # is worded as its chart's caption words it (one wording, D065). Underscores, not
+        # asterisks: Prettier rewrites emphasis to underscores, so this is the form a post keeps
+        return (
+            "---\n\n"
+            f"_Methods._ {funnel_caption(pack)} The brand sections draw on the "
+            f"{pack['dedup']['after']} articles labeled as ESG news that remain after near-duplicate "
+            "stories were removed. Collection uses GDELT and NewsData.io with brand-name queries, "
+            "so this is a sample of the coverage, not all of it. Categories and sentiment are labels "
+            f"a language model assigned (labeling prompt {labeling} in this window; {trend_labeling} "
+            f"across the {trend['days']}-day trend window), not judgments of the brands. "
+            f"This draft was written by {prompt.model} under digest prompt {prompt.version} from data "
+            f"pack `{pack['content_sha256'][:12]}`. "
+            f"[Live feed]({ESG_NEWS_URL}) · [Source]({REPO_URL})\n"
+        )
     return (
         "---\n\n"
         f"*Methods.* This issue covers articles published {window['start']} to {window['end']} "
@@ -243,13 +345,29 @@ def _frontmatter_value(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def render_draft(frontmatter: dict[str, Any], body: str, footer: str) -> str:
-    """The raw draft file: upstream-only frontmatter, the model's text verbatim, the footer."""
+def render_frontmatter(frontmatter: dict[str, Any]) -> str:
+    """The raw draft's frontmatter block, ``---`` lines included, then a blank line."""
     missing = [k for k in FRONTMATTER_KEYS if k not in frontmatter]
     if missing:
         raise ValueError(f"draft frontmatter is missing {missing}")
     lines = [f"{key}: {_frontmatter_value(frontmatter[key])}" for key in FRONTMATTER_KEYS]
-    return "---\n" + "\n".join(lines) + "\n---\n\n" + body.rstrip() + "\n\n" + footer
+    return "---\n" + "\n".join(lines) + "\n---\n\n"
+
+
+def render_draft(frontmatter: dict[str, Any], body: str, footer: str | None) -> str:
+    """The raw draft file: upstream-only frontmatter, the model's text verbatim, the footer. With no
+    footer (view 4) the body is the reply byte for byte, the frontmatter and a blank line before it."""
+    head = render_frontmatter(frontmatter)
+    if footer is None:
+        return head + body
+    return head + body.rstrip() + "\n\n" + footer
+
+
+def draft_body(text: str) -> str:
+    """What follows a raw draft's frontmatter and its blank line: for view 4, the reply verbatim."""
+    read_frontmatter(text)
+    end = text.find("\n---\n", 4) + len("\n---\n")
+    return text[end + 1 :] if text[end : end + 1] == "\n" else text[end:]
 
 
 def read_frontmatter(text: str) -> dict[str, Any]:

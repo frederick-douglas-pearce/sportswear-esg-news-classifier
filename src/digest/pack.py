@@ -18,6 +18,10 @@ alone) and, in each trend table, ``brand_items`` (each window brand's deduplicat
 window's marked) and ``weekly`` (collected, judged and ESG articles per week ending Sunday, after
 near-duplicate removal).
 
+Schema 1.2 (#360, D065) adds each window article's feed ``description`` and ``lede`` (the opening of
+its scraped text without a cookie notice), each capped (``DESCRIPTION_MAX_CHARS``,
+``LEDE_MAX_CHARS``) and ``None`` when absent, so the digest prompt can say what a story is about.
+
 Counting unit (D052): categories and sentiments come from the ``brand_labels`` columns of
 ``labeled`` articles only. Every tally counts distinct ``(article, brand, category)`` tuples,
 brands matched by ``normalize_brand`` and shown under their ``BRANDS`` name. An article has no
@@ -29,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -37,6 +42,7 @@ from typing import Any
 
 import numpy as np
 
+from src.data_collection.brand_match import without_consent_notice
 from src.data_collection.config import BRANDS
 from src.data_collection.provenance import (
     HUMAN,
@@ -52,10 +58,18 @@ from src.labeling.models import CONTENT_TYPE_RULES, normalize_brand
 from src.scorecard.dedup import EMBEDDING_TEXT_RULE, deduplicate_articles, embedding_text
 
 # A pack whose schema differs from the reader's must be refused or handled knowingly (#312).
-# 1.1 added the keys below and changed no 1.0 field (#358, D063).
-SCHEMA_VERSION = "1.1"
+# 1.1 added the keys below and changed no 1.0 field (#358, D063); 1.2 added two fields to each
+# window article and changed no earlier field (#360, D065).
+SCHEMA_VERSION = "1.2"
 SCHEMA_1_1_KEYS = ("story_groups",)  # top level
 SCHEMA_1_1_TREND_KEYS = ("brand_items", "weekly")  # in each trends[<days>] table
+SCHEMA_1_2_ARTICLE_KEYS = ("description", "lede")  # in each articles[] entry
+
+# The most third-party text a 1.2 pack holds per article beyond its title and excerpts (D065): the
+# feed description and the scraped text's opening, each cut at a paragraph, sentence or word
+# boundary at or under its cap
+DESCRIPTION_MAX_CHARS = 600
+LEDE_MAX_CHARS = 1200
 
 DEFAULT_WINDOW_DAYS = 14  # the scorecard's default period (decision 3)
 DEFAULT_TREND_DAYS = (91,)  # 13 weeks ending Sunday (D062, D063; D054 had 90)
@@ -688,6 +702,52 @@ def _evidence_key(ev: EvidenceRecord) -> tuple:
     )
 
 
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")  # as brand_match splits paragraphs
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"'”’)\]]*\s+")
+
+
+def capped_text(text: str | None, cap: int) -> str | None:
+    """``text`` normalized and cut to at most ``cap`` characters, or None when it is empty.
+
+    Whole paragraphs (split on blank lines, each with its whitespace collapsed) are kept while they
+    fit, joined by a blank line. When the first paragraph alone is longer than ``cap``, its whole
+    sentences are kept while they fit; when its first sentence is too, it is cut at the last space
+    at or under ``cap - 1`` characters and ends in "…". Never longer than ``cap``.
+    """
+    text = normalize_text(text)
+    if not text:
+        return None
+    paragraphs = [" ".join(p.split()) for p in _PARAGRAPH_BREAK.split(text)]
+    paragraphs = [p for p in paragraphs if p]
+    if not paragraphs:
+        return None
+    kept: list[str] = []
+    for paragraph in paragraphs:
+        joined = "\n\n".join([*kept, paragraph])
+        if len(joined) > cap:
+            break
+        kept.append(paragraph)
+    if kept:
+        return "\n\n".join(kept)
+    sentences = [s for s in _SENTENCE_END.split(paragraphs[0]) if s]
+    out = ""
+    for sentence in sentences:
+        joined = f"{out} {sentence}" if out else sentence
+        if len(joined) > cap:
+            break
+        out = joined
+    if out:
+        return out
+    head = paragraphs[0][: cap - 1]
+    space = head.rfind(" ")
+    return (head[:space] if space > 0 else head).rstrip() + "…"
+
+
+def lede(article: ArticleRecord) -> str | None:
+    """The opening of an article's scraped text, without its cookie notice (#273), capped."""
+    return capped_text(without_consent_notice(article.full_content), LEDE_MAX_CHARS)
+
+
 def item(article: ArticleRecord, top_evidence: int) -> dict[str, Any]:
     """One labeled article as the post may cite it."""
     brands: dict[str, dict[str, Any]] = defaultdict(dict)
@@ -710,6 +770,8 @@ def item(article: ArticleRecord, top_evidence: int) -> dict[str, Any]:
         "source": article.source_name,
         "url": article.url,
         "published_at": article.published_at.isoformat(),
+        "description": capped_text(article.description, DESCRIPTION_MAX_CHARS),
+        "lede": lede(article),
         "brands": dict(brands),
     }
 

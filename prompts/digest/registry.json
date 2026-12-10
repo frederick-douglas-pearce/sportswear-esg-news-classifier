@@ -47,6 +47,15 @@
         "author": "system",
         "status": "production"
       }
+    },
+    "v0.3.0": {
+      "created_at": "2026-12-10T00:00:00Z",
+      "commit_message": "Reader-facing format: brand sections citing keys, structured output (#360, D065)",
+      "description": "View 4 (D065): the window's articles by citation key and brand, each with its feed description and capped lede (pack schema 1.2) and its excerpts, every text marked per brand by whether it names it; no funnel, share, tally, trend row or positive item. The reply is JSON under reply_schema.json: a working headline with no brand, and for each window brand, alphabetical, paragraphs of segments, each a plain text and the keys it cites. Code renders the post around it (digest_issue.py render): owner-note scaffold, charts, brand headings and tags, numbered citations and Sources, methods footer with the funnel. D057's quote rules stand; folds in #339's surviving items. Same model and settings as v0.2.3. Candidate: promotion is #361's, once the claim check resolves numbered references.",
+      "tags": {
+        "author": "system",
+        "status": "candidate"
+      }
     }
   }
 }

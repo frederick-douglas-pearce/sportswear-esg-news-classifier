@@ -15,7 +15,9 @@ screen reader hears them once and a feed reader that drops SVG keeps them):
   grouped by sentiment (negative, neutral, positive, mixed) and by date within a group. The
   sentiments differ in shape as well as color: negative a filled square, neutral a hollow square,
   positive a filled circle, mixed (``conflicting``) an outlined square half filled; a ring marks
-  the window's items.
+  the window's items. The caption states each category's counts and, for a category with fewer
+  items than the pack's ``min_n``, that there are too few to call a trend (#360, D065): the post's
+  one statement of the brand's trend-window context, which the prompt does not restate.
 
 The charts follow the site's light/dark toggle: text, axes, outlines and rings are ``currentColor``,
 which an inline SVG takes from the page's text color. The fixed fills (``FIXED_COLORS``) each clear
@@ -38,12 +40,14 @@ from __future__ import annotations
 
 import html
 import re
+from datetime import date
 from dataclasses import dataclass
 from typing import Any
 
 from src.digest.card import CATEGORIES, _count, _day, _short, _window
-from src.digest.changes import DigestInputError, check_pack
+from src.digest.changes import DigestInputError, check_pack, pack_min_n
 from src.digest.pack import BUCKETS, CONFLICTING
+from src.digest.refs import slug as _slug
 
 # Fixed fills; each clears 3:1 (WCAG non-text contrast) on both site backgrounds
 NEGATIVE = "#e34948"
@@ -78,6 +82,7 @@ SQ, STEP, RING = 12, 20, 3  # mark size, mark pitch, ring offset
 GAP = 2  # between a weekly bar's ESG part and the rest
 MIN_PART = 2  # smallest drawn height of a non-zero ESG part, and width of a non-zero funnel bar
 FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG topics")
+TOO_FEW = "too few to call a trend"  # a category row with fewer items than the pack's min_n
 GLYPH_EM = 0.62  # a conservative average glyph width, in ems, for spacing labels in an unknown font
 LABEL_MARGIN = 4  # least space between two labels on one line
 
@@ -132,10 +137,6 @@ def _plural(n: int, word: str) -> str:
 
 def _were(n: int) -> str:
     return "was" if n == 1 else "were"
-
-
-def _slug(chart_id: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", chart_id.lower()).strip("-")
 
 
 def _text(x: float, y: float, body: str, *, size: int = 12, anchor: str = "start", cls: str = "", weight: str = "") -> str:
@@ -210,8 +211,7 @@ def expected_ids(pack: dict[str, Any], trend_days: int) -> list[str]:
 # ---------------------------------------------------------------- the charts
 
 
-def funnel_svg(pack: dict[str, Any]) -> str:
-    """The window's funnel: a label above each of three bars, counted before near-duplicate removal."""
+def _funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int]]:
     try:
         window = _dict(pack["window"], "window")
         start, end = _day(window["start"]), _day(window["end"])
@@ -222,7 +222,25 @@ def funnel_svg(pack: dict[str, Any]) -> str:
         )
     except KeyError as e:
         raise DigestInputError(f"pack has no {e.args[0]}") from e
-    collected, judged, labeled = values
+    return start, end, values
+
+
+def funnel_caption(pack: dict[str, Any]) -> str:
+    """The funnel's three counts in words: the chart's caption and the methods footer's funnel
+    (one wording, D065)."""
+    start, end, (collected, judged, labeled) = _funnel_values(pack)
+    of_those = "none" if judged == 0 else str(labeled)
+    return (
+        f"From {_window(start, end)}, {_plural(collected, 'article')} mentioned a brand we track; {judged} "
+        f"{_were(judged)} about the brands themselves, and {of_those} of those "
+        f"{_were(labeled if judged else 0)} about environmental, social or governance topics. "
+        "Counted before near-duplicate stories were removed."
+    )
+
+
+def funnel_svg(pack: dict[str, Any]) -> str:
+    """The window's funnel: a label above each of three bars, counted before near-duplicate removal."""
+    start, end, values = _funnel_values(pack)
     dates = _window(start, end)
     top = max(values)
     bar_max, row_h, first = WIDTH - PAD - 56, 46.0, 30.0
@@ -236,14 +254,7 @@ def funnel_svg(pack: dict[str, Any]) -> str:
             f'fill="{ESG if i == 2 else OTHER}" />'
         )
         parts.append(_text(PAD + width + 6, y + 32, str(value), size=14, cls="dc-value", weight="600"))
-    of_those = "none" if judged == 0 else str(labeled)
-    caption = (
-        f"From {dates}, {_plural(collected, 'article')} mentioned a brand we track; {judged} "
-        f"{_were(judged)} about the brands themselves, and {of_those} of those "
-        f"{_were(labeled if judged else 0)} about environmental, social or governance topics. "
-        "Counted before near-duplicate stories were removed."
-    )
-    return _figure(FUNNEL, first + 3 * row_h, "From news coverage to ESG news", caption, parts)
+    return _figure(FUNNEL, first + 3 * row_h, "From news coverage to ESG news", funnel_caption(pack), parts)
 
 
 def _week_rows(weeks: list[Any]) -> list[tuple[Any, int, int, int, int]]:
@@ -344,11 +355,13 @@ class _Row:
         text = f"{CATEGORY_LABELS[self.category]} · {_plural(len(self.items), 'item')}"
         return text + (f" · {self.in_window} in this issue" if self.in_window else "")
 
-    def words(self) -> str:
-        """The row's counts in full, for the caption."""
+    def words(self, min_n: int) -> str:
+        """The row's counts in full, for the caption, and below ``min_n`` that they are too few to
+        call a trend (D062, D065)."""
         split = ", ".join(f"{self.count(s)} {SENTIMENT_WORDS[s]}" for s in SENTIMENT_ORDER if self.count(s))
         text = f"{CATEGORY_LABELS[self.category]}: {_plural(len(self.items), 'item')} ({split})"
-        return text + (f", {self.in_window} in this issue" if self.in_window else "")
+        text += f", {self.in_window} in this issue" if self.in_window else ""
+        return text + (f", {TOO_FEW}" if len(self.items) < min_n else "")
 
 
 def _brand_rows(items: Any, brand: str) -> list[_Row]:
@@ -401,6 +414,7 @@ def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
     if brand not in table["brand_items"]:
         raise DigestInputError(f"{brand} has no items in the {trend_days}-day trend table")
     rows = _brand_rows(table["brand_items"][brand], brand)
+    min_n = pack_min_n(pack)
     x0 = PAD + RING
     per_line = int((WIDTH - x0 - RING) // STEP)
     parts = [_text(PAD, 15, f"{brand} · last {trend_days} days", size=13, weight="600")]
@@ -433,7 +447,7 @@ def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
         f"{brand}: {_plural(total, 'ESG item')} over the last {trend_days} days, {now} of them in this "
         "issue, one mark per article and topic: a red square negative, a hollow square neutral, a "
         "blue circle positive, a half-filled square mixed; a ring marks this issue's items. "
-        + "; ".join(r.words() for r in rows) + "."
+        + "; ".join(r.words(min_n) for r in rows) + "."
     )
     return _figure(BRAND_PREFIX + brand, legend_y + 30, f"{brand} · last {trend_days} days", caption, parts)
 

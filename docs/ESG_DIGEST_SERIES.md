@@ -317,8 +317,11 @@ different risk: it summarizes news, much of it negative, about named companies.
      `main`, and the next issue reads the previous issue's pack from there. `build_digest_pack.py`
      writes drafts and back-issues to the gitignored `data/digest_packs/drafts/` by default, so an
      unpublished pack never looks like a published one. Packs hold article titles, URLs and short
-     excerpts, which the public `esg_news.json` feed already publishes; `LICENSE` and
-     `LICENSE-prose.md` exclude third-party text.
+     excerpts, which the public `esg_news.json` feed already publishes; from schema 1.2 (#360,
+     D065) each window article's feed description (at most 600 characters) and the opening of its
+     text (at most 1,200), which the feed does not publish: a bounded amount of new third-party
+     text per article, never the full text. `LICENSE` and `LICENSE-prose.md` exclude third-party
+     text.
    - A "turnaround" claim is causal and the data is thin. The prompt states only what coverage
      showed, with n on both sides ("coverage shifted from 4 negative to 3 positive items after X
      launched"), never why a brand changed, and a change below a minimum n is not reported as a
@@ -441,15 +444,23 @@ different risk: it summarizes news, much of it negative, about named companies.
       two Adidas verdict articles are one story), but the scorecard counts deduplicated articles,
       and the post and the `/esg-news` page should not disagree. Settled: the pack's deduplicated
       items (D063 §4).
-    - What the prompt reads beyond the excerpts (#360). The owner leans to the full text, with the
-      lede at least: excerpts come from retrieval and can miss the point, and the mockup's best
-      details came from titles. Cost and how the claim check covers that text decide it.
+    - What the prompt reads beyond the excerpts (#360). Settled: each article's feed description
+      and a capped lede, in pack schema 1.2, not the full text, which committed packs would
+      redistribute (D065). Prompt v0.3.0 (a candidate until #361) replies in structured JSON, and
+      code writes the post around it: the headline and owner-note comments, chart markers, brand
+      row and headings, tags, numbered citations and the Sources list, and the methods footer with
+      the funnel in the chart's words. Brand context's "too few to call a trend" is in each brand
+      chart's caption.
     - Charts as committed images or as chart data in the post (#359). Settled: neither; inline
       SVG in the post body, generated from the pack by `src/digest/charts.py` between
       `<!-- digest-chart: <id> -->` markers and checked byte for byte against it (D064). No
       publisher change; text and outlines in `currentColor` follow the site's theme toggle; each
       chart's title names it and its caption states every number in words.
-    - The citation markup and how the claim check resolves it (#361).
+    - The citation markup (#360) and how the claim check resolves it (#361). Markup settled: an
+      inline `<sup class="digest-ref">` token whose anchors carry per-issue keys, numbered by first
+      citation, and a generated Sources list, renumbered by `digest_issue.py refs --write`
+      (grammar in `posts/README.md`, D065). The claim check already counts a token's articles as
+      its paragraph's links; section scoping is #361's.
 
 ## Still open
 
