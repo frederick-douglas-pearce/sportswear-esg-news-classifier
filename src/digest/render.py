@@ -19,8 +19,9 @@ Chart pairs are left empty for ``charts --write``; tokens are numbered and both 
 brands are not exactly the window's, a brand twice, a citation key the pack does not hold, and a
 string with a line break, markup (an HTML tag or comment, a Liquid tag, a kramdown attribute list or
 math: Jekyll would render or run it, and model text can carry what a third-party article planted),
-looked for in each segment and in a paragraph's segments joined, since they are written with nothing
-between them,
+looked for in each segment and in a paragraph's segment texts joined with its tokens left out
+(uncited segments are written with nothing between them; a token cannot complete markup, so the
+joined check covers every boundary and is stricter than needed at a cited one),
 a paragraph with no letter or digit of its own (citations alone) or one that starts, as written into the post, with a Markdown block marker
 (heading, blockquote, list item, code fence, thematic break, table row, definition), or a headline
 with a dollar sign or a double hyphen (it sits in an HTML comment).
@@ -97,8 +98,10 @@ def check_reply(reply: dict[str, Any], pack: dict[str, Any], trend_days: int) ->
                 unknown = [k for k in segment["cites"] if k not in keys]
                 if unknown:
                     raise DigestInputError(f"{brand['brand']}: citation keys {unknown} are not in the pack")
-            # Segments are written with nothing between them, so markup split across segments
-            # ("<" then "img ...") must be refused on the joined text too, tokens left out
+            # Uncited segments are written with nothing between them, so markup split across them
+            # ("<" then "img ...") forms only once joined. A citation token (refs.token) starts "<s",
+            # ends "p>" and holds none of { % : $ ! or "--", so it cannot complete markup: checking
+            # the texts joined with tokens left out covers every boundary (stricter at a cited one)
             _plain("".join(segment["text"] for segment in paragraph["segments"]), f"{brand['brand']}: a paragraph")
             # A paragraph needs visible text of its own (a letter or digit): citation tokens alone,
             # or with only whitespace or invisible characters such as a zero-width space, are not one
