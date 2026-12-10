@@ -738,7 +738,7 @@ def _span(text_el):
     return {"start": (x, x + width), "end": (x - width, x), "middle": (x - width / 2, x + width / 2)}[anchor]
 
 
-@pytest.mark.parametrize("n", [1, 2, 13, 14, 26])
+@pytest.mark.parametrize("n", [1, 2, 13, 14, 26, 52])
 def test_weekly_labels_never_overlap_and_stay_on_the_canvas(n):
     weeks = [(300 + i, 100 + 7 * i, i) for i in range(n)]  # three-digit values
     _, svg = parse(charts.weekly_svg(chart_pack(weeks=weeks), DAYS))
@@ -762,3 +762,25 @@ def test_values_are_dropped_when_a_bar_is_too_narrow_and_kept_at_13_weeks():
     assert len(by_class(svg13, "dc-value")) == 13
     _, svg26 = parse(charts.weekly_svg(chart_pack(weeks=[(60, 20 + i, 0) for i in range(26)]), DAYS))
     assert by_class(svg26, "dc-value") == []
+
+
+@pytest.mark.parametrize("n", [13, 14, 26, 52])
+def test_each_date_label_sits_under_its_own_week(n):
+    weeks = [(300 + i, 100 + 7 * i, i) for i in range(n)]
+    _, svg = parse(charts.weekly_svg(chart_pack(weeks=weeks), DAYS))
+    bars = by_class(svg, "dc-week-other")
+    first = date(2026, 12, 6) - timedelta(weeks=n - 1)
+    index = {charts._short(first + timedelta(weeks=i)): i for i in range(n)}
+    assert len(index) == n  # every week's label is distinct, so a label names one bar
+    dates = by_class(svg, "dc-date")
+    assert dates[-1].text == charts._short(date(2026, 12, 6))
+    for label in dates:
+        bar = bars[index[label.text]]
+        x, lo, hi = num(label.get("x")), num(bar.get("x")), num(bar.get("x")) + num(bar.get("width"))
+        anchor = label.get("text-anchor")
+        if anchor == "middle":
+            assert abs(x - (lo + hi) / 2) <= 0.0101, (label.text, x, lo, hi)
+        elif anchor == "start":
+            assert abs(x - lo) <= 0.0051, (label.text, x, lo)
+        else:
+            assert anchor == "end" and abs(x - hi) <= 0.0101, (label.text, x, hi)

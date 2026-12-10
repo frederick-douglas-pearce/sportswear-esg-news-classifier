@@ -221,7 +221,7 @@ its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated, 
 form or without its blank lines, any other HTML comment naming `digest-chart`, an unknown id, a
 brand with no items, and a block that differs from what the pack generates are findings in
 `digest_issue.py check` (`CHART`) and in `tests/test_posts_frontmatter.py`'s chart check on
-committed posts. In a draft an empty pair counts as not there yet. Prompt v0.3.0 (#360) is to emit
+committed posts. In a draft an empty pair counts as not there yet, though its id is still checked. Prompt v0.3.0 (#360) is to emit
 the markers.
 
 The blocks need no frontmatter switch and no image files: the publisher copies the body as it is.

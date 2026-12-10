@@ -87,21 +87,30 @@ def text_width(body: str, size: int) -> float:
     return len(body) * GLYPH_EM * size
 
 
-def _date_labels(centers: list[float], labels: list[str], left: float, right: float) -> dict[int, float]:
-    """Which weeks get a date label and where each is centered: every k-th week counted back from
-    the last, k the smallest stride at which no two labels come within ``LABEL_MARGIN`` of each
-    other, each label kept inside the canvas."""
-    n = len(centers)
+def _label_at(bar_x: float, bar_w: float, label: str, left: float, right: float) -> tuple[float, str, float, float]:
+    """Where a date label goes under its bar: centered on it, or, where centering would run off
+    the canvas, aligned to the bar's outer edge, so it never sits under another week.
+    Returns (x, anchor, span start, span end)."""
+    width, center = text_width(label, MIN_FONT), bar_x + bar_w / 2
+    if center - width / 2 < left:
+        return bar_x, "start", bar_x, bar_x + width
+    if center + width / 2 > right:
+        return bar_x + bar_w, "end", bar_x + bar_w - width, bar_x + bar_w
+    return center, "middle", center - width / 2, center + width / 2
+
+
+def _date_labels(bars: list[float], bar_w: float, labels: list[str], left: float, right: float) -> dict[int, tuple[float, str]]:
+    """Which weeks get a date label, and its x and anchor: every k-th week counted back from the
+    last, k the smallest stride at which no two labels come within ``LABEL_MARGIN`` of each
+    other."""
+    n = len(bars)
     for k in range(1, n + 1):
         chosen = sorted(i for i in range(n) if (n - 1 - i) % k == 0)
-        placed = {}
-        for i in chosen:
-            half = text_width(labels[i], MIN_FONT) / 2
-            placed[i] = min(max(centers[i], left + half), right - half)
-        spans = [(placed[i] - text_width(labels[i], MIN_FONT) / 2, placed[i] + text_width(labels[i], MIN_FONT) / 2) for i in chosen]
+        placed = {i: _label_at(bars[i], bar_w, labels[i], left, right) for i in chosen}
+        spans = [placed[i][2:] for i in chosen]
         if all(a[1] + LABEL_MARGIN <= b[0] for a, b in zip(spans, spans[1:])):
-            return placed
-    return {n - 1: right - text_width(labels[-1], MIN_FONT) / 2}
+            return {i: placed[i][:2] for i in chosen}
+    return {n - 1: _label_at(bars[-1], bar_w, labels[-1], left, right)[:2]}
 
 
 # ---------------------------------------------------------------- formatting
@@ -275,8 +284,8 @@ def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
             'stroke-dasharray="4 3" />'
         )
         parts.append(_text(x0 + len(in_window) * slot, top_y - 28, "this issue", size=MIN_FONT, anchor="end"))
-    centers = [left + i * slot + slot / 2 for i in range(len(rows))]
-    dates = _date_labels(centers, [_short(r[0]) for r in rows], left, right)
+    bars = [left + i * slot + (slot - bar_w) / 2 for i in range(len(rows))]
+    dates = _date_labels(bars, bar_w, [_short(r[0]) for r in rows], left, right)
     # Values on every bar or on none: an unlabeled bar would read as a missing number
     show_values = text_width(str(top), MIN_FONT) + LABEL_MARGIN <= slot
     for i, (week, judged, labeled, days_in_trend, _) in enumerate(rows):
@@ -293,7 +302,8 @@ def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
         if show_values:
             parts.append(_text(x + bar_w / 2, bottom - h_j - 4, str(judged), size=MIN_FONT, anchor="middle", cls="dc-value"))
         if i in dates:
-            parts.append(_text(dates[i], bottom + 15, _short(week), size=MIN_FONT, anchor="middle", cls="dc-date"))
+            at, anchor = dates[i]
+            parts.append(_text(at, bottom + 15, _short(week), size=MIN_FONT, anchor=anchor, cls="dc-date"))
     parts.append(
         f'<line x1="{_n(left)}" y1="{_n(bottom)}" x2="{_n(right)}" y2="{_n(bottom)}" stroke="currentColor" stroke-width="1" />'
     )
