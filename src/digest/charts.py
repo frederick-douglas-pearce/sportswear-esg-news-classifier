@@ -88,8 +88,8 @@ def text_width(body: str, size: int) -> float:
 
 
 def _label_at(bar_x: float, bar_w: float, label: str, left: float, right: float) -> tuple[float, str, float, float]:
-    """Where a date label goes under its bar: centered on it, or, where centering would run off
-    the canvas, aligned to the bar's outer edge, so it never sits under another week.
+    """Where a date label goes under its bar: centered on its own bar, or, where centering would
+    run off the canvas, aligned to that bar's outer edge, so it is never centered under another week.
     Returns (x, anchor, span start, span end)."""
     width, center = text_width(label, MIN_FONT), bar_x + bar_w / 2
     if center - width / 2 < left:
