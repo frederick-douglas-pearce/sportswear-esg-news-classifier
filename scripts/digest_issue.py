@@ -38,7 +38,7 @@ line numbers.
 outside the markers unchanged, written atomically), reporting each expected chart with no marker;
 the trend table and the pack hash come from the file's frontmatter, and a pack other than the
 recorded one is refused. `--preview` writes a standalone page showing each chart on the site's
-light and dark backgrounds.
+light and dark backgrounds and at a phone's width.
 
 `card` writes the issue's OG-card brief from its pack (`src/digest/card.py`, #343, D060): the
 window's funnel and the trend window's category rows that reach `min_n`, worded as the post
@@ -395,7 +395,7 @@ def charts(pack_path: Path, post: Path, write: bool, preview_path: Path | None) 
             print(f"Charts in {display_path(post)} already match {source}; nothing written")
     if preview_path is not None:
         preview_path.write_text(preview(blocks, f"Charts for {post.name}"), encoding="utf-8")
-        print(f"Preview (light and dark) written to {preview_path}")
+        print(f"Preview (light, dark and phone width) written to {preview_path}")
     findings = verify(text, blocks, require_all=True)
     print(render_chart_findings(findings))
     return EXIT_OK if not findings else EXIT_FINDINGS
@@ -428,7 +428,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     cht.add_argument("--pack", type=Path, required=True, help="The issue's pack (the post's digest_pack_sha256)")
     cht.add_argument("--post", type=Path, required=True, help="The post or working copy holding the markers")
     cht.add_argument("--write", action="store_true", help="Fill the markers in place (otherwise report only)")
-    cht.add_argument("--preview", type=Path, help="Also write a page showing each chart on light and dark backgrounds")
+    cht.add_argument("--preview", type=Path, help="Also write a page showing each chart on light and dark backgrounds and at a phone's width")
     crd = sub.add_parser("card", help="Write the issue's OG-card brief from its pack")
     crd.add_argument("--pack", type=Path, required=True, help="The issue's pack")
     crd.add_argument("--out", type=Path, required=True, help="The brief, posts/images/<slug>/og-card.toml")

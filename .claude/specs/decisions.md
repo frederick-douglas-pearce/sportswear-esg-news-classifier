@@ -4439,7 +4439,8 @@ and Plotly per post and switches theme with `html[data-theme]`.
    in `digest_issue.py check` before the prose check, outside `claims.py`; a post on a schema 1.1
    pack must carry exactly the expected set (decided by `schema_version`: 1.0 admits no marker,
    and a later pack missing a chart section is refused, never passed), a draft only has its
-   non-empty blocks verified (an empty pair, as a prompt may emit, counts as absent). Committed
+   non-empty blocks verified (an empty pair, as a prompt may emit, counts as absent for
+   completeness, but its id is still checked when the trend table is known). Committed
    posts are checked in the test suite against their committed packs.
 4. **Theme and access** (narrowed after #364's review). Text, axes, outlines and rings in
    `currentColor`; fixed fills only for sentiment and ESG, each clearing 3:1 on both site

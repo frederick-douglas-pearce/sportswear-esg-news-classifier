@@ -78,6 +78,30 @@ SQ, STEP, RING = 12, 20, 3  # mark size, mark pitch, ring offset
 GAP = 2  # between a weekly bar's ESG part and the rest
 MIN_PART = 2  # smallest drawn height of a non-zero ESG part, and width of a non-zero funnel bar
 FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG topics")
+GLYPH_EM = 0.62  # a conservative average glyph width, in ems, for spacing labels in an unknown font
+LABEL_MARGIN = 4  # least space between two labels on one line
+
+
+def text_width(body: str, size: int) -> float:
+    """An upper estimate of a label's width in viewBox units (the font is the page's)."""
+    return len(body) * GLYPH_EM * size
+
+
+def _date_labels(centers: list[float], labels: list[str], left: float, right: float) -> dict[int, float]:
+    """Which weeks get a date label and where each is centered: every k-th week counted back from
+    the last, k the smallest stride at which no two labels come within ``LABEL_MARGIN`` of each
+    other, each label kept inside the canvas."""
+    n = len(centers)
+    for k in range(1, n + 1):
+        chosen = sorted(i for i in range(n) if (n - 1 - i) % k == 0)
+        placed = {}
+        for i in chosen:
+            half = text_width(labels[i], MIN_FONT) / 2
+            placed[i] = min(max(centers[i], left + half), right - half)
+        spans = [(placed[i] - text_width(labels[i], MIN_FONT) / 2, placed[i] + text_width(labels[i], MIN_FONT) / 2) for i in chosen]
+        if all(a[1] + LABEL_MARGIN <= b[0] for a, b in zip(spans, spans[1:])):
+            return placed
+    return {n - 1: right - text_width(labels[-1], MIN_FONT) / 2}
 
 
 # ---------------------------------------------------------------- formatting
@@ -251,6 +275,10 @@ def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
             'stroke-dasharray="4 3" />'
         )
         parts.append(_text(x0 + len(in_window) * slot, top_y - 28, "this issue", size=MIN_FONT, anchor="end"))
+    centers = [left + i * slot + slot / 2 for i in range(len(rows))]
+    dates = _date_labels(centers, [_short(r[0]) for r in rows], left, right)
+    # Values on every bar or on none: an unlabeled bar would read as a missing number
+    show_values = text_width(str(top), MIN_FONT) + LABEL_MARGIN <= slot
     for i, (week, judged, labeled, days_in_trend, _) in enumerate(rows):
         x = left + i * slot + (slot - bar_w) / 2
         h_j = judged * scale
@@ -262,11 +290,10 @@ def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
         parts.append(
             f'<rect class="dc-week-esg" x="{_n(x)}" y="{_n(bottom - h_l)}" width="{_n(bar_w)}" height="{_n(h_l)}" fill="{ESG}" />'
         )
-        parts.append(_text(x + bar_w / 2, bottom - h_j - 4, str(judged), size=MIN_FONT, anchor="middle", cls="dc-value"))
-        if i % 2 == 0 or i == len(rows) - 1:
-            # The end labels align to their bar's outer edge, so neither runs off the canvas
-            at, anchor = ((x, "start") if i == 0 else (x + bar_w, "end") if i == len(rows) - 1 else (x + bar_w / 2, "middle"))
-            parts.append(_text(at, bottom + 15, _short(week), size=MIN_FONT, anchor=anchor, cls="dc-date"))
+        if show_values:
+            parts.append(_text(x + bar_w / 2, bottom - h_j - 4, str(judged), size=MIN_FONT, anchor="middle", cls="dc-value"))
+        if i in dates:
+            parts.append(_text(dates[i], bottom + 15, _short(week), size=MIN_FONT, anchor="middle", cls="dc-date"))
     parts.append(
         f'<line x1="{_n(left)}" y1="{_n(bottom)}" x2="{_n(right)}" y2="{_n(bottom)}" stroke="currentColor" stroke-width="1" />'
     )
@@ -521,16 +548,17 @@ def check_charts(text: str, pack: dict[str, Any], trend_days: int | None, post: 
     """The chart findings for a post or draft on ``pack``. A schema 1.0 pack has no chart data and
     admits no marker; on any later schema a post must hold exactly the expected charts, each equal
     to what the pack generates (a pack missing a chart section is refused, never passed), and a
-    draft has the charts it holds verified, an empty block counting as absent. ``trend_days`` is
-    the file's ``digest_trend_days``; it is needed only when charts are checked."""
+    draft has the charts it holds verified, an empty block counting as absent for completeness
+    while its id is still checked. ``trend_days`` is the file's ``digest_trend_days``; it is needed
+    whenever a block is checked, and a draft whose pairs are all empty is passed without it."""
     blocks, structure = parse_markers(text)
     if pack.get("schema_version") == SCHEMA_WITHOUT_CHARTS:
         return structure + [
             f"line {b.open_line}: chart {b.chart_id} on a pack with no chart data (schema "
             f"{SCHEMA_WITHOUT_CHARTS})" for b in blocks
         ]
-    if not post and not structure and not any(b.content.strip() for b in blocks):
-        return []
+    if not post and trend_days is None and not structure and not any(b.content.strip() for b in blocks):
+        return []  # nothing to check that needs the trend table; with it, an empty pair's id is checked
     if trend_days is None:
         raise DigestInputError("the file records no digest_trend_days, which the charts are drawn from")
     return verify(text, render_blocks(pack, trend_days), require_all=post)

@@ -149,7 +149,7 @@ input file, a database error under `--context`): show the owner the message. The
 - **charts** (`CHART`, #359, D064): a chart marker that is malformed, nested, unclosed, repeated or
   without its blank lines, an unknown id or a brand with no items, or a non-empty block that
   differs from what the pack generates. In a draft or working copy an empty marker pair counts as
-  not there yet; a post must hold every chart (post-PR checklist).
+  not there yet, though its id is still checked; a post must hold every chart (post-PR checklist).
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and

@@ -36,11 +36,14 @@ def _item(article, day, category, sentiment, in_window=False):
 
 ADIDAS = [
     # Input order is neither date order nor category order. Social: 3 negative, 2 neutral,
-    # 1 positive, 1 mixed; 2 in the window (a04, the latest negative; a07, the latest neutral)
+    # 4 positive, 1 mixed; 2 in the window (a04, the latest negative; a07, the latest neutral)
     _item("a08", "2026-10-30", "governance", "negative", True),
     _item("a04", "2026-11-25", "social", "negative", True),
     _item("a07", "2026-12-04", "social", "neutral", True),
     _item("a02", "2026-12-01", "social", "positive"),
+    _item("a09", "2026-09-28", "social", "positive"),
+    _item("a10", "2026-10-19", "social", "positive"),
+    _item("a11", "2026-11-09", "social", "positive"),
     _item("a03", "2026-10-02", "social", "negative"),
     _item("a06", "2026-11-03", "social", "conflicting"),
     _item("a05", "2026-10-12", "social", "neutral"),
@@ -272,10 +275,10 @@ class TestBrandContext:
     def test_marks_are_grouped_by_sentiment_then_date(self):
         _, svg = parse(charts.brand_context_svg(chart_pack(), DAYS, "Adidas"))
         social = sorted(self._rows(svg)[0]["marks"], key=lambda m: m["x"])
-        assert [m["sentiment"] for m in social] == ["negative"] * 3 + ["neutral"] * 2 + ["positive", "conflicting"]
+        assert [m["sentiment"] for m in social] == ["negative"] * 3 + ["neutral"] * 2 + ["positive"] * 4 + ["conflicting"]
 
     def test_the_ring_marks_the_window_items(self):
-        # Social sorted: a01, a03, a04 (negatives by date), a05, a07 (neutrals), a02, a06:
+        # Social sorted: a01, a03, a04 (negatives by date), a05, a07 (neutrals), then positives, a06:
         # the window's a04 and a07 are in columns 2 and 4; governance's a08 in column 0
         _, svg = parse(charts.brand_context_svg(chart_pack(), DAYS, "Adidas"))
         rings = sorted((num(r.get("y")), num(r.get("x"))) for r in by_class(svg, "dc-ring"))
@@ -287,10 +290,10 @@ class TestBrandContext:
     def test_counts_are_visible_and_in_the_caption(self):
         figure, svg = parse(charts.brand_context_svg(chart_pack(), DAYS, "Adidas"))
         assert [t.text for t in by_class(svg, "dc-row-label")] == [
-            "Social · 7 items · 2 in this issue", "Governance · 1 item · 1 in this issue"]
+            "Social · 10 items · 2 in this issue", "Governance · 1 item · 1 in this issue"]
         text = caption(figure)
-        assert "Social: 7 items (3 negative, 2 neutral, 1 positive, 1 mixed), 2 in this issue" in text
-        assert "Adidas: 8 ESG items over the last 91 days, 3 of them in this issue" in text
+        assert "Social: 10 items (3 negative, 2 neutral, 4 positive, 1 mixed), 2 in this issue" in text
+        assert "Adidas: 11 ESG items over the last 91 days, 3 of them in this issue" in text
 
     def test_the_legend_ring_swatch_is_filled(self):
         _, svg = parse(charts.brand_context_svg(chart_pack(), DAYS, "Adidas"))
@@ -512,6 +515,13 @@ class TestCheckCharts:
             "chart brand:Under Armour has no marker in the post",
         ]
 
+    def test_a_drafts_empty_pair_still_has_its_id_checked(self):
+        findings = charts.check_charts(marked("funnel", "brand:Nobody", "bogus"), chart_pack(), DAYS, post=False)
+        assert len(findings) == 2
+        assert any("brand:Nobody names a brand with no items" in f for f in findings)
+        assert any("unknown chart id 'bogus'" in f for f in findings)
+        assert charts.check_charts(marked(*ALL), chart_pack(), DAYS, post=False) == []
+
     def test_a_drafts_empty_pairs_count_as_absent(self):
         # As prompt v0.3.0 (#360) is to emit them; a raw draft is never filled
         assert charts.check_charts(marked(*ALL), chart_pack(), None, post=False) == []
@@ -721,10 +731,34 @@ class TestChartsCommand:
         assert text.count("<svg") == 12
 
 
-def test_the_weekly_end_labels_stay_on_the_canvas():
-    _, svg = parse(charts.weekly_svg(chart_pack(), DAYS))
-    dates = by_class(svg, "dc-date")
+def _span(text_el):
+    """A label's extent under the same conservative glyph bound, from its own anchor."""
+    width = len(text_el.text) * 0.62 * int(text_el.get("font-size"))
+    x, anchor = num(text_el.get("x")), text_el.get("text-anchor")
+    return {"start": (x, x + width), "end": (x - width, x), "middle": (x - width / 2, x + width / 2)}[anchor]
+
+
+@pytest.mark.parametrize("n", [1, 2, 13, 14, 26])
+def test_weekly_labels_never_overlap_and_stay_on_the_canvas(n):
+    weeks = [(300 + i, 100 + 7 * i, i) for i in range(n)]  # three-digit values
+    _, svg = parse(charts.weekly_svg(chart_pack(weeks=weeks), DAYS))
     bars = by_class(svg, "dc-week-other")
-    assert dates[0].get("text-anchor") == "start" and num(dates[0].get("x")) == num(bars[0].get("x"))
-    assert dates[-1].get("text-anchor") == "end"
-    assert abs(num(dates[-1].get("x")) - num(bars[-1].get("x")) - num(bars[-1].get("width"))) <= 0.0101
+    for cls in ("dc-date", "dc-value"):
+        spans = sorted(_span(t) for t in by_class(svg, cls))
+        assert all(a[1] + 4 <= b[0] for a, b in zip(spans, spans[1:])), (cls, spans)
+        assert all(0 <= lo and hi <= charts.WIDTH for lo, hi in spans), (cls, spans)
+    dates = by_class(svg, "dc-date")
+    # The last week is always labeled, under its own bar
+    last = bars[-1]
+    lo, hi = _span(dates[-1])
+    assert lo <= num(last.get("x")) + num(last.get("width")) and hi >= num(last.get("x"))
+    assert dates[-1].text == charts._short(date(2026, 12, 6))
+    # Values on every bar or on none
+    assert len(by_class(svg, "dc-value")) in (0, n)
+
+
+def test_values_are_dropped_when_a_bar_is_too_narrow_and_kept_at_13_weeks():
+    _, svg13 = parse(charts.weekly_svg(chart_pack(), DAYS))
+    assert len(by_class(svg13, "dc-value")) == 13
+    _, svg26 = parse(charts.weekly_svg(chart_pack(weeks=[(60, 20 + i, 0) for i in range(26)]), DAYS))
+    assert by_class(svg26, "dc-value") == []
