@@ -20,6 +20,16 @@ pack it was drafted from, that
   inside a comment), and reported by file line (#337, D058). They are never acceptable in a digest
   body, so they are reported apart from the unparsed text the owner rules on.
 
+A view-4 post cites by token instead (#360, D065): ``<sup class="digest-ref">`` with one anchor per
+citation key (``refs.TOKEN``). A token's keys resolve through ``refs.citation_keys``, its articles
+count as linked by the token's paragraph, a key the pack does not hold is reported with the unknown
+links, and the token and a generated brand heading (exactly ``refs.brand_heading`` of a brand the
+pack's articles are labeled for; any other heading is prose) are blanked before quotes are paired
+and residue is looked for. On a view-4 file the caller excises the Sources and brand blocks
+(``refs.excise``) after ``refs.verify`` has compared them with what code writes; on any other file
+it reports their markers and any citation token instead (``refs.markers``). Whether a paragraph cites only its own brand's articles, and
+the numbering, are #361's and ``refs.verify``'s.
+
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
 parentheses ("(5%)" matches "5%"; numbers are the reader's). Other forms Jekyll or kramdown
@@ -50,6 +60,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.data_collection.brand_match import brand_mentions, brand_span
+from src.digest import refs
 
 # An unmatched quoted span shorter than this many words may be a scare quote or a phrase, not a
 # quotation from an excerpt; it is listed for the owner as unchecked, not reported as a finding.
@@ -85,9 +96,10 @@ _CLOSE_AFTER = ".,;:!?)]*_—–…"
 _ELLIPSIS = re.compile(r"…|\.\.\.")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-# The footer scripts/draft_digest.py appends (src.digest.draft.methods_footer): a rule, then
-# "*Methods.*". Its links are the live feed and the repository, not article citations.
-_FOOTER = re.compile(r"^---[ \t]*\n\s*\*Methods\.\*", re.MULTILINE)
+# The footer code writes (src.digest.draft.methods_footer): a rule, then "*Methods.*", or
+# "_Methods._" as Prettier rewrites it and view 4 writes it. Its links are the live feed and the
+# repository, not article citations.
+_FOOTER = re.compile(r"^---[ \t]*\n\s*(?:\*Methods\.\*|_Methods\._)", re.MULTILINE)
 UNPARSED = "unparsed"
 # What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
 # kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
@@ -367,6 +379,8 @@ def jekyll_syntax(text: str) -> list[JekyllSyntax]:
 def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
     """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
     articles, known = _index(pack)
+    keys = refs.citation_keys(pack)
+    headings = refs.brand_headings(pack)
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
     body = strip_frontmatter_and_footer(text)
     # Only the last footer is code's; an earlier one is the model imitating it
@@ -379,8 +393,17 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
         for url in urls:
             if url not in known and url not in result.unknown_links:
                 result.unknown_links.append(url)
-        # Link targets are masked before quotes are paired, so a quote mark in a URL pairs nothing
+        cite_tokens = list(refs.TOKEN.finditer(unit))
+        cited = [k for m in cite_tokens for k in refs.token_keys(m)]
+        for key in cited:
+            if key not in keys and f"citation {key}" not in result.unknown_links:
+                result.unknown_links.append(f"citation {key}")
+        urls += [keys[k]["url"] for k in cited if k in keys]
+        # Link targets, citation tokens and generated headings are masked before quotes are paired,
+        # so a quote mark in a URL or an attribute pairs nothing
         url_spans = [(m.start(1) - 1, m.end()) for m in links]
+        url_spans += [(m.start(), m.end()) for m in cite_tokens]
+        url_spans += [(m.start(), m.end()) for m in headings.finditer(unit)]
         without_urls = _mask(unit, url_spans)
         prose = without_urls
         linked = [articles[u] for u in dict.fromkeys(urls) if u in articles]

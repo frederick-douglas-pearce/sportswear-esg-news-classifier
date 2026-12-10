@@ -31,7 +31,11 @@ from src.digest.pack import (
     DEFAULT_TREND_DAYS,
     SCHEMA_1_1_KEYS,
     SCHEMA_1_1_TREND_KEYS,
+    SCHEMA_1_2_ARTICLE_KEYS,
     SCHEMA_VERSION,
+    DESCRIPTION_MAX_CHARS,
+    LEDE_MAX_CHARS,
+    capped_text,
     STORY_GROUP_THRESHOLD,
     SPORTSWEAR_CONTENT_TYPES,
     ArticleRecord,
@@ -777,8 +781,8 @@ class TestSchema:
         # D052 §5: no build time or builder commit in the hashed body. Adding a key is a schema
         # change, made here on purpose and with SCHEMA_VERSION in mind.
         pack = build([article(labels=[label(social=1)])], trend_days=(90, 60))
-        assert pack["schema_version"] == SCHEMA_VERSION == "1.1"
-        # 1.1 adds keys and changes no 1.0 one (D063): the 1.0 sets below are frozen
+        assert pack["schema_version"] == SCHEMA_VERSION == "1.2"
+        # 1.1 and 1.2 add keys and change no earlier one (D063, D065): the 1.0 sets below are frozen
         assert set(pack) - set(SCHEMA_1_1_KEYS) == {
             "schema_version", "window", "funnel", "esg_share", "dedup", "articles", "tallies",
             "label_duplicates", "positive_items", "trends", "provenance",
@@ -813,7 +817,87 @@ class TestSchema:
             "judged_articles", "labeled_judged_articles", "share", "labeled_without_judgment",
             "labeled_judged_not_sportswear", "numerator_tuples_by_sentiment",
         }
-        assert set(pack["articles"][0]) == {"id", "title", "source", "url", "published_at", "brands"}
+        assert set(pack["articles"][0]) - set(SCHEMA_1_2_ARTICLE_KEYS) == {
+            "id", "title", "source", "url", "published_at", "brands",
+        }
+        assert set(SCHEMA_1_2_ARTICLE_KEYS) == {"description", "lede"} <= set(pack["articles"][0])
+
+
+class TestArticleText:
+    """Schema 1.2's description and lede (#360, D065): bounded third-party text per article."""
+
+    def _article(self, description=None, full_content=None):
+        return replace(article(labels=[label(social=1)]), description=description, full_content=full_content)
+
+    def _item(self, **fields):
+        return build([self._article(**fields)])["articles"][0]
+
+    def test_absent_text_is_none(self):
+        item = self._item()
+        assert item["description"] is None and item["lede"] is None
+        assert self._item(description="  \n ", full_content="\n\n")["lede"] is None
+
+    def test_the_lede_keeps_whole_paragraphs_that_fit(self):
+        first, second = "A" * 500 + ".", "B" * 500 + "."
+        third = "C" * 400 + "."
+        item = self._item(full_content=f"{first}\n\n{second}\n\n{third}")
+        assert item["lede"] == f"{first}\n\n{second}"
+        assert len(item["lede"]) <= LEDE_MAX_CHARS < len(f"{first}\n\n{second}\n\n{third}")
+
+    def test_the_lede_leaves_out_a_cookie_notice(self):
+        notice = "We use cookies to improve your experience. Accept all cookies."
+        item = self._item(full_content=f"{notice}\n\nNike cut 500 jobs.")
+        assert item["lede"] == "Nike cut 500 jobs."
+
+    def test_a_long_first_paragraph_is_cut_at_a_sentence(self):
+        sentences = [f"Sentence {i} " + "x" * 90 + "." for i in range(20)]
+        item = self._item(full_content=" ".join(sentences))
+        assert item["lede"] == " ".join(sentences[: len(item["lede"].split(". "))])
+        assert item["lede"].endswith(".") and len(item["lede"]) <= LEDE_MAX_CHARS
+        assert len(item["lede"]) + 1 + len(sentences[0]) > LEDE_MAX_CHARS
+
+    def test_a_long_first_sentence_is_cut_at_a_word_with_an_ellipsis(self):
+        item = self._item(full_content="word " * 400)
+        assert item["lede"].endswith("word…") and len(item["lede"]) <= LEDE_MAX_CHARS
+
+    def test_whitespace_inside_a_paragraph_is_collapsed(self):
+        assert self._item(full_content="Nike  cut\n500\tjobs.")["lede"] == "Nike cut 500 jobs."
+
+    def test_the_description_has_its_own_cap(self):
+        item = self._item(description="Nike said. " * 100)
+        assert item["description"].startswith("Nike said.") and len(item["description"]) <= DESCRIPTION_MAX_CHARS
+        assert DESCRIPTION_MAX_CHARS < LEDE_MAX_CHARS
+
+    def test_mojibake_is_repaired_as_in_the_title(self):
+        assert self._item(description="Nike\u00e2\u0080\u0099s plan")["description"] == "Nike\u2019s plan"
+
+    def test_paragraphs_joined_to_exactly_the_cap_are_kept_and_one_over_is_not(self):
+        first = "A" * 600
+        assert capped_text(first + "\n\n" + "B" * (LEDE_MAX_CHARS - 602), LEDE_MAX_CHARS) == first + "\n\n" + "B" * (LEDE_MAX_CHARS - 602)
+        assert capped_text(first + "\n\n" + "B" * (LEDE_MAX_CHARS - 601), LEDE_MAX_CHARS) == first
+
+    def test_sentences_ending_exactly_at_the_cap_are_kept_and_one_over_is_not(self):
+        one, two = "One two.", "Three four."  # 8 + 1 + 11 = 20 characters
+        assert capped_text(f"{one} {two} Five.", 20) == f"{one} {two}"
+        assert capped_text(f"{one} {two} Five.", 19) == one
+
+    @pytest.mark.parametrize("text,expected", [
+        ('He said "go now." Then she left. ' + "x" * 30, 'He said "go now." Then she left.'),
+        ("It grew (by 5%.) Then it fell. " + "x" * 30, "It grew (by 5%.) Then it fell."),
+        ("“Quoted.” Next one. " + "x" * 30, "“Quoted.” Next one."),
+    ])
+    def test_a_cut_sentence_keeps_its_closing_quote_or_bracket(self, text, expected):
+        assert capped_text(text, len(expected) + 5) == expected
+
+    def test_the_last_sentence_that_fits_may_end_in_a_closing_quote(self):
+        # Without the closer in the sentence end, '."' before a space is no cut point and only "One." fits
+        assert capped_text('One. He said "go." Three is long enough to exceed the cap here', 20) == 'One. He said "go."'
+
+    @pytest.mark.parametrize("cap", [1, 5, 40])
+    def test_never_longer_than_the_cap(self, cap):
+        for text in ("abc def ghi jkl", "x" * 100, "One. Two. Three.", "a\n\nb\n\nc"):
+            out = capped_text(text, cap)
+            assert out is None or len(out) <= cap
 
 
 class TestDeterminism:

@@ -4463,3 +4463,97 @@ committed posts' blocks (a post edit, republished) or versions the renderer, dec
 check reads each committed pack through `check_pack` and `charts.py`, so dropping a published
 schema from `READABLE_SCHEMA_VERSIONS` is the same kind of change; D055's series and hash check
 stays independent of it.
+
+## D065: Digest Prompt v0.3.0 — Reader-Facing Format, Structured Reply, Numbered References (#360)
+
+**Date:** 2026-12-10. **Status:** accepted (two architect reviews of #360's plan, approve with
+changes; the owner approved the plan at the plan gate with the decisions below). v0.3.0 is a
+**candidate**: promotion is #361's, once the claim check resolves numbered references on the
+v0.3.0 drafts (#360 and #361 amended 2026-12-10).
+
+**Context.** D062 fixed the digest's reader-facing structure and left four questions to the
+implementing issues, two of them #360's: what the prompt reads beyond the excerpts, and the citation
+markup (with #361 for its check).
+
+**Decision.**
+1. **The prompt reads each article's feed description and a capped lede (fork T2), in pack schema
+   1.2.** Each window article gains `description` (capped at 600 characters) and `lede` (the
+   opening of its scraped text after `brand_match.without_consent_notice`, whole paragraphs, else
+   whole sentences, else words and "…", at most 1,200 characters), `None` when absent. Additive;
+   views 1-3 drop both, so v0.2.x requests from a 1.2 pack equal those from the same pack without
+   them. Not the full text (T3): committed packs are public (D055), and full articles go beyond the
+   bounded excerpts and titles the repo already redistributes; reading the text from the database at
+   draft time instead would break regeneration from the pack (D053). T3-from-DB, with the text's
+   sha256 in the raw draft's frontmatter, is the fallback if the eval shows ledes are too thin.
+   1.2 commits a bounded amount of new third-party text per article (the public feed does not
+   publish `description`); `docs/ESG_DIGEST_SERIES.md` decision 4 says so. Quotes stay excerpt-only
+   (D057).
+2. **View 4 sends no pipeline count.** `prompt_view_v4`: the window, the window brands (the trend
+   table's `brand_items` keys) with their articles' keys and their story groups restricted to
+   members labeled for that brand (kept at two or more), and each article as key, title, source,
+   date, description, lede and per-brand categories with sentiment and excerpts; the description,
+   lede and every excerpt marked per brand by `claims.names_brand` (view 3's rule). No URL, id,
+   funnel, share, tally, trend row, gate or positive item: what the model never sees it cannot
+   misstate (D062: no pipeline count above the footer). Refused for a pack before 1.2. D057 §1
+   reserved "view 4" for change narration; that becomes a later view.
+3. **Structured output.** v0.3.0 pins `reply_schema.json` (closed objects): a working `headline`
+   and, per brand, `paragraphs` of `segments`, each a plain `text` and the citation keys (`cites`)
+   it comes from. `load_prompt` refuses a view-4 version without a schema and a schema on another
+   view. A reply not of that shape is not written (the paid reply is printed). **The raw draft is
+   the frontmatter and the reply JSON byte for byte, with no footer**: D053 §4's "the model's text
+   verbatim" read for a JSON reply.
+4. **Code writes the post around the reply.** `digest_issue.py render` (`src/digest/render.py`)
+   writes the working copy once from the raw draft, refusing a reply whose brands are not exactly
+   the window's, a duplicate brand, an unknown key, or a string with a line break, markup (an HTML
+   tag or comment, Liquid, a kramdown attribute list or math: model text can carry what a
+   third-party article planted, and an escaped entity would itself be claim-check residue, so it is
+   refused, not escaped), a block marker at a paragraph's start or a dollar sign in the headline.
+   In order: the headline as
+   a `<!-- HEADLINE: … -->` comment, an owner-note scaffold comment listing the pack's positive
+   items (fallback included) with a citation token each (D062: positive news goes in the owner's
+   note, no Bright spots section), the funnel marker, the brand row, `## What the news said`, per
+   brand alphabetically its heading, its category and sentiment tags (the window's labels;
+   `conflicting` reads "mixed"), its paragraphs with tokens and its chart marker, then `## Sources`
+   with its block, the weekly heading and marker, and the methods footer. Order, markers, tags and
+   headings are correct by construction.
+5. **Citations (fork C1, rendered on the working copy).** The model cites keys (`a<n>` window
+   articles in pack order, `p<n>` fallback positive items); `refs.citation_keys` is the one key map,
+   shared by view 4, render, `refs` and the claim check. A citation point is one generated token
+   whose anchors carry the keys and whose numbers are the order of first citation; Sources and the
+   brand row are generated blocks between markers (D064's pattern), filled by `refs --write`
+   (idempotent), verified by equality (`REFS` in `check`) and excised before the prose check.
+   Numbers are never written by the model, so removals, the owner's note and the humanizer pass are
+   safe: `refs --write` renumbers. Third-party titles in generated text are HTML-escaped with braces
+   as entities, since excised blocks skip the Liquid scan (D058), and a cited article whose URL is
+   not a plain http(s) link is refused. Blocks are excised only on a view-4 file, after `refs.verify`
+   compared them; on any other file their markers and any citation token are reported. Brand headings carry explicit ids
+   from the slug the charts use; only the exact heading of a brand the pack's articles name is masked
+   from the quote check. Brands are ordered alphabetically ignoring case (`refs.alphabetical`), in
+   the view, the post and the chart ids. The grammar is in `posts/README.md` and is #361's contract.
+6. **The claim check learns the token in this issue** (owner): a token's articles count as its
+   paragraph's links for D056's quote rules, an unknown key is reported with the unknown links, and
+   tokens and generated headings are masked before quotes are paired. Section scoping (a brand's
+   section citing only its articles), prose-link exclusivity and the committed-post refs check stay
+   #361's.
+7. **Brand context is the chart caption's, stated once.** `brand_context_svg`'s figcaption gains
+   "too few to call a trend" for a category row below the pack's `min_n` (owner's option b; changes
+   D064's output, which no committed post holds yet). The prompt states no trend counts and does not
+   describe coverage over time.
+8. **Methods footer (view 4).** The funnel in the funnel chart's caption words (`charts.funnel_caption`,
+   one wording), the deduplicated article count, the labeling prompt versions, model, digest prompt
+   and pack hash; written `_Methods._`, the form Prettier leaves (it rewrites `*…*`), and the claim
+   check's footer pattern now accepts both forms. v0.2.x footers are unchanged.
+9. **Placeholders fail closed.** `check` on a post reports the headline and owner-note comments
+   (`PLACEHOLDER`, exit 1), and `tests/test_posts_frontmatter.py` fails on either.
+10. **The OG card is redesigned in #365**, not here: its right panel states trend category rows a
+    v0.3.0 post no longer states (D060's coupling clause).
+
+**Two PRs.** PR1 (this decision's code) and PR2, the paid drafts of the back-issue packs and the
+first issue's, rebuilt at schema 1.2, read by the 6b reader and the owner. From the first generated
+draft any prompt change is a new version (v0.3.1, D053 §4). #339's surviving items are folded into
+v0.3.0's rules (titles never quoted, the excerpt's own subject phrase exempt from the three-word
+rule; its link items are moot under C1).
+
+**Consequences.** Once a v0.3.0 post is committed, a change to the generated Sources or brand-row
+output, like a chart change (D064), re-renders the committed posts' blocks or versions the renderer.
+#342's production build and feed reading must cover the raw-HTML tokens, headings and blocks.

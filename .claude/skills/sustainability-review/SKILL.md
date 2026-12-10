@@ -96,23 +96,40 @@ uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend
 Show the worst-case cost. **A dry run that exits non-zero stops the skill**: show the owner the
 refusal and do not work around it (never `--force` an existing draft). Then the real call, with the same arguments plus
 `--max-cost` (and, in back-issue mode, `-o social/drafts/backissue-END-<version>.raw.md`, the
-version being the registry's `production`):
+version being the one drafted: the registry's `production`, or the candidate the owner named):
 
 ```bash
 uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend-days D --max-cost 0.5 [-o OUT]
 ```
 
-Never pass `--version`: the issue is drafted under the registry's `production`. **Any non-zero exit
+Never pass `--version`: the issue is drafted under the registry's `production`. The one exception
+is a candidate's evaluation the owner asks for by name (v0.3.0, #360's second PR; its promotion is
+#361's), run in back-issue mode only: the back-issue windows and the first issue's window alike,
+each written as a back-issue draft (`backissue-END-<version>`), never as an issue's working copy. **Any non-zero exit
 stops the skill**: 1 (refused before any call), 2 (unusable reply), 3 (API error), 4 (write failed;
 the paid reply is on stderr). Report it to the owner.
 
 ## Step 5: The working copy
 
-Copy the raw draft to the working copy, and **never edit the raw draft**: raw-vs-shipped is the
+Make the working copy from the raw draft, and **never edit the raw draft**: raw-vs-shipped is the
 digest prompt's evaluation signal.
 
 - issue: `social/drafts/END-sustainability-review.md`
 - back-issue: `social/drafts/backissue-END-<version>.md`
+
+For a view-3 version (v0.2.x) copy the raw draft. For a view-4 version (v0.3.0 onward, D065) the raw
+draft holds the model's reply JSON; render the working copy from it:
+
+```bash
+uv run python scripts/digest_issue.py render --draft RAW_DRAFT --out WORKING_COPY
+```
+
+It writes the post body around the reply: the working headline and the owner-note scaffold (both
+HTML comments, the scaffold listing the pack's positive items with a citation token each), the chart
+marker pairs, the "Brands in this issue" row, one section per brand (heading, tags, the model's
+paragraphs with numbered citations), the Sources list and the methods footer. It refuses (exit 2) an
+existing output and a reply whose brands, citation keys or strings the pack does not admit: show the
+owner the message; the draft is regenerated, never edited.
 
 ## Step 6: Claim check
 
@@ -150,6 +167,13 @@ input file, a database error under `--context`): show the owner the message. The
   without its blank lines, an unknown id or a brand with no items, or a non-empty block that
   differs from what the pack generates. In a draft or working copy an empty marker pair counts as
   not there yet, though its id is still checked; a post must hold every chart (post-PR checklist).
+- **citations** (`REFS`, view 4 only, D065): a citation token that is malformed, names a key the
+  pack does not hold, or is not numbered in order of first citation, and a Sources list or brand row
+  that is missing or differs from what `digest_issue.py refs --write` writes. After any edit that
+  adds, moves or removes a citation, run `refs --write` (below) before re-checking. A token's
+  articles count as the paragraph's links for the quote rules. Whether a brand's section cites only
+  that brand's articles is not checked yet (#361): 6b reads it. `check` refuses a raw view-4 draft
+  (render it first).
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
@@ -175,12 +199,19 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   Report as untraced anything the input does not state, including counts of list entries the draft
   made itself ("all four categories", "the only row"), dropped qualifiers, any quotation in
   straight single quotes ('like this') or opened with a curly apostrophe (6a checks neither;
-  a title in the form rule 9's fallback template asks for, matching the input's title verbatim,
-  is not a finding), any figure whose sign or parentheses differ from the input,
+  under v0.2.x only, a title in the form rule 9's fallback template asks for, matching the input's
+  title verbatim, is not a finding; under v0.3.0 a title in quotation marks is), any figure whose
+  sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
-- Where the input marks excerpts (`"names_brand"`, view 3, D057), list separately, for excerpts
-  marked `names_brand: false`:
+- View 4 (v0.3.0, D065): the draft states what happened in plain words from each article's
+  title, `description`, `lede` and excerpts, cited by number; check each statement against the
+  articles its citation names (the Sources list maps numbers to titles, the input maps titles to
+  keys). Report a statement whose citation names an article not listed for that brand, any count or
+  trend over time in the prose (the chart caption states those; the prose must not), and a title,
+  description or lede in quotation marks.
+- Where the input marks excerpts (`"names_brand"`, view 3, D057; in view 4 the `description` and
+  `lede` too, per brand), list separately, for text marked `names_brand: false` for the brand:
   (a) every sentence that credits the excerpt's content to the brand (makes the brand the one who
   acted or said it);
   (b) every sentence that reuses a phrase of three or more of the excerpt's words without quotation
@@ -258,13 +289,19 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    `uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/END.json --trend-days <digest_trend_days> --out posts/images/<slug>/og-card.toml`,
    then `uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml`. Commit the brief and
    `og-card.png`. Regenerate the brief rather than editing it: every count in the panels is a pack field.
-5. Humanizer pass as its own commit; set `humanizer_pass`.
-6. **Charts, after the humanizer commit** (the humanizer may touch captions). Place a marker pair
+5. Humanizer pass as its own commit; set `humanizer_pass`. On a view-4 post, tell it to leave
+   every `<sup class="digest-ref">` token, `<h3 id="digest-brand-…">` heading, marker pair and the
+   blocks between markers exactly as they are. Then, on a view-4 post: write the title from the
+   `<!-- HEADLINE: … -->` comment and the owner's note from the `<!-- OWNER NOTE … -->` scaffold (a
+   positive item's token pasted after the sentence that cites it), and delete both comments (`check`
+   on a post reports either as `PLACEHOLDER`, exit 1, and the test suite fails on either). Then number the citations and write
+   the Sources list and brand row: `uv run python scripts/digest_issue.py refs --pack data/digest_packs/END.json --post posts/<post>.md --write`.
+6. **Charts, after the humanizer commit** (the humanizer may touch captions). A view-4 working copy
+   already holds a marker pair for each chart; for an earlier version, place a marker pair
    on its own lines for each chart (grammar in `posts/README.md`): `<!-- digest-chart: funnel -->`
    after the opening note, `<!-- digest-chart: brand:<Brand> -->` after each brand's section, and
    `<!-- digest-chart: weekly -->` after Sources, each followed by `<!-- /digest-chart -->`, with a
-   blank line before and after the pair. Until prompt v0.3.0 (#360) emits them, the owner places
-   them. Then fill them from the pack and look at them in both themes and at phone width:
+   blank line before and after the pair. Then fill them from the pack and look at them in both themes and at phone width:
    `uv run python scripts/digest_issue.py charts --pack data/digest_packs/END.json --post posts/<post>.md --write --preview <scratch>/charts.html`.
    It reads the trend table and pack hash from the post's frontmatter and exits 1 while an
    expected chart (the funnel, the weekly totals, one per brand with items in the window) has no
@@ -274,7 +311,8 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/END.json`.
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
-   missing chart or one that differs from the pack.
+   missing chart or one that differs from the pack, `REFS` for citations `refs --write` would
+   change, and `PLACEHOLDER` for a render-step comment left in.
 8. The owner checks every claim against the pack, the card's figures included, and sets
    `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
    their captions.

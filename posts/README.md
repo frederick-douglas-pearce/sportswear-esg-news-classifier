@@ -221,14 +221,54 @@ its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated, 
 form or without its blank lines, any other HTML comment naming `digest-chart`, an unknown id, a
 brand with no items, and a block that differs from what the pack generates are findings in
 `digest_issue.py check` (`CHART`) and in `tests/test_posts_frontmatter.py`'s chart check on
-committed posts. In a draft an empty pair counts as not there yet, though its id is still checked once the draft records `digest_trend_days`. Prompt v0.3.0 (#360) is to emit
-the markers.
+committed posts. In a draft an empty pair counts as not there yet, though its id is still checked once the draft records `digest_trend_days`. For prompt v0.3.0
+onward, `digest_issue.py render` writes every pair into the working copy (#360).
 
 The blocks need no frontmatter switch and no image files: the publisher copies the body as it is.
 Text, axes and outlines use `currentColor`, so the charts follow the site's light/dark toggle;
 `charts --preview <file.html>` shows them on both backgrounds and at a phone's width. Each has a
 title, and a caption that states its numbers in words, which is what a screen reader reads with
 it and what a feed reader that drops SVG shows.
+
+## Citations in a digest post
+
+From digest prompt v0.3.0 (#360, D065) a digest post cites articles by number, and one Sources list
+serves the whole post. The model cites by key; code writes every piece of markup below, and
+`scripts/digest_issue.py refs --write` (`src/digest/refs.py`) renumbers it after an edit. Keys are
+`a1`, `a2`, ... for the pack's window articles in pack order and `p1`, `p2`, ... for positive items
+from the trend window that are not window articles.
+
+- **Inline citation**, one token per citation point, right after the text it supports:
+  `<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, <a href="#digest-ref-a5">2</a></sup>`
+  (anchors joined by `, `). The anchor carries the key; the number is the key's place in order of
+  first citation.
+- **Brand heading**: `<h3 id="digest-brand-<slug>">Brand</h3>`, the slug as the charts' ids slug it
+  (`under-armour`). Only the exact heading of a brand the pack's articles name is masked from the
+  quote check; any other heading is prose to it.
+- **Brand row**, between `<!-- digest-nav -->` and `<!-- /digest-nav -->`, exactly one line:
+  `<nav class="digest-brands" aria-label="Brands in this issue">Brands in this issue: <a href="#digest-brand-<slug>">Brand</a> · <a …>…</a></nav>`,
+  the window brands (the trend table's `brand_items` keys) alphabetical ignoring case, joined by a space, a middle dot and a space.
+- **Sources**, between `<!-- digest-refs -->` and `<!-- /digest-refs -->` under `## Sources`:
+  `<ol class="digest-refs">`, then one line per cited key in number order,
+  `<li id="digest-ref-<key>" style="scroll-margin-top: 66px"><a href="<url>">Title</a> · Source · Mon D</li>`
+  (source and date left out, each with the separator before it, when the pack has none; the title falls back to the
+  URL), then `</ol>`. A cited article whose URL is not a plain `http(s)://` link with no whitespace,
+  quote, angle bracket or control character is refused.
+
+Every brand, title, source and URL in generated markup is written with `refs.escape`: HTML-escaped
+(quotes included) with braces as `&#123;` and `&#125;`, so no Liquid can form.
+
+Each marker is alone on its line, with a blank line before the opener and after the closer, as for
+the charts. A token in an HTML comment or inside a generated block is not a citation. `digest_issue.py
+check` reports (`REFS`) a malformed token, a key the pack does not hold, numbers out of order and a
+block that differs from what `refs --write` writes, and blanks both blocks before the quote check,
+which counts a token's articles as its paragraph's links. These blocks belong to view-4 posts only:
+on an earlier version's file `check` reports a refs or nav marker and any citation token, and blanks nothing. Checking that each brand's section cites
+only that brand's articles, and committed posts in the test suite, are #361's.
+
+The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the
+model's working headline, and the `<!-- OWNER NOTE … -->` scaffold. `check` on a post and
+`tests/test_posts_frontmatter.py` report either as `PLACEHOLDER`.
 
 ## Categories and tags
 

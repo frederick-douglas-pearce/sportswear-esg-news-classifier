@@ -1,6 +1,7 @@
 """What the digest prompt reads from a pack: the trend changes between two issues (view 1, D053),
-the trend window's current levels (view 2, D054), or those levels with each excerpt marked by
-whether it names the brand it is stored under (view 3, D057).
+the trend window's current levels (view 2, D054), those levels with each excerpt marked by
+whether it names the brand it is stored under (view 3, D057), or, for the reader-facing format,
+the window's articles by citation key and brand with no pipeline count (view 4, D065).
 
 The series rule is that the prompt receives numbers and never computes them (D052). Comparing
 the previous issue's trend table with this one's, deciding which rows clear the minimum n, and
@@ -20,10 +21,12 @@ from pathlib import Path
 from typing import Any
 
 from src.digest.claims import names_brand
-from src.digest.pack import SCHEMA_1_1_KEYS, SCHEMA_1_1_TREND_KEYS, content_hash
+from src.digest.refs import alphabetical, citation_keys
+from src.digest.pack import SCHEMA_1_1_KEYS, SCHEMA_1_1_TREND_KEYS, SCHEMA_1_2_ARTICLE_KEYS, content_hash
 
-# The pack schema versions this module reads (D052); 1.1 adds sections views 1-3 drop (D063)
-READABLE_SCHEMA_VERSIONS = frozenset({"1.0", "1.1"})
+# The pack schema versions this module reads (D052); 1.1 and 1.2 add sections and fields views 1-3
+# drop (D063, D065)
+READABLE_SCHEMA_VERSIONS = frozenset({"1.0", "1.1", "1.2"})
 
 # The sentiment buckets a trend tally counts (pack.tally)
 BUCKETS = ("positive", "neutral", "negative", "conflicting")
@@ -92,8 +95,9 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
 
     Left out: the dedup ``removed_pairs`` lists, the ``label_duplicates`` lists (their
     ``label_rows_collapsed`` count stays), ``provenance.row_counts``, every trend table but
-    the one in use, and schema 1.1's sections (``SCHEMA_1_1_KEYS``, ``SCHEMA_1_1_TREND_KEYS``),
-    so views 1-3 send a 1.1 pack's 1.0 fields only; its ``schema_version`` still reads 1.1 (D063).
+    the one in use, schema 1.1's sections (``SCHEMA_1_1_KEYS``, ``SCHEMA_1_1_TREND_KEYS``) and
+    schema 1.2's article fields (``SCHEMA_1_2_ARTICLE_KEYS``), so views 1-3 send a later pack's 1.0
+    fields only; its ``schema_version`` still reads as built (D063, D065).
     Numbers the prompt states are
     untouched.
     """
@@ -112,6 +116,9 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
             }
 
     trim(view)
+    for article in view.get("articles", []):
+        for field in SCHEMA_1_2_ARTICLE_KEYS:
+            article.pop(field, None)
     key = str(trend_days)
     if key not in view.get("trends", {}):
         raise DigestInputError(f"pack has no {trend_days}-day trend table")
@@ -164,6 +171,103 @@ def prompt_view_v3(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     if isinstance(esg_share, dict):
         esg_share.pop("numerator_tuples_by_sentiment", None)
     return view
+
+
+# The pack schemas view 4 reads: it needs 1.1's brand_items and story_groups and 1.2's article text
+VIEW_4_SCHEMA_VERSIONS = frozenset({"1.2"})
+
+
+def _marked(text: str | None, brands: list[str]) -> dict[str, Any] | None:
+    """Article text with, per brand, whether it names that brand (``claims.names_brand``)."""
+    if text is None:
+        return None
+    return {"text": text, "names_brand": {b: names_brand(text, b) is not None for b in brands}}
+
+
+def prompt_view_v4(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
+    """View 4's input: the window's articles by citation key and the brands to write about.
+
+    - ``window``: the issue's dates and length.
+    - ``brands``: a list, one entry per window brand (the trend table's ``brand_items`` keys, which
+      the post's brand sections and charts follow), alphabetical ignoring case, with the keys of the articles
+      labeled for it and its story groups: the pack's ``story_groups`` restricted to members
+      labeled for that brand, kept when two or more remain (a section never cites an article not
+      labeled for its brand).
+    - ``articles``: each window article as ``key`` (``refs.citation_keys``), title, source, date,
+      ``description`` and ``lede`` marked per brand by whether they name it, and per brand and
+      category its sentiment and excerpts marked as view 3 marks them. No URL, id or count.
+
+    Left out on purpose: the funnel, ESG shares, tallies, trend rows, gates and positive items. No
+    pipeline count appears above the post's methods footer (D062), the brand context is stated by
+    the chart caption code writes (D065), and positive items go to the owner's note, which code
+    scaffolds. Refused for a pack before schema 1.2, or one whose articles and ``brand_items``
+    disagree on the window's brands.
+    """
+    check_pack(pack)
+    version = pack.get("schema_version")
+    if version not in VIEW_4_SCHEMA_VERSIONS:
+        raise DigestInputError(
+            f"view 4 reads pack schema {sorted(VIEW_4_SCHEMA_VERSIONS)}; this pack is {version!r} "
+            "(rebuild it with build_digest_pack.py)"
+        )
+    table = pack.get("trends", {}).get(str(trend_days))
+    if not isinstance(table, dict) or not isinstance(table.get("brand_items"), dict):
+        raise DigestInputError(f"pack has no {trend_days}-day trend table with brand_items")
+    keys = {entry["article_id"]: key for key, entry in citation_keys(pack).items()}
+    labeled_for: dict[str, list[str]] = {}
+    articles = []
+    for article in pack.get("articles", []):
+        key = keys[article["id"]]
+        brands = sorted(article.get("brands") or {})
+        for brand in brands:
+            labeled_for.setdefault(brand, []).append(key)
+        articles.append({
+            "key": key,
+            "title": article.get("title"),
+            "source": article.get("source"),
+            "date": (article.get("published_at") or "")[:10],
+            "description": _marked(article.get("description"), brands),
+            "lede": _marked(article.get("lede"), brands),
+            "brands": {
+                brand: {
+                    category: {
+                        "sentiment": entry["sentiment"],
+                        "excerpts": [
+                            {"text": text, "names_brand": names_brand(text, brand) is not None}
+                            for text in entry.get("excerpts") or []
+                        ],
+                    }
+                    for category, entry in article["brands"][brand].items()
+                }
+                for brand in brands
+            },
+        })
+    window_brands = alphabetical(table["brand_items"])
+    if set(labeled_for) != set(window_brands):
+        raise DigestInputError(
+            f"the pack's articles name brands {sorted(labeled_for)}, its {trend_days}-day brand_items "
+            f"{window_brands}; the pack disagrees with itself"
+        )
+    groups = [
+        [keys[group["anchor_id"]], *(keys[m["id"]] for m in group["members"])]
+        for group in (pack.get("story_groups") or {}).get("groups") or []
+    ]
+    brands = []
+    for brand in window_brands:
+        mine = set(labeled_for[brand])
+        brands.append({
+            "brand": brand,
+            "articles": labeled_for[brand],
+            "story_groups": [
+                [k for k in group if k in mine] for group in groups if sum(k in mine for k in group) >= 2
+            ],
+        })
+    window = pack["window"]
+    return {
+        "window": {"start": window["start"], "end": window["end"], "days": window["days"]},
+        "brands": brands,
+        "articles": articles,
+    }
 
 
 def check_predecessor(previous: dict[str, Any], current: dict[str, Any]) -> None:

@@ -523,7 +523,7 @@ class TestCheckCharts:
         assert charts.check_charts(marked(*ALL), chart_pack(), DAYS, post=False) == []
 
     def test_a_drafts_empty_pairs_count_as_absent(self):
-        # As prompt v0.3.0 (#360) is to emit them; a raw draft is never filled
+        # As the render step writes them for prompt v0.3.0 (#360); a raw draft is never filled
         assert charts.check_charts(marked(*ALL), chart_pack(), None, post=False) == []
 
     def test_a_draft_without_markers_has_nothing_to_check(self):
@@ -820,7 +820,46 @@ def test_marks_within_a_sentiment_group_run_by_date():
 
 def test_zero_counts_are_left_out_of_the_caption():
     figure, _ = parse(charts.brand_context_svg(chart_pack(), DAYS, "Adidas"))
-    assert "Governance: 1 item (1 negative), 1 in this issue." in caption(figure)
+    assert "Governance: 1 item (1 negative), 1 in this issue, too few to call a trend." in caption(figure)
+
+
+def test_brand_chart_ids_are_alphabetical_ignoring_case():
+    pack = chart_pack(brand_items={"ASICS": UNDER_ARMOUR, "Adidas": ADIDAS})
+    assert charts.expected_ids(pack, DAYS) == [charts.FUNNEL, charts.WEEKLY, "brand:Adidas", "brand:ASICS"]
+
+
+class TestTooFew:
+    """Below the pack's min_n a category row says there are too few to call a trend (#360, D065)."""
+
+    def _caption(self, n, min_n=5):
+        items = [_item(f"s{i:02d}", f"2026-10-{i + 1:02d}", "social", "negative") for i in range(n)]
+        pack = chart_pack(brand_items={"Nike": items})
+        pack["provenance"]["arguments"]["min_n"] = min_n
+        figure, _ = parse(charts.brand_context_svg(rehash(pack), DAYS, "Nike"))
+        return caption(figure)
+
+    def test_a_row_at_min_n_states_counts_only(self):
+        text = self._caption(5)
+        assert text.endswith("Social: 5 items (5 negative).") and charts.TOO_FEW not in text
+
+    def test_a_row_one_below_min_n_is_too_few(self):
+        assert self._caption(4).endswith("Social: 4 items (4 negative), too few to call a trend.")
+
+    def test_the_gate_is_the_packs_min_n(self):
+        assert charts.TOO_FEW not in self._caption(4, min_n=4)
+        assert charts.TOO_FEW in self._caption(5, min_n=6)
+
+    def test_the_too_few_wording_is_the_specs(self):
+        assert charts.TOO_FEW == "too few to call a trend"
+
+
+def test_the_footer_and_the_funnel_caption_share_one_wording():
+    from src.digest.draft import methods_footer, load_prompt
+
+    pack = chart_pack()
+    figure, _ = parse(charts.funnel_svg(pack))
+    assert caption(figure) == charts.funnel_caption(pack)
+    assert charts.funnel_caption(pack) in methods_footer(pack, load_prompt("v0.3.0"), DAYS)
 
 
 @pytest.mark.parametrize("edit", [
