@@ -359,7 +359,9 @@ class TestRender:
         ({"headline": "A <b>bold</b> fortnight"}, "the headline holds markup"),
         ({"headline": "Jury rules --!> Nike"}, "double hyphen"),
         ({"brands.0.paragraphs.0.segments": [segment(""), segment("# Nike heading")]}, "Markdown block marker"),
-        ({"brands.0.paragraphs.0.segments": [segment(" ")]}, "is empty"),
+        ({"brands.0.paragraphs.0.segments": [segment(" ")]}, "has no text"),
+        ({"brands.0.paragraphs.0.segments": [segment(" ", "a1")]}, "has no text"),
+        ({"brands.0.paragraphs.0.segments": [segment("", "a1"), segment(" ", "a2")]}, "has no text"),
         ({"brands.0.paragraphs.0.segments.0.text": "```"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "~~~ python"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments": [segment("---")]}, "Markdown block marker"),
@@ -567,6 +569,19 @@ class TestCommands:
         report = capsys.readouterr().out
         assert "REFS line" in report and "not view 4" in report
         assert "SYNTAX" in report and "UNPARSED" in report
+
+    def test_a_citation_token_on_an_earlier_view_is_reported(self, tmp_path, capsys):
+        pack = v4_pack()
+        body = f'Adidas lost. "Jurors found Adidas America responsible for a hostile work environment."{refs.token(["a1"], {"a1": 1})}\n'
+        post, pack_path = self._post(tmp_path, body, pack, version="v0.2.3")
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 1
+        report = capsys.readouterr().out
+        assert "REFS line" in report and "citation markup (digest-ref)" in report
+
+    def test_a_stray_anchor_on_an_earlier_view_is_reported(self):
+        assert refs.markers('Text <a href="#digest-ref-a1">1</a>\n') == [
+            "line 1: citation markup (digest-ref) in a file that is not view 4"]
+        assert refs.markers("Plain v0.2.3 prose with [a link](https://example.com).\n") == []
 
     def _post(self, tmp_path, body, pack, version="v0.3.0"):
         pack_path = tmp_path / "pack.json"

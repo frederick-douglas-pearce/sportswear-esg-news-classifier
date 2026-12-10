@@ -53,7 +53,7 @@ Run it after any edit that adds, moves or removes a citation, before `charts --w
 `check` on a view-4 file (its `digest_prompt_version` reads view 4) also reports citation markup
 that `refs --write` would change (`REFS`), blanks the two blocks before the quote check, and counts
 a token's articles as linked by its paragraph; on a raw view-4 draft it refuses ("render first").
-On any other file it reports a refs or nav marker (`REFS`) and blanks nothing.
+On any other file it reports a refs or nav marker and any citation token (`REFS`) and blanks nothing.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).
 

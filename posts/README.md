@@ -263,7 +263,7 @@ the charts. A token in an HTML comment or inside a generated block is not a cita
 check` reports (`REFS`) a malformed token, a key the pack does not hold, numbers out of order and a
 block that differs from what `refs --write` writes, and blanks both blocks before the quote check,
 which counts a token's articles as its paragraph's links. These blocks belong to view-4 posts only:
-on an earlier version's file `check` reports a refs or nav marker and blanks nothing. Checking that each brand's section cites
+on an earlier version's file `check` reports a refs or nav marker and any citation token, and blanks nothing. Checking that each brand's section cites
 only that brand's articles, and committed posts in the test suite, are #361's.
 
 The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the

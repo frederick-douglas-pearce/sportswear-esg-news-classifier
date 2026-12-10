@@ -4526,7 +4526,7 @@ markup (with #361 for its check).
    safe: `refs --write` renumbers. Third-party titles in generated text are HTML-escaped with braces
    as entities, since excised blocks skip the Liquid scan (D058), and a cited article whose URL is
    not a plain http(s) link is refused. Blocks are excised only on a view-4 file, after `refs.verify`
-   compared them; on any other file their markers are reported. Brand headings carry explicit ids
+   compared them; on any other file their markers and any citation token are reported. Brand headings carry explicit ids
    from the slug the charts use; only the exact heading of a brand the pack's articles name is masked
    from the quote check. Brands are ordered alphabetically ignoring case (`refs.alphabetical`), in
    the view, the post and the chart ids. The grammar is in `posts/README.md` and is #361's contract.

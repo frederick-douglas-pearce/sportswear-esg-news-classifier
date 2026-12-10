@@ -19,7 +19,7 @@ Chart pairs are left empty for ``charts --write``; tokens are numbered and both 
 brands are not exactly the window's, a brand twice, a citation key the pack does not hold, and a
 string with a line break, markup (an HTML tag or comment, a Liquid tag, a kramdown attribute list or
 math: Jekyll would render or run it, and model text can carry what a third-party article planted),
-an empty paragraph or one that starts, as written into the post, with a Markdown block marker
+a paragraph with no text of its own (citations alone) or one that starts, as written into the post, with a Markdown block marker
 (heading, blockquote, list item, code fence, thematic break, table row, definition), or a headline
 with a dollar sign or a double hyphen (it sits in an HTML comment).
 Model text is refused rather than escaped: an escaped entity is itself residue to the claim check.
@@ -95,10 +95,13 @@ def check_reply(reply: dict[str, Any], pack: dict[str, Any], trend_days: int) ->
                 unknown = [k for k in segment["cites"] if k not in keys]
                 if unknown:
                     raise DigestInputError(f"{brand['brand']}: citation keys {unknown} are not in the pack")
+            # A paragraph needs text of its own: citation tokens alone are not a paragraph
+            if not "".join(segment["text"] for segment in paragraph["segments"]).strip():
+                raise DigestInputError(f"{brand['brand']}: a paragraph has no text (citations alone are not a paragraph)")
             # The paragraph as written into the post, so an empty first segment hides nothing
             written = paragraph_text(paragraph)
-            if not written or _BLOCK_START.match(written):
-                raise DigestInputError(f"{brand['brand']}: a paragraph is empty or starts with a Markdown block marker: {written[:40]!r}")
+            if _BLOCK_START.match(written):
+                raise DigestInputError(f"{brand['brand']}: a paragraph starts with a Markdown block marker: {written[:40]!r}")
 
 
 def tags(pack: dict[str, Any], brand: str) -> str:

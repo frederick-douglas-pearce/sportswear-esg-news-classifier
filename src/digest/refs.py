@@ -352,12 +352,16 @@ def verify(text: str, pack: dict[str, Any], trend_days: int) -> list[str]:
 
 
 def markers(text: str) -> list[str]:
-    """Every line holding a refs or nav marker: a file that is not view 4 must have none, since
-    ``excise`` would hide what sits between them from the prose check."""
+    """Every line holding view-4 citation markup, which a file that is not view 4 must not hold: a
+    refs or nav marker (``excise`` would hide what sits between them from the prose check) and a
+    citation token or anything naming ``digest-ref`` (the claim check counts a token's article as
+    linked, and with no Sources list to verify, nothing would check that link)."""
     found = []
     for number, line in enumerate(text.split("\n"), start=1):
         if "<!--" in line and re.search(r"digest-(?:refs|nav)\b", line):
             found.append(f"line {number}: a digest-refs or digest-nav marker in a file that is not view 4")
+        if _TOKEN_LIKE.search(line):
+            found.append(f"line {number}: citation markup (digest-ref) in a file that is not view 4")
     return found
 
 
