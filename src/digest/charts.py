@@ -47,6 +47,7 @@ from typing import Any
 from src.digest.card import CATEGORIES, _count, _day, _short, _window
 from src.digest.changes import DigestInputError, check_pack, pack_min_n
 from src.digest.pack import BUCKETS, CONFLICTING
+from src.digest.refs import alphabetical
 from src.digest.refs import slug as _slug
 
 # Fixed fills; each clears 3:1 (WCAG non-text contrast) on both site backgrounds
@@ -205,7 +206,7 @@ def chart_table(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
 def expected_ids(pack: dict[str, Any], trend_days: int) -> list[str]:
     """The charts a post on this pack holds: the funnel, the weekly totals, one per window brand."""
     table = chart_table(pack, trend_days)
-    return [FUNNEL, WEEKLY] + [BRAND_PREFIX + brand for brand in sorted(table["brand_items"])]
+    return [FUNNEL, WEEKLY] + [BRAND_PREFIX + brand for brand in alphabetical(table["brand_items"])]
 
 
 # ---------------------------------------------------------------- the charts

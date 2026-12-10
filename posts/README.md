@@ -239,23 +239,31 @@ serves the whole post. The model cites by key; code writes every piece of markup
 from the trend window that are not window articles.
 
 - **Inline citation**, one token per citation point, right after the text it supports:
-  `<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, <a href="#digest-ref-a5">2</a></sup>`.
-  The anchor carries the key; the number is the key's place in order of first citation.
+  `<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, <a href="#digest-ref-a5">2</a></sup>`
+  (anchors joined by `, `). The anchor carries the key; the number is the key's place in order of
+  first citation.
 - **Brand heading**: `<h3 id="digest-brand-<slug>">Brand</h3>`, the slug as the charts' ids slug it
-  (`under-armour`).
-- **Brand row**, between `<!-- digest-nav -->` and `<!-- /digest-nav -->`: one line,
-  `<nav class="digest-brands" aria-label="Brands in this issue">`, a link to each window brand's
-  heading, alphabetical.
+  (`under-armour`). Only the exact heading of a brand the pack's articles name is masked from the
+  quote check; any other heading is prose to it.
+- **Brand row**, between `<!-- digest-nav -->` and `<!-- /digest-nav -->`, exactly one line:
+  `<nav class="digest-brands" aria-label="Brands in this issue">Brands in this issue: <a href="#digest-brand-<slug>">Brand</a> · <a …>…</a></nav>`,
+  the window brands (the trend table's `brand_items` keys) alphabetical ignoring case, joined by a space, a middle dot and a space.
 - **Sources**, between `<!-- digest-refs -->` and `<!-- /digest-refs -->` under `## Sources`:
-  `<ol class="digest-refs">`, one `<li id="digest-ref-<key>" style="scroll-margin-top: 66px">` per
-  cited key in number order, each the article's linked title, its source and date when the pack has
-  them. Titles and sources are HTML-escaped with braces as entities, so no Liquid can form.
+  `<ol class="digest-refs">`, then one line per cited key in number order,
+  `<li id="digest-ref-<key>" style="scroll-margin-top: 66px"><a href="<url>">Title</a> · Source · Mon D</li>`
+  (source and date left out, each with the separator before it, when the pack has none; the title falls back to the
+  URL), then `</ol>`. A cited article whose URL is not a plain `http(s)://` link with no whitespace,
+  quote, angle bracket or control character is refused.
+
+Every brand, title, source and URL in generated markup is written with `refs.escape`: HTML-escaped
+(quotes included) with braces as `&#123;` and `&#125;`, so no Liquid can form.
 
 Each marker is alone on its line, with a blank line before the opener and after the closer, as for
 the charts. A token in an HTML comment or inside a generated block is not a citation. `digest_issue.py
 check` reports (`REFS`) a malformed token, a key the pack does not hold, numbers out of order and a
 block that differs from what `refs --write` writes, and blanks both blocks before the quote check,
-which counts a token's articles as its paragraph's links. Checking that each brand's section cites
+which counts a token's articles as its paragraph's links. These blocks belong to view-4 posts only:
+on an earlier version's file `check` reports a refs or nav marker and blanks nothing. Checking that each brand's section cites
 only that brand's articles, and committed posts in the test suite, are #361's.
 
 The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the

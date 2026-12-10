@@ -53,6 +53,7 @@ Run it after any edit that adds, moves or removes a citation, before `charts --w
 `check` on a view-4 file (its `digest_prompt_version` reads view 4) also reports citation markup
 that `refs --write` would change (`REFS`), blanks the two blocks before the quote check, and counts
 a token's articles as linked by its paragraph; on a raw view-4 draft it refuses ("render first").
+On any other file it reports a refs or nav marker (`REFS`) and blanks nothing.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).
 
@@ -348,17 +349,21 @@ def check(
             f"{draft} is a raw view-4 draft (the reply JSON); run digest_issue.py render --draft {draft} --out <working copy>"
         )
     chart_findings = check_charts(text, pack, trend_days, post)
-    refs_findings: list[str] = []
     if view4:
         if trend_days is None:
             raise DigestInputError(f"{draft} records no digest_trend_days, which its brand row is drawn from")
         refs_findings = digest_refs.verify(text, pack, trend_days)
+        prose = digest_refs.excise(excise(text))
+    else:
+        # Not view 4: nothing between such markers was written by code, so nothing is excised
+        refs_findings = digest_refs.markers(text)
+        prose = excise(text)
     placeholder_findings = digest_refs.placeholders(text) if post else []
-    result = check_draft(digest_refs.excise(excise(text)), pack)
+    result = check_draft(prose, pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
     print(render_chart_findings(chart_findings))
-    if view4:
+    if view4 or refs_findings:
         print("\n".join([f"Citations: {len(refs_findings)} finding(s)"] + [f"  REFS {f}" for f in refs_findings]))
     if post:
         print("\n".join([f"Placeholders: {len(placeholder_findings)} finding(s)"] + [f"  PLACEHOLDER {f}" for f in placeholder_findings]))
@@ -397,7 +402,7 @@ def write_atomic(path: Path, text: str) -> None:
     """Replace ``path`` with ``text`` in one rename, so an interrupted write leaves the old file;
     the file keeps its permissions. A symlink is refused rather than replaced by a regular file."""
     if path.is_symlink():
-        raise DigestInputError(f"{path} is a symlink; charts writes only a regular file")
+        raise DigestInputError(f"{path} is a symlink; only a regular file is written")
     mode = stat.S_IMODE(path.stat().st_mode)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:

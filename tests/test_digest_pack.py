@@ -871,6 +871,24 @@ class TestArticleText:
     def test_mojibake_is_repaired_as_in_the_title(self):
         assert self._item(description="Nike\u00e2\u0080\u0099s plan")["description"] == "Nike\u2019s plan"
 
+    def test_paragraphs_joined_to_exactly_the_cap_are_kept_and_one_over_is_not(self):
+        first = "A" * 600
+        assert capped_text(first + "\n\n" + "B" * (LEDE_MAX_CHARS - 602), LEDE_MAX_CHARS) == first + "\n\n" + "B" * (LEDE_MAX_CHARS - 602)
+        assert capped_text(first + "\n\n" + "B" * (LEDE_MAX_CHARS - 601), LEDE_MAX_CHARS) == first
+
+    def test_sentences_ending_exactly_at_the_cap_are_kept_and_one_over_is_not(self):
+        one, two = "One two.", "Three four."  # 8 + 1 + 11 = 20 characters
+        assert capped_text(f"{one} {two} Five.", 20) == f"{one} {two}"
+        assert capped_text(f"{one} {two} Five.", 19) == one
+
+    @pytest.mark.parametrize("text,expected", [
+        ('He said "go now." Then she left. ' + "x" * 30, 'He said "go now." Then she left.'),
+        ("It grew (by 5%.) Then it fell. " + "x" * 30, "It grew (by 5%.) Then it fell."),
+        ("“Quoted.” Next one. " + "x" * 30, "“Quoted.” Next one."),
+    ])
+    def test_a_cut_sentence_keeps_its_closing_quote_or_bracket(self, text, expected):
+        assert capped_text(text, len(expected) + 5) == expected
+
     @pytest.mark.parametrize("cap", [1, 5, 40])
     def test_never_longer_than_the_cap(self, cap):
         for text in ("abc def ghi jkl", "x" * 100, "One. Two. Three.", "a\n\nb\n\nc"):

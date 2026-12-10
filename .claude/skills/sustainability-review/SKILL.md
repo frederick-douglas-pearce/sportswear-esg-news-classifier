@@ -96,15 +96,16 @@ uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend
 Show the worst-case cost. **A dry run that exits non-zero stops the skill**: show the owner the
 refusal and do not work around it (never `--force` an existing draft). Then the real call, with the same arguments plus
 `--max-cost` (and, in back-issue mode, `-o social/drafts/backissue-END-<version>.raw.md`, the
-version being the registry's `production`):
+version being the one drafted: the registry's `production`, or the candidate the owner named):
 
 ```bash
 uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend-days D --max-cost 0.5 [-o OUT]
 ```
 
 Never pass `--version`: the issue is drafted under the registry's `production`. The one exception
-is a candidate's back-issue evaluation the owner asks for by name (v0.3.0, #360's second PR; its
-promotion is #361's), in back-issue mode only. **Any non-zero exit
+is a candidate's evaluation the owner asks for by name (v0.3.0, #360's second PR; its promotion is
+#361's), run in back-issue mode only: the back-issue windows and the first issue's window alike,
+each written as a back-issue draft (`backissue-END-<version>`), never as an issue's working copy. **Any non-zero exit
 stops the skill**: 1 (refused before any call), 2 (unusable reply), 3 (API error), 4 (write failed;
 the paid reply is on stderr). Report it to the owner.
 
@@ -198,8 +199,9 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   Report as untraced anything the input does not state, including counts of list entries the draft
   made itself ("all four categories", "the only row"), dropped qualifiers, any quotation in
   straight single quotes ('like this') or opened with a curly apostrophe (6a checks neither;
-  a title in the form rule 9's fallback template asks for, matching the input's title verbatim,
-  is not a finding), any figure whose sign or parentheses differ from the input,
+  under v0.2.x only, a title in the form rule 9's fallback template asks for, matching the input's
+  title verbatim, is not a finding; under v0.3.0 a title in quotation marks is), any figure whose
+  sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
 - View 4 (v0.3.0, D065): the draft states what happened in plain words from each article's
@@ -292,7 +294,7 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    blocks between markers exactly as they are. Then, on a view-4 post: write the title from the
    `<!-- HEADLINE: … -->` comment and the owner's note from the `<!-- OWNER NOTE … -->` scaffold (a
    positive item's token pasted after the sentence that cites it), and delete both comments (`check`
-   on a post and the test suite refuse either, `PLACEHOLDER`). Then number the citations and write
+   on a post reports either as `PLACEHOLDER`, exit 1, and the test suite fails on either). Then number the citations and write
    the Sources list and brand row: `uv run python scripts/digest_issue.py refs --pack data/digest_packs/END.json --post posts/<post>.md --write`.
 6. **Charts, after the humanizer commit** (the humanizer may touch captions). A view-4 working copy
    already holds a marker pair for each chart; for an earlier version, place a marker pair

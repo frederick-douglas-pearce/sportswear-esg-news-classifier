@@ -4524,8 +4524,12 @@ markup (with #361 for its check).
    (idempotent), verified by equality (`REFS` in `check`) and excised before the prose check.
    Numbers are never written by the model, so removals, the owner's note and the humanizer pass are
    safe: `refs --write` renumbers. Third-party titles in generated text are HTML-escaped with braces
-   as entities, since excised blocks skip the Liquid scan (D058). Brand headings carry explicit ids
-   from the slug the charts use. The grammar is in `posts/README.md` and is #361's contract.
+   as entities, since excised blocks skip the Liquid scan (D058), and a cited article whose URL is
+   not a plain http(s) link is refused. Blocks are excised only on a view-4 file, after `refs.verify`
+   compared them; on any other file their markers are reported. Brand headings carry explicit ids
+   from the slug the charts use; only the exact heading of a brand the pack's articles name is masked
+   from the quote check. Brands are ordered alphabetically ignoring case (`refs.alphabetical`), in
+   the view, the post and the chart ids. The grammar is in `posts/README.md` and is #361's contract.
 6. **The claim check learns the token in this issue** (owner): a token's articles count as its
    paragraph's links for D056's quote rules, an unknown key is reported with the unknown links, and
    tokens and generated headings are masked before quotes are paired. Section scoping (a brand's
@@ -4539,8 +4543,8 @@ markup (with #361 for its check).
    one wording), the deduplicated article count, the labeling prompt versions, model, digest prompt
    and pack hash; written `_Methods._`, the form Prettier leaves (it rewrites `*…*`), and the claim
    check's footer pattern now accepts both forms. v0.2.x footers are unchanged.
-9. **Placeholders fail closed.** `check` on a post and `tests/test_posts_frontmatter.py` refuse the
-   headline and owner-note comments (`PLACEHOLDER`).
+9. **Placeholders fail closed.** `check` on a post reports the headline and owner-note comments
+   (`PLACEHOLDER`, exit 1), and `tests/test_posts_frontmatter.py` fails on either.
 10. **The OG card is redesigned in #365**, not here: its right panel states trend category rows a
     v0.3.0 post no longer states (D060's coupling clause).
 

@@ -66,6 +66,23 @@ class TestFill:
         ids = re.findall(r'<li id="digest-ref-(a\d)"', block(text, "refs"))
         assert ids == ["a3", "a1"]
 
+    def test_numbers_follow_the_first_citation_not_the_last(self):
+        text, _ = refs.fill(post(f"A.{tok(('a1', 0))} B.{tok(('a2', 0))} C.{tok(('a1', 0))}"), PACK, DAYS)
+        assert f"A.{tok(('a1', 1))} B.{tok(('a2', 2))} C.{tok(('a1', 1))}" in text
+        assert re.findall(r'<li id="digest-ref-(a\d)"', block(text, "refs")) == ["a1", "a2"]
+
+    @pytest.mark.parametrize("url", [
+        "javascript:alert(document.cookie)", "data:text/html,x", "https://example.com/a b",
+        'https://example.com/"onmouseover=x', "https://example.com/\nx", "ftp://example.com/a",
+    ])
+    def test_an_article_url_that_is_not_a_plain_http_link_is_refused(self, url):
+        articles = [dict(a) for a in ARTICLES]
+        articles[0]["url"] = url
+        pack = v4_pack(articles=articles)
+        with pytest.raises(refs.RefsError, match="not an http"):
+            refs.fill(post(f"A.{tok(('a1', 0))}"), pack, DAYS)
+        assert any("not an http" in f for f in refs.verify(post(f"A.{tok(('a1', 0))}"), pack, DAYS))
+
     def test_a_source_line_holds_the_linked_title_source_and_date(self):
         text, _ = refs.fill(post(f"A.{tok(('a2', 0))}"), PACK, DAYS)
         assert block(text, "refs").split("\n")[1] == (
@@ -186,7 +203,10 @@ class TestShared:
         assert charts._slug is refs.slug
         assert refs.slug("brand:Under Armour") == "brand-under-armour"
         assert refs.brand_heading("Arc'teryx") == '<h3 id="digest-brand-arc-teryx">Arc&#x27;teryx</h3>'
-        assert refs.HEADING.fullmatch(refs.brand_heading("Arc'teryx"))
+        pack = v4_pack(articles=[dict(ARTICLES[0], brands={"Arc'teryx": ARTICLES[0]["brands"]["Adidas"]})],
+                       brand_items={"Arc'teryx": []})
+        assert refs.brand_headings(pack).fullmatch(refs.brand_heading("Arc'teryx"))
+        assert not refs.brand_headings(pack).fullmatch(refs.brand_heading("Adidas"))
 
     def test_excise_keeps_line_numbers(self):
         text, _ = refs.fill(post(f"A.{tok(('a1', 0))}"), PACK, DAYS)

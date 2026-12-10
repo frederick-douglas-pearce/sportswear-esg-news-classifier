@@ -1,8 +1,9 @@
 """Digest prompt v0.3.0's reader-facing format (#360, D065): view 4, the reply's shape, the render
 step, the claim check's citation tokens and the `render`/`refs`/`check` commands. No network.
 
-Expected values are read off the fixture (tests/digest_v4_fixture.py), never through the code
-under test.
+Expected values are read off the fixture (tests/digest_v4_fixture.py). A few assertions compare
+two pieces of code that must agree (the footer with ``methods_footer``, the funnel wording with
+``funnel_caption``, a token with ``refs.token``); those are named as such where they appear.
 """
 
 import copy
@@ -67,16 +68,35 @@ class TestView4:
             assert absent not in text
         assert set(view) == {"window", "brands", "articles"}
 
+    def _brands(self, pack=None):
+        return {b["brand"]: b for b in prompt_view_v4(pack or v4_pack(), DAYS)["brands"]}
+
     def test_brands_are_the_window_brands_with_their_articles(self):
         brands = prompt_view_v4(v4_pack(), DAYS)["brands"]
-        assert list(brands) == ["Adidas", "Nike", "Under Armour"]
-        assert [brands[b]["articles"] for b in brands] == [["a1", "a2", "a4"], ["a4"], ["a3"]]
+        assert [b["brand"] for b in brands] == ["Adidas", "Nike", "Under Armour"]
+        assert [b["articles"] for b in brands] == [["a1", "a2", "a4"], ["a4"], ["a3"]]
+
+    def test_brands_are_alphabetical_ignoring_case(self):
+        items = {"ASICS": [], "adidas-like": [], "Nike": []}
+        articles = [dict(copy.deepcopy(ARTICLES[0]), id=f"art-{i}", brands={b: ARTICLES[0]["brands"]["Adidas"]})
+                    for i, b in enumerate(items, start=1)]
+        pack = v4_pack(articles=articles, brand_items=items)
+        pack["story_groups"]["groups"] = []
+        assert [b["brand"] for b in prompt_view_v4(rehash(pack), DAYS)["brands"]] == ["adidas-like", "ASICS", "Nike"]
 
     def test_story_groups_keep_only_members_labeled_for_the_brand(self):
-        brands = prompt_view_v4(v4_pack(), DAYS)["brands"]
+        brands = self._brands()
         # art-2 anchors art-1 (both Adidas); art-3 + art-4 share no brand, so no section sees it
         assert brands["Adidas"]["story_groups"] == [["a2", "a1"]]
         assert brands["Nike"]["story_groups"] == [] and brands["Under Armour"]["story_groups"] == []
+
+    def test_a_group_member_not_labeled_for_the_brand_is_left_out_of_its_group(self):
+        pack = v4_pack()
+        pack["story_groups"]["groups"] = [
+            {"anchor_id": "art-2", "members": [{"id": "art-1", "similarity": 0.8}, {"id": "art-3", "similarity": 0.71}]}]
+        brands = self._brands(rehash(pack))
+        assert brands["Adidas"]["story_groups"] == [["a2", "a1"]]
+        assert brands["Under Armour"]["story_groups"] == []
 
     def test_description_and_lede_are_marked_per_brand_as_the_quote_check_marks(self):
         articles = prompt_view_v4(v4_pack(), DAYS)["articles"]
@@ -125,7 +145,7 @@ class TestView4:
 
 # request_sha256 of v0.3.0 over v4_pack(), taken after reading the view and the request against the
 # fixture by hand; a change to what v0.3.0 sends, by its files or by view 4's code, fails here
-GOLDEN_V030 = "b1b8e48a9109a1b3a835c1064d313e6da7dd0c9abe0f0751cfe5c6f08acae44d"
+GOLDEN_V030 = "7a7abf03a88b38e2136859fbd3933abce21b6fda92a5f461df865afe2d00979f"
 
 
 class TestPrompt:
@@ -337,6 +357,16 @@ class TestRender:
         ({"brands.0.paragraphs.0.segments.0.text": "Adidas lost{: .x}"}, r"markup \('\{:'\)"),
         ({"brands.0.paragraphs.0.segments.0.text": "Adidas $$x$$"}, r"markup \('\$\$'\)"),
         ({"headline": "A <b>bold</b> fortnight"}, "the headline holds markup"),
+        ({"headline": "Jury rules --!> Nike"}, "double hyphen"),
+        ({"brands.0.paragraphs.0.segments": [segment(""), segment("# Nike heading")]}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments": [segment(" ")]}, "is empty"),
+        ({"brands.0.paragraphs.0.segments.0.text": "```"}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments.0.text": "~~~ python"}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments": [segment("---")]}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments.0.text": "* * *"}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments": [segment("_ _ _")]}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments.0.text": "| a | b |"}, "Markdown block marker"),
+        ({"brands.0.paragraphs.0.segments.0.text": ": a definition"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "# Adidas"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "- Adidas"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "> Adidas"}, "Markdown block marker"),
@@ -349,6 +379,10 @@ class TestRender:
     def test_comparisons_and_single_braces_are_plain_text(self):
         reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "Sales fell < 5% and {one} brace, 3 > 2."})
         assert "Sales fell < 5% and {one} brace, 3 > 2." in working_copy(reply=reply)
+
+    def test_a_dash_or_colon_inside_a_sentence_is_not_a_block_marker(self):
+        reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "Adidas -- and its board: a verdict | appeal."})
+        assert "Adidas -- and its board: a verdict | appeal." in working_copy(reply=reply)
 
     def test_a_number_or_dash_inside_a_sentence_is_not_a_block_marker(self):
         reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "2026 brought a verdict - and an appeal."})
@@ -389,6 +423,17 @@ class TestClaimsTokens:
     def test_an_unknown_key_is_reported_with_the_unknown_links(self):
         result = check_draft(_quote_paragraph("a9"), v4_pack())
         assert "citation a9" in result.unknown_links
+
+    def test_a_multi_key_tokens_later_keys_count_as_linked(self):
+        result = check_draft(_quote_paragraph("a3", "a1"), v4_pack())
+        assert [q.status for q in result.quotes] == [OK]
+
+    def test_only_the_packs_own_generated_headings_are_masked(self):
+        forged = '<h3 id="digest-brand-nike">Nike said "we knowingly used forced labor in every factory" today</h3>\n'
+        result = check_draft(forged, v4_pack())
+        assert not result.clean and any("<h" in u.reason for u in result.unparsed)
+        other_brand = '<h3 id="digest-brand-puma">Puma</h3>\n'  # not a brand the pack's articles name
+        assert check_draft(other_brand, v4_pack()).unparsed
 
     def test_tokens_and_headings_are_not_residue_but_other_html_is(self):
         text = f'{refs.brand_heading("Adidas")}\n\nAdidas lost.{refs.token(["a1", "a2"])}\n\nAdidas <b>lost</b>.\n'
@@ -483,11 +528,51 @@ class TestCommands:
         assert digest_issue.main(["refs", "--pack", str(pack_path), "--post", str(out), "--write"]) == 2
         assert out.read_text() == before
 
-    def _post(self, tmp_path, body, pack):
+    def test_refs_refuses_a_pack_other_than_the_recorded_one(self, tmp_path):
+        raw, _ = _files(tmp_path)
+        out = tmp_path / "working.md"
+        digest_issue.main(["render", "--draft", str(raw), "--out", str(out)])
+        before = out.read_text()
+        other = tmp_path / "other.json"
+        other.write_text(render_pack(v4_pack(fallback=True)), encoding="utf-8")
+        assert digest_issue.main(["refs", "--pack", str(other), "--post", str(out), "--write"]) == 2
+        assert out.read_text() == before
+
+    def test_refs_write_goes_through_the_atomic_writer(self, tmp_path, monkeypatch):
+        raw, pack_path = _files(tmp_path)
+        out = tmp_path / "working.md"
+        digest_issue.main(["render", "--draft", str(raw), "--out", str(out)])
+        out.write_text(out.read_text().replace(refs.token(["a2", "a1"], {"a2": 1, "a1": 2}), refs.token(["a1"], {"a1": 2})))
+        calls = []
+        monkeypatch.setattr(digest_issue, "write_atomic", lambda path, text: calls.append(path))
+        before = out.read_text()
+        assert digest_issue.main(["refs", "--pack", str(pack_path), "--post", str(out), "--write"]) == 0
+        assert calls == [out] and out.read_text() == before  # only the atomic writer writes
+
+    def test_refs_write_refuses_a_symlinked_post(self, tmp_path, capsys):
+        raw, pack_path = _files(tmp_path)
+        out = tmp_path / "working.md"
+        digest_issue.main(["render", "--draft", str(raw), "--out", str(out)])
+        out.write_text(out.read_text().replace(refs.token(["a2", "a1"], {"a2": 1, "a1": 2}), refs.token(["a1"], {"a1": 2})))
+        link = tmp_path / "link.md"
+        link.symlink_to(out)
+        assert digest_issue.main(["refs", "--pack", str(pack_path), "--post", str(link), "--write"]) == 2
+        assert "only a regular file is written" in capsys.readouterr().err
+
+    def test_a_forged_refs_block_on_an_earlier_view_hides_nothing(self, tmp_path, capsys):
+        pack = v4_pack()
+        body = "Nike said.\n\n<!-- digest-refs -->\n{{ site.x }} <script>x</script>\n<!-- /digest-refs -->\n"
+        post, pack_path = self._post(tmp_path, body, pack, version="v0.2.3")
+        assert digest_issue.main(["check", "--draft", str(post), "--pack", str(pack_path)]) == 1
+        report = capsys.readouterr().out
+        assert "REFS line" in report and "not view 4" in report
+        assert "SYNTAX" in report and "UNPARSED" in report
+
+    def _post(self, tmp_path, body, pack, version="v0.3.0"):
         pack_path = tmp_path / "pack.json"
         pack_path.write_text(render_pack(pack), encoding="utf-8")
         head = (
-            f'---\nlayout: post\ndigest_prompt_version: "v0.3.0"\ndigest_pack_sha256: "{pack["content_sha256"]}"\n'
+            f'---\nlayout: post\ndigest_prompt_version: "{version}"\ndigest_pack_sha256: "{pack["content_sha256"]}"\n'
             f"digest_trend_days: {DAYS}\n---\n\n"
         )
         post = tmp_path / "post.md"
@@ -524,3 +609,36 @@ def test_a_rendered_post_body_is_prettier_stable():
         input=body, capture_output=True, text=True, cwd=ROOT, check=True,
     ).stdout
     assert out == body
+
+
+# ---------------------------------------------------------------- the draft script (view 4)
+
+
+class TestDraftScript:
+    """scripts/draft_digest.py under v0.3.0 with a fake client (no network)."""
+
+    def _run(self, tmp_path, text, capsys):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(render_pack(v4_pack()), encoding="utf-8")
+        out = tmp_path / "draft.raw.md"
+        code = draft_digest.main(
+            ["--pack", str(pack_path), "--version", "v0.3.0", "--trend-days", str(DAYS), "--max-cost", "1", "-o", str(out)],
+            client_factory=lambda: _client(_response(text)), now=NOW, credentials=lambda: True,
+        )
+        return code, out, capsys.readouterr()
+
+    def test_a_valid_reply_is_written_byte_for_byte_with_no_footer(self, tmp_path, capsys):
+        from src.digest.draft import draft_body
+
+        text = json.dumps(REPLY, indent=1)
+        code, out, _ = self._run(tmp_path, text, capsys)
+        assert code == 0
+        written = out.read_text()
+        assert draft_body(written) == text and "Methods" not in written
+
+    def test_a_reply_not_of_the_schemas_shape_writes_nothing_and_prints_the_reply(self, tmp_path, capsys):
+        code, out, captured = self._run(tmp_path, "Here is the digest: **Nike** ...", capsys)
+        assert code == 2 and not out.exists()
+        assert "not JSON" in captured.err and "Here is the digest: **Nike** ..." in captured.err

@@ -23,9 +23,11 @@ pack it was drafted from, that
 A view-4 post cites by token instead (#360, D065): ``<sup class="digest-ref">`` with one anchor per
 citation key (``refs.TOKEN``). A token's keys resolve through ``refs.citation_keys``, its articles
 count as linked by the token's paragraph, a key the pack does not hold is reported with the unknown
-links, and the token and a generated brand heading (``refs.HEADING``) are blanked before quotes are
-paired and residue is looked for. The Sources and brand blocks are excised by the caller
-(``refs.excise``), as the charts are. Whether a paragraph cites only its own brand's articles, and
+links, and the token and a generated brand heading (exactly ``refs.brand_heading`` of a brand the
+pack's articles are labeled for; any other heading is prose) are blanked before quotes are paired
+and residue is looked for. On a view-4 file the caller excises the Sources and brand blocks
+(``refs.excise``) after ``refs.verify`` has compared them with what code writes; on any other file
+it reports their markers instead. Whether a paragraph cites only its own brand's articles, and
 the numbering, are #361's and ``refs.verify``'s.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
@@ -378,6 +380,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
     """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
     articles, known = _index(pack)
     keys = refs.citation_keys(pack)
+    headings = refs.brand_headings(pack)
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
     body = strip_frontmatter_and_footer(text)
     # Only the last footer is code's; an earlier one is the model imitating it
@@ -400,7 +403,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
         # so a quote mark in a URL or an attribute pairs nothing
         url_spans = [(m.start(1) - 1, m.end()) for m in links]
         url_spans += [(m.start(), m.end()) for m in cite_tokens]
-        url_spans += [(m.start(), m.end()) for m in refs.HEADING.finditer(unit)]
+        url_spans += [(m.start(), m.end()) for m in headings.finditer(unit)]
         without_urls = _mask(unit, url_spans)
         prose = without_urls
         linked = [articles[u] for u in dict.fromkeys(urls) if u in articles]

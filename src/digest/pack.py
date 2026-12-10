@@ -703,7 +703,8 @@ def _evidence_key(ev: EvidenceRecord) -> tuple:
 
 
 _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")  # as brand_match splits paragraphs
-_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"'”’)\]]*\s+")
+# The end of a sentence: its mark and any closing quotes or brackets, before whitespace
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"'”’)\]]*(?=\s)")
 
 
 def capped_text(text: str | None, cap: int) -> str | None:
@@ -729,15 +730,10 @@ def capped_text(text: str | None, cap: int) -> str | None:
         kept.append(paragraph)
     if kept:
         return "\n\n".join(kept)
-    sentences = [s for s in _SENTENCE_END.split(paragraphs[0]) if s]
-    out = ""
-    for sentence in sentences:
-        joined = f"{out} {sentence}" if out else sentence
-        if len(joined) > cap:
-            break
-        out = joined
-    if out:
-        return out
+    first = paragraphs[0]
+    cuts = [m.end() for m in _SENTENCE_END.finditer(first) if m.end() <= cap]
+    if cuts:
+        return first[: max(cuts)]
     head = paragraphs[0][: cap - 1]
     space = head.rfind(" ")
     return (head[:space] if space > 0 else head).rstrip() + "…"

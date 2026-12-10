@@ -19,7 +19,9 @@ Chart pairs are left empty for ``charts --write``; tokens are numbered and both 
 brands are not exactly the window's, a brand twice, a citation key the pack does not hold, and a
 string with a line break, markup (an HTML tag or comment, a Liquid tag, a kramdown attribute list or
 math: Jekyll would render or run it, and model text can carry what a third-party article planted),
-or (at a paragraph's start) a heading, list or blockquote marker, or a headline with a dollar sign.
+an empty paragraph or one that starts, as written into the post, with a Markdown block marker
+(heading, blockquote, list item, code fence, thematic break, table row, definition), or a headline
+with a dollar sign or a double hyphen (it sits in an HTML comment).
 Model text is refused rather than escaped: an escaped entity is itself residue to the claim check.
 Pure.
 """
@@ -46,8 +48,11 @@ from src.digest.draft import DigestPrompt, draft_body, methods_footer, parse_rep
 # Markup model text may not hold: an HTML tag, comment or declaration (as claims' residue reads
 # one), Liquid output or tag, a kramdown attribute list or extension, kramdown math (D058)
 _MARKUP = re.compile(r"<[A-Za-z/!?]|\{\{|\{%|\{:|\$\$")
-# What a paragraph may not start with: a heading, list or blockquote marker to Markdown
-_BLOCK_START = re.compile(r"^\s*(?:#|>|[-*+](?:\s|$)|\d+[.)](?:\s|$))")
+# What a paragraph may not start with: a Markdown block marker (heading, blockquote, list item,
+# code fence, thematic break, table row, definition)
+_BLOCK_START = re.compile(
+    r"^\s*(?:#|>|[-*+](?:\s|$)|\d+[.)](?:\s|$)|`{3,}|~{3,}|([-*_])(?:\s*\1){2,}\s*$|\||:(?:\s|$))"
+)
 
 
 def _chart_pair(chart_id: str) -> str:
@@ -74,23 +79,26 @@ def check_reply(reply: dict[str, Any], pack: dict[str, Any], trend_days: int) ->
     _plain(reply["headline"], "the headline")
     if "$" in reply["headline"]:
         raise DigestInputError("the headline holds a dollar sign")
+    if "--" in reply["headline"]:
+        raise DigestInputError("the headline holds a double hyphen, which can end its HTML comment")
     names = [b["brand"] for b in reply["brands"]]
     expected = refs.window_brands(pack, trend_days)
     if len(set(names)) != len(names):
         raise DigestInputError(f"the reply lists a brand twice: {names}")
-    if sorted(names) != expected:
-        raise DigestInputError(f"the reply's brands {sorted(names)} are not the window's {expected}")
+    if set(names) != set(expected):
+        raise DigestInputError(f"the reply's brands {refs.alphabetical(names)} are not the window's {expected}")
     keys = refs.citation_keys(pack)
     for brand in reply["brands"]:
         for paragraph in brand["paragraphs"]:
-            first = paragraph["segments"][0]["text"]
-            if _BLOCK_START.match(first):
-                raise DigestInputError(f"{brand['brand']}: a paragraph starts with a Markdown block marker: {first[:40]!r}")
             for segment in paragraph["segments"]:
                 _plain(segment["text"], f"{brand['brand']}: a segment")
                 unknown = [k for k in segment["cites"] if k not in keys]
                 if unknown:
                     raise DigestInputError(f"{brand['brand']}: citation keys {unknown} are not in the pack")
+            # The paragraph as written into the post, so an empty first segment hides nothing
+            written = paragraph_text(paragraph)
+            if not written or _BLOCK_START.match(written):
+                raise DigestInputError(f"{brand['brand']}: a paragraph is empty or starts with a Markdown block marker: {written[:40]!r}")
 
 
 def tags(pack: dict[str, Any], brand: str) -> str:

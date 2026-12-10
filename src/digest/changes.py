@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from src.digest.claims import names_brand
-from src.digest.refs import citation_keys
+from src.digest.refs import alphabetical, citation_keys
 from src.digest.pack import SCHEMA_1_1_KEYS, SCHEMA_1_1_TREND_KEYS, SCHEMA_1_2_ARTICLE_KEYS, content_hash
 
 # The pack schema versions this module reads (D052); 1.1 and 1.2 add sections and fields views 1-3
@@ -188,8 +188,8 @@ def prompt_view_v4(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     """View 4's input: the window's articles by citation key and the brands to write about.
 
     - ``window``: the issue's dates and length.
-    - ``brands``: one entry per window brand (the trend table's ``brand_items`` keys, which the
-      post's brand sections and charts follow), alphabetical, with the keys of the articles
+    - ``brands``: a list, one entry per window brand (the trend table's ``brand_items`` keys, which
+      the post's brand sections and charts follow), alphabetical ignoring case, with the keys of the articles
       labeled for it and its story groups: the pack's ``story_groups`` restricted to members
       labeled for that brand, kept when two or more remain (a section never cites an article not
       labeled for its brand).
@@ -242,8 +242,8 @@ def prompt_view_v4(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
                 for brand in brands
             },
         })
-    window_brands = sorted(table["brand_items"])
-    if sorted(labeled_for) != window_brands:
+    window_brands = alphabetical(table["brand_items"])
+    if set(labeled_for) != set(window_brands):
         raise DigestInputError(
             f"the pack's articles name brands {sorted(labeled_for)}, its {trend_days}-day brand_items "
             f"{window_brands}; the pack disagrees with itself"
@@ -252,15 +252,16 @@ def prompt_view_v4(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
         [keys[group["anchor_id"]], *(keys[m["id"]] for m in group["members"])]
         for group in (pack.get("story_groups") or {}).get("groups") or []
     ]
-    brands = {}
+    brands = []
     for brand in window_brands:
         mine = set(labeled_for[brand])
-        brands[brand] = {
+        brands.append({
+            "brand": brand,
             "articles": labeled_for[brand],
             "story_groups": [
                 [k for k in group if k in mine] for group in groups if sum(k in mine for k in group) >= 2
             ],
-        }
+        })
     window = pack["window"]
     return {
         "window": {"start": window["start"], "end": window["end"], "days": window["days"]},

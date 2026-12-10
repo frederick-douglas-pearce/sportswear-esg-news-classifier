@@ -47,8 +47,9 @@ TOKEN = re.compile(r'<sup class="digest-ref">' + _ANCHOR + r"(?:, " + _ANCHOR.re
 _TOKEN_ANCHOR = re.compile(_ANCHOR)
 # Anything that names the token's class or anchor prefix; outside a well-formed token it is malformed
 _TOKEN_LIKE = re.compile(r"digest-ref\b(?!s)")
-HEADING = re.compile(r'^<h3 id="digest-brand-[a-z0-9-]+">[^<>\n]*</h3>$', re.MULTILINE)
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# A link the Sources list may carry: http(s), no whitespace, quote, angle bracket or control character
+SAFE_URL = re.compile(r"https?://[^\s\"'<>\x00-\x1f\x7f]+\Z", re.IGNORECASE)
 
 REFS, NAV = "refs", "nav"
 BLOCKS = (NAV, REFS)
@@ -136,12 +137,29 @@ def keys_by_article(pack: dict[str, Any]) -> dict[str, str]:
     return {entry["article_id"]: key for key, entry in citation_keys(pack).items()}
 
 
+def alphabetical(brands) -> list[str]:
+    """Brands as a reader looks them up: by letter, ignoring case ("Adidas" before "ASICS")."""
+    return sorted(brands, key=lambda b: (b.casefold(), b))
+
+
 def window_brands(pack: dict[str, Any], trend_days: int) -> list[str]:
     """The issue's brands, alphabetical: the trend table's ``brand_items`` keys (D063 §4)."""
     table = (pack.get("trends") or {}).get(str(trend_days))
     if not isinstance(table, dict) or not isinstance(table.get("brand_items"), dict):
         raise RefsError(f"pack has no {trend_days}-day trend table with brand_items")
-    return sorted(table["brand_items"])
+    return alphabetical(table["brand_items"])
+
+
+def article_brands(pack: dict[str, Any]) -> set[str]:
+    """Every brand a window article is labeled for."""
+    return {brand for article in pack.get("articles") or [] for brand in article.get("brands") or {}}
+
+
+def brand_headings(pack: dict[str, Any]) -> re.Pattern:
+    """A line that is exactly the generated heading of one of the pack's brands; any other
+    ``digest-brand`` heading is not code's and is read as prose."""
+    lines = sorted(re.escape(brand_heading(b)) for b in article_brands(pack))
+    return re.compile("^(?:" + "|".join(lines) + ")$" if lines else r"(?!)", re.MULTILINE)
 
 
 # ---------------------------------------------------------------- generated blocks
@@ -286,7 +304,11 @@ def _expected(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[re
     tokens, findings = prose_tokens(text)
     order = citation_order(tokens)
     findings += [f"citation key {k} is not in the pack" for k in order if k not in keys]
-    known = [k for k in order if k in keys]
+    findings += [
+        f"citation key {k}'s article URL is not an http(s) link: {keys[k]['url']!r}"
+        for k in order if k in keys and not SAFE_URL.match(keys[k]["url"])
+    ]
+    known = [k for k in order if k in keys and SAFE_URL.match(keys[k]["url"])]
     numbers = {k: i for i, k in enumerate(known, start=1)}
     blocks = {REFS: refs_block(known, keys), NAV: nav_block(window_brands(pack, trend_days))}
     return tokens, numbers, blocks, findings
@@ -327,6 +349,16 @@ def verify(text: str, pack: dict[str, Any], trend_days: int) -> list[str]:
         elif by_name[name].content != expected[name]:
             findings.append(f"line {by_name[name].open_line}: the {name} block does not match; run digest_issue.py refs --write")
     return findings
+
+
+def markers(text: str) -> list[str]:
+    """Every line holding a refs or nav marker: a file that is not view 4 must have none, since
+    ``excise`` would hide what sits between them from the prose check."""
+    found = []
+    for number, line in enumerate(text.split("\n"), start=1):
+        if "<!--" in line and re.search(r"digest-(?:refs|nav)\b", line):
+            found.append(f"line {number}: a digest-refs or digest-nav marker in a file that is not view 4")
+    return found
 
 
 def excise(text: str) -> str:

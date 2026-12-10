@@ -523,7 +523,7 @@ class TestCheckCharts:
         assert charts.check_charts(marked(*ALL), chart_pack(), DAYS, post=False) == []
 
     def test_a_drafts_empty_pairs_count_as_absent(self):
-        # As prompt v0.3.0 (#360) is to emit them; a raw draft is never filled
+        # As the render step writes them for prompt v0.3.0 (#360); a raw draft is never filled
         assert charts.check_charts(marked(*ALL), chart_pack(), None, post=False) == []
 
     def test_a_draft_without_markers_has_nothing_to_check(self):
