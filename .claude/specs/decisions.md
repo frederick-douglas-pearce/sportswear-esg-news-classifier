@@ -4504,8 +4504,11 @@ markup (with #361 for its check).
    verbatim" read for a JSON reply.
 4. **Code writes the post around the reply.** `digest_issue.py render` (`src/digest/render.py`)
    writes the working copy once from the raw draft, refusing a reply whose brands are not exactly
-   the window's, a duplicate brand, an unknown key, or a string with a line break, a comment marker,
-   a block marker at a paragraph's start or a dollar sign in the headline. In order: the headline as
+   the window's, a duplicate brand, an unknown key, or a string with a line break, markup (an HTML
+   tag or comment, Liquid, a kramdown attribute list or math: model text can carry what a
+   third-party article planted, and an escaped entity would itself be claim-check residue, so it is
+   refused, not escaped), a block marker at a paragraph's start or a dollar sign in the headline.
+   In order: the headline as
    a `<!-- HEADLINE: … -->` comment, an owner-note scaffold comment listing the pack's positive
    items (fallback included) with a citation token each (D062: positive news goes in the owner's
    note, no Bright spots section), the funnel marker, the brand row, `## What the news said`, per

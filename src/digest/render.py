@@ -17,8 +17,11 @@ A view-4 raw draft holds the reply JSON byte for byte (``draft.parse_reply`` giv
 Chart pairs are left empty for ``charts --write``; tokens are numbered and both blocks written by
 ``refs.fill``, which ``digest_issue.py refs --write`` runs again after edits. Refused: a reply whose
 brands are not exactly the window's, a brand twice, a citation key the pack does not hold, and a
-string with a line break, an HTML comment marker, or (at a paragraph's start) a heading, list or
-blockquote marker, or a headline with a dollar sign. Pure.
+string with a line break, markup (an HTML tag or comment, a Liquid tag, a kramdown attribute list or
+math: Jekyll would render or run it, and model text can carry what a third-party article planted),
+or (at a paragraph's start) a heading, list or blockquote marker, or a headline with a dollar sign.
+Model text is refused rather than escaped: an escaped entity is itself residue to the claim check.
+Pure.
 """
 
 from __future__ import annotations
@@ -40,6 +43,9 @@ from src.digest.charts import (
 from src.digest.changes import DigestInputError
 from src.digest.draft import DigestPrompt, draft_body, methods_footer, parse_reply
 
+# Markup model text may not hold: an HTML tag, comment or declaration (as claims' residue reads
+# one), Liquid output or tag, a kramdown attribute list or extension, kramdown math (D058)
+_MARKUP = re.compile(r"<[A-Za-z/!?]|\{\{|\{%|\{:|\$\$")
 # What a paragraph may not start with: a heading, list or blockquote marker to Markdown
 _BLOCK_START = re.compile(r"^\s*(?:#|>|[-*+](?:\s|$)|\d+[.)](?:\s|$))")
 
@@ -57,6 +63,9 @@ def _plain(text: str, what: str) -> str:
         raise DigestInputError(f"{what} holds a line break")
     if "<!--" in text or "-->" in text:
         raise DigestInputError(f"{what} holds an HTML comment marker")
+    markup = _MARKUP.search(text)
+    if markup:
+        raise DigestInputError(f"{what} holds markup ({markup.group(0)!r}); the model writes plain text only")
     return text
 
 

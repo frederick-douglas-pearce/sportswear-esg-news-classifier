@@ -330,6 +330,13 @@ class TestRender:
         ({"brands.0.paragraphs.0.segments.0.text": "A --> B"}, "HTML comment marker"),
         ({"headline": "Costs top $1 million"}, "dollar sign"),
         ({"headline": "Two\nlines"}, "line break"),
+        ({"brands.0.paragraphs.0.segments.0.text": 'Adidas <img src="x" onerror="y">'}, r"markup \('<i'\)"),
+        ({"brands.0.paragraphs.0.segments.0.text": "Adidas </p> lost"}, r"markup \('</'\)"),
+        ({"brands.0.paragraphs.0.segments.0.text": "Adidas {{ site.x }} lost"}, r"markup \('\{\{'\)"),
+        ({"brands.0.paragraphs.0.segments.0.text": "Adidas {% include x %}"}, r"markup \('\{%'\)"),
+        ({"brands.0.paragraphs.0.segments.0.text": "Adidas lost{: .x}"}, r"markup \('\{:'\)"),
+        ({"brands.0.paragraphs.0.segments.0.text": "Adidas $$x$$"}, r"markup \('\$\$'\)"),
+        ({"headline": "A <b>bold</b> fortnight"}, "the headline holds markup"),
         ({"brands.0.paragraphs.0.segments.0.text": "# Adidas"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "- Adidas"}, "Markdown block marker"),
         ({"brands.0.paragraphs.0.segments.0.text": "> Adidas"}, "Markdown block marker"),
@@ -338,6 +345,10 @@ class TestRender:
     def test_a_reply_the_pack_does_not_admit_is_refused(self, change, reason):
         with pytest.raises(DigestInputError, match=reason):
             working_copy(reply=reply_with(**change))
+
+    def test_comparisons_and_single_braces_are_plain_text(self):
+        reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "Sales fell < 5% and {one} brace, 3 > 2."})
+        assert "Sales fell < 5% and {one} brace, 3 > 2." in working_copy(reply=reply)
 
     def test_a_number_or_dash_inside_a_sentence_is_not_a_block_marker(self):
         reply = reply_with(**{"brands.0.paragraphs.0.segments.0.text": "2026 brought a verdict - and an appeal."})
