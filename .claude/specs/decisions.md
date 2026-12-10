@@ -4415,3 +4415,38 @@ before v0.3.0. #324 (the label-match key) and #351 (the dedup threshold) are unc
 move `trend_kept` and the weekly counts, and both thresholds are recorded in the pack. Once #314
 commits the first 1.1 pack, a change to these definitions needs a schema bump.
 
+
+## D064: Digest Charts Are Inline SVG in the Post, Generated From the Pack and Checked (#359)
+
+**Date:** 2026-12-09. **Status:** accepted (architect review of #359's plan: approve with changes;
+the owner approved fork C and the AC wording's reading at the plan gate).
+
+**Context.** D062 deferred whether the digest's charts (the lead-in funnel, the weekly totals, each
+brand's trend-window context) ship as committed images or as chart data in the post. The publisher
+copies the post body byte for byte and only the OG card; the Pages site enables Chart.js, ECharts
+and Plotly per post and switches theme with `html[data-theme]`.
+
+**Decision.**
+1. **Inline SVG in the post body** (fork C), not image files with a publisher extension (A: an
+   `<img>` SVG cannot follow the site's theme toggle, and the cross-repo publisher would grow) or
+   chart JSON (B: a frontmatter switch, JSON to parse, raw JSON in feed readers). The issue's
+   "committed under `posts/images/<slug>/`" is read as committed inside the post file (owner's
+   ruling, 2026-12-09, recorded on #359).
+2. **Generated, never hand-written.** `src/digest/charts.py` renders each chart from the pack and
+   the trend table the post's frontmatter names; blocks sit between `<!-- digest-chart: <id> -->`
+   and `<!-- /digest-chart -->`, ids `funnel`, `weekly`, `brand:<Brand>`.
+3. **Checked by equality.** A block must equal what the pack generates. The check runs as a pass
+   in `digest_issue.py check` before the prose check, outside `claims.py`; a post must carry
+   exactly the expected set, a draft only has its present blocks verified. Committed posts are
+   checked in the test suite against their committed packs.
+4. **Theme and access.** Text and strokes in `currentColor`; fixed hues only for sentiment and ESG,
+   each clearing 3:1 on both site backgrounds; neutral hollow and an outer ring for this issue's
+   items, so color is never the only cue; `<title>`, `<desc>` and a figcaption carry the numbers in
+   words; no `<style>` element, ids prefixed.
+
+**Consequences.** #360's prompt can emit the markers (grammar in `posts/README.md`); #361 reworks
+`claims.py` with no chart code inside it; the production build with the site's minifier and the
+feed reading are #342's. Brand-marker placement under the right heading is #360/#361's. The
+committed-post check compares each block with what today's `charts.py` generates, so once a digest
+post is committed a change to the charts' output fails that check: such a change re-renders the
+committed posts' blocks (a post edit, republished) or versions the renderer, decided then.

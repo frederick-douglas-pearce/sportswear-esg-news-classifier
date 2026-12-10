@@ -571,6 +571,44 @@ def _digest_series_problems(posts, packs_dir):
     return problems
 
 
+def _digest_chart_problems(posts, packs_dir):
+    """Return each digest post's chart findings against its committed pack (#359, D064).
+
+    A post whose ``digest_pack_sha256`` names a verified committed pack is checked with
+    ``src.digest.charts.check_charts`` in post mode, the trend table its ``digest_trend_days``
+    names: on a schema 1.1 pack it must hold exactly the expected charts (the funnel, the weekly
+    totals, one per window brand), each byte-equal to what the pack generates, so a chart edited
+    after ``digest_issue.py check`` cannot merge. A post naming no verified pack is left to
+    ``_digest_series_problems``, which reports it. Imports inside the function, as the series
+    check does.
+    """
+    from src.digest.changes import DigestInputError
+    from src.digest.charts import check_charts
+
+    _, verified, _ = _committed_pack_problems(packs_dir)
+    problems = []
+    for stem, text in posts:
+        body = _split_frontmatter(text)
+        if body is None:
+            continue
+        fields = _parse_frontmatter(body)
+        if not (isinstance(fields.get("tags"), list) and "digest" in fields["tags"]):
+            continue
+        info = verified.get(str(fields.get("digest_pack_sha256", "")))
+        if info is None:
+            continue
+        pack = json.loads(pathlib.Path(packs_dir).joinpath(info["file"]).read_text(encoding="utf-8"))
+        days = str(fields.get("digest_trend_days", ""))
+        try:
+            findings = check_charts(
+                text.replace("\r\n", "\n"), pack, int(days) if days.isdigit() else None, post=True
+            )
+        except DigestInputError as e:
+            findings = ["charts not checked: %s" % e]
+        problems.extend("post %s: %s" % (stem, f) for f in findings)
+    return problems
+
+
 def _live_posts():
     if not _POSTS_DIR.is_dir():
         return []
@@ -614,6 +652,16 @@ class LiveSeriesTests(unittest.TestCase):
             problems,
             [],
             "the digest series violates the chain rule (D055):\n  - %s" % "\n  - ".join(problems),
+        )
+
+    def test_digest_charts_equal_what_their_packs_generate(self) -> None:
+        posts = [(p.stem, p.read_text(encoding="utf-8")) for p in _live_posts()]
+        problems = _digest_chart_problems(posts, _PACKS_DIR)
+        self.assertEqual(
+            problems,
+            [],
+            "a digest post's charts differ from its committed pack (D064); run "
+            "scripts/digest_issue.py charts --write:\n  - %s" % "\n  - ".join(problems),
         )
 
 
@@ -1218,3 +1266,60 @@ class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
+    """The committed-post chart check complains about a post whose charts are missing or edited.
+
+    LiveSeriesTests' chart test passes vacuously until the first digest ships; these cases are
+    the evidence it works (#359, D064).
+    """
+
+    def setUp(self) -> None:
+        from src.digest import charts
+        from src.digest.pack import render_pack
+        from tests.test_digest_charts import DAYS, chart_pack
+
+        self.charts, self.days = charts, DAYS
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.packs = pathlib.Path(tmp.name)
+        self.pack = chart_pack()
+        (self.packs / (self.pack["window"]["end"] + ".json")).write_text(render_pack(self.pack), encoding="utf-8")
+
+    def _post(self, body):
+        head = (
+            _GOOD_DIGEST.replace("a" * 64, self.pack["content_sha256"], 1)
+            .replace("digest_trend_days: 90", "digest_trend_days: %d" % self.days, 1)
+            .replace("Body.\n", "")
+        )
+        return ("2026-12-08-sustainability-review", head + body)
+
+    def _filled(self):
+        markers = "".join(
+            "<!-- digest-chart: %s -->\n<!-- /digest-chart -->\n\n" % i
+            for i in self.charts.expected_ids(self.pack, self.days)
+        )
+        text, missing = self.charts.fill(markers, self.charts.render_blocks(self.pack, self.days))
+        self.assertEqual(missing, [])
+        return text
+
+    def _check(self, body):
+        return _digest_chart_problems([self._post(body)], self.packs)
+
+    def test_a_post_with_every_chart_passes(self) -> None:
+        self.assertEqual(self._check(self._filled()), [])
+
+    def test_a_post_with_no_charts(self) -> None:
+        self._assert_complains(self._check("Body.\n"), "chart funnel has no marker in the post")
+
+    def test_an_edited_chart(self) -> None:
+        self._assert_complains(self._check(self._filled().replace(">159<", ">160<", 1)), "chart funnel does not match the pack")
+
+    def test_a_marker_for_a_brand_with_no_items(self) -> None:
+        body = self._filled() + "<!-- digest-chart: brand:Puma -->\n<!-- /digest-chart -->\n"
+        self._assert_complains(self._check(body), "brand:Puma names a brand with no items")
+
+    def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
+        stem, text = self._post("Body.\n")
+        self.assertEqual(_digest_chart_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])

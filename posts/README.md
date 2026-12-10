@@ -201,6 +201,33 @@ and the series mark `Sportswear Sustainability Review`:
   window end, and no pack figures:
   `posts/images/sustainability-review-launch/og-card.toml`.
 
+## Charts in a digest post
+
+A digest post carries its charts as inline SVG in the body (#359, D064), generated from the
+issue's pack by `scripts/digest_issue.py charts` (`src/digest/charts.py`), never written by hand.
+Each chart sits between two marker lines, each alone on its line, with a blank line before the
+opener and after the closer:
+
+```markdown
+<!-- digest-chart: funnel -->
+<!-- /digest-chart -->
+```
+
+The ids are `funnel` (the window's three counts), `weekly` (the trend window's weekly totals) and
+`brand:<Brand>` (one per brand with items in the window, the brand's name as the pack spells it,
+e.g. `brand:Under Armour`). A post on a schema 1.1 pack holds exactly those charts; `charts
+--write` fills the blocks from the trend table the post's `digest_trend_days` names and the pack
+its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated or not in this exact
+form, any other HTML comment naming `digest-chart`, an unknown id, a brand with no items, and a
+block that differs from what the pack generates are findings in `digest_issue.py check` (`CHART`)
+and in `tests/test_posts_frontmatter.py`'s chart check on committed posts. Prompt v0.3.0 (#360)
+is to emit the markers.
+
+The blocks need no frontmatter switch and no image files: the publisher copies the body as it is.
+Text, axes and outlines use `currentColor`, so the charts follow the site's light/dark toggle;
+`charts --preview <file.html>` shows them on both backgrounds. Each has a title, a description
+and a caption stating its numbers in words, which is what a feed reader that drops SVG shows.
+
 ## Categories and tags
 
 `categories` names the **series**, not the kind of post, and is always

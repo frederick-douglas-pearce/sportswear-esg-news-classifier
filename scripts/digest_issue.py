@@ -26,14 +26,28 @@ prints the passage around the excerpt and the nearest mention of the brand, the 
 needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
 excerpt has no passage to show: a paraphrase of it needs the source article.
 
+`check` also verifies the issue's charts (#359, D064): each block between
+`<!-- digest-chart: <id> -->` markers must equal what the pack generates from the trend table the
+file's `digest_trend_days` names (`src/digest/charts.py`), and a post on a schema 1.1 pack must
+hold every chart (the funnel, the weekly totals, one per window brand); a draft has only the
+charts it holds verified. The blocks are blanked before the quote check reads the prose, keeping
+line numbers.
+
+`charts` writes those blocks into a post or working copy between its markers (`--write`, every byte
+outside the markers unchanged, written atomically), reporting each expected chart with no marker;
+the trend table and the pack hash come from the file's frontmatter, and a pack other than the
+recorded one is refused. `--preview` writes a standalone page showing each chart on the site's
+light and dark backgrounds.
+
 `card` writes the issue's OG-card brief from its pack (`src/digest/card.py`, #343, D060): the
 window's funnel and the trend window's category rows that reach `min_n`, worded as the post
 states them. `--trend-days` must be the post's `digest_trend_days` (required when the pack holds
 several tables). It refuses an existing `--out` unless `--force`.
 
-Writes nothing but that copy, the `--write-input` file, the `card` brief and stdout.
+Writes nothing but that copy, the `--write-input` file, the `card` brief, the `charts` file and
+preview, and stdout.
 
-Exit codes: 0 done (predecessor found or none; check found nothing); 1 check findings; 2 refused
+Exit codes: 0 done (predecessor found or none; check or charts found nothing); 1 findings; 2 refused
 (including a database error under `--context`).
 
 Usage:
@@ -42,6 +56,7 @@ Usage:
     uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json
     uv run python scripts/digest_issue.py check --draft <raw.md> --write-input <scratch file>
     uv run python scripts/digest_issue.py check --draft <working copy> --context   # needs the database
+    uv run python scripts/digest_issue.py charts --pack data/digest_packs/drafts/<end>.json --post posts/<post>.md --write --preview <scratch>.html
     uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json --trend-days 91 --out posts/images/<slug>/og-card.toml
 """
 
@@ -49,6 +64,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import tempfile
 import re
 import subprocess
 import sys
@@ -60,6 +77,14 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.digest.card import card_brief  # noqa: E402
+from src.digest.charts import (  # noqa: E402
+    check_charts,
+    excise,
+    fill,
+    preview,
+    render_blocks,
+    verify,
+)
 from src.digest.changes import (  # noqa: E402
     DigestInputError,
     check_pack,
@@ -290,12 +315,77 @@ def check(
             raise DigestInputError(f"--write-input {write_input} exists; not replaced")
         write_input.write_text(prompt_input(fields, pack), encoding="utf-8")
         print(f"Request (system prompt and user message) written to {write_input}")
-    result = check_draft(text, pack)
+    trend_raw = yaml_field(text, "digest_trend_days") if post else fields.get("digest_trend_days")
+    chart_findings = check_charts(text, pack, _trend_days(trend_raw), post)
+    result = check_draft(excise(text), pack)
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
+    print(render_chart_findings(chart_findings))
     if context:
         print(render_contexts(result, fetch or fetch_article_text))
-    return EXIT_OK if result.clean else EXIT_FINDINGS
+    return EXIT_OK if result.clean and not chart_findings else EXIT_FINDINGS
+
+
+def _trend_days(value: Any) -> int | None:
+    """A frontmatter ``digest_trend_days`` as an int, None when absent."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not str(value).isdigit():
+        raise DigestInputError(f"digest_trend_days {value!r} is not a whole number of days")
+    return int(value)
+
+
+def render_chart_findings(findings: list[str]) -> str:
+    return "\n".join([f"Charts: {len(findings)} finding(s)"] + [f"  CHART {f}" for f in findings])
+
+
+def file_fields(text: str, path: Path) -> tuple[str, int | None]:
+    """The pack hash and trend table a raw draft, working copy or post records."""
+    try:
+        fields = read_frontmatter(text)
+        recorded, trend_raw = fields.get("digest_pack_sha256"), fields.get("digest_trend_days")
+    except DigestInputError:
+        recorded, trend_raw = yaml_field(text, "digest_pack_sha256"), yaml_field(text, "digest_trend_days")
+    if recorded is None:
+        raise DigestInputError(f"{path} records no digest_pack_sha256; is it a digest post?")
+    return recorded, _trend_days(trend_raw)
+
+
+def write_atomic(path: Path, text: str) -> None:
+    """Replace ``path`` with ``text`` in one rename, so an interrupted write leaves the old file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def charts(pack_path: Path, post: Path, write: bool, preview_path: Path | None) -> int:
+    raw = post.read_text(encoding="utf-8")
+    if "\r" in raw:
+        raise DigestInputError(f"{post} has CR line endings; charts writes LF files only")
+    pack = load_pack(pack_path, "pack")
+    recorded, trend_days = file_fields(raw, post)
+    if recorded != pack["content_sha256"]:
+        raise DigestInputError(f"{post} records digest_pack_sha256 {recorded}, the pack is {pack['content_sha256']}")
+    if trend_days is None:
+        raise DigestInputError(f"{post} records no digest_trend_days, which the charts are drawn from")
+    blocks = render_blocks(pack, trend_days)
+    text = raw
+    if write:
+        text, _missing = fill(raw, blocks)
+        if text != raw:
+            write_atomic(post, text)
+        print(f"Charts written into {display_path(post)} from {display_path(pack_path)} ({pack['content_sha256'][:12]}, {trend_days}-day table)")
+    if preview_path is not None:
+        preview_path.write_text(preview(blocks, f"Charts for {post.name}"), encoding="utf-8")
+        print(f"Preview (light and dark) written to {preview_path}")
+    findings = verify(text, blocks, require_all=True)
+    print(render_chart_findings(findings))
+    return EXIT_OK if not findings else EXIT_FINDINGS
 
 
 def card(pack_path: Path, out: Path, trend_days: int | None, force: bool) -> int:
@@ -321,6 +411,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
     chk.add_argument("--write-input", type=Path, help="Also write the request the raw draft was made from (its system prompt and user message)")
     chk.add_argument("--context", action="store_true", help="Show each flagged quote's article passage and nearest brand mention (reads the database)")
+    cht = sub.add_parser("charts", help="Write the issue's charts into a post between its chart markers")
+    cht.add_argument("--pack", type=Path, required=True, help="The issue's pack (the post's digest_pack_sha256)")
+    cht.add_argument("--post", type=Path, required=True, help="The post or working copy holding the markers")
+    cht.add_argument("--write", action="store_true", help="Fill the markers in place (otherwise report only)")
+    cht.add_argument("--preview", type=Path, help="Also write a page showing each chart on light and dark backgrounds")
     crd = sub.add_parser("card", help="Write the issue's OG-card brief from its pack")
     crd.add_argument("--pack", type=Path, required=True, help="The issue's pack")
     crd.add_argument("--out", type=Path, required=True, help="The brief, posts/images/<slug>/og-card.toml")
@@ -339,6 +434,8 @@ def main(argv: list[str] | None = None, git: GitRunner = run_git) -> int:
             return check(args.draft, args.pack, args.write_input, args.context)
         if args.command == "card":
             return card(args.pack, args.out, args.trend_days, args.force)
+        if args.command == "charts":
+            return charts(args.pack, args.post, args.write, args.preview)
         found = predecessor(args.end, args.days, git=git)
     except (DigestInputError, OSError, KeyError, TypeError, ValueError, SQLAlchemyError) as e:
         print(f"Refused: {e}", file=sys.stderr)

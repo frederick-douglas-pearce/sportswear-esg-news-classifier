@@ -443,9 +443,11 @@ different risk: it summarizes news, much of it negative, about named companies.
     - What the prompt reads beyond the excerpts (#360). The owner leans to the full text, with the
       lede at least: excerpts come from retrieval and can miss the point, and the mockup's best
       details came from titles. Cost and how the claim check covers that text decide it.
-    - Charts as committed images or as chart data in the post (#359). The site enables Chart.js,
-      ECharts and Plotly per post (theme-aware, no image files), while the publisher copies only
-      the OG card today, so images need a publisher extension.
+    - Charts as committed images or as chart data in the post (#359). Settled: neither; inline
+      SVG in the post body, generated from the pack by `src/digest/charts.py` between
+      `<!-- digest-chart: <id> -->` markers and checked byte for byte against it (D064). No
+      publisher change; text and outlines in `currentColor` follow the site's theme toggle; each
+      chart's title, description and caption state its numbers in words.
     - The citation markup and how the claim check resolves it (#361).
 
 ## Still open
