@@ -273,9 +273,10 @@ different risk: it summarizes news, much of it negative, about named companies.
 - **Sections:** superseded by decision 10 (the reader-facing format, #357, D062). Before it: a
   short first-person note; the funnel; what happened (by ESG category, brands named, cited);
   bright spots; where coverage stood over the 90-day trend window; a methods footer.
-- **Charts:** the site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts
-  can be data in the markdown, with no image assets for the publisher to handle. The publisher
-  copies only the OG card today; inline images would need an extension.
+- **Charts:** superseded by decision 10 and D064 (#359): the charts are inline SVG in the post
+  body, generated from the pack by `src/digest/charts.py`, with no publisher change. Before it: the
+  site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts could be data
+  in the markdown, and inline images would need a publisher extension.
 - **OG card:** one series chassis with a two-panel per-issue specimen (the window's funnel and the
   trend window's gated category items), generated from the pack (#343, D060; `posts/README.md` →
   Share cards).

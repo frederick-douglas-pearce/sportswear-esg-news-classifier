@@ -143,8 +143,13 @@ input file, a database error under `--context`): show the owner the message. The
   what it cannot read, it reports.
 - **Jekyll syntax** (`SYNTAX`, by file line): a Liquid tag (`{{`, `{%`), a kramdown attribute list
   or extension (`{:`, `{::`) or kramdown math (`$$`) anywhere after the frontmatter, HTML comments
-  and the methods footer included. Jekyll would run or render it, and a malformed Liquid tag fails
-  the site build, so it never ships: put each to the owner to remove or rewrite.
+  and the methods footer included, except inside a chart block, which must instead equal the
+  generated chart. Jekyll would run or render it, and a malformed Liquid tag fails the site build,
+  so it never ships: put each to the owner to remove or rewrite.
+- **charts** (`CHART`, #359, D064): a chart marker that is malformed, nested, unclosed, repeated or
+  without its blank lines, an unknown id or a brand with no items, or a non-empty block that
+  differs from what the pack generates. In a draft or working copy an empty marker pair counts as
+  not there yet; a post must hold every chart (post-PR checklist).
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
@@ -259,7 +264,7 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    after the opening note, `<!-- digest-chart: brand:<Brand> -->` after each brand's section, and
    `<!-- digest-chart: weekly -->` after Sources, each followed by `<!-- /digest-chart -->`, with a
    blank line before and after the pair. Until prompt v0.3.0 (#360) emits them, the owner places
-   them. Then fill them from the pack and look at them in both themes:
+   them. Then fill them from the pack and look at them in both themes and at phone width:
    `uv run python scripts/digest_issue.py charts --pack data/digest_packs/END.json --post posts/<post>.md --write --preview <scratch>/charts.html`.
    It reads the trend table and pack hash from the post's frontmatter and exits 1 while an
    expected chart (the funnel, the weekly totals, one per brand with items in the window) has no

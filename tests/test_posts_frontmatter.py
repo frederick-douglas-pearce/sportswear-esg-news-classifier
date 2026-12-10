@@ -603,7 +603,7 @@ def _digest_chart_problems(posts, packs_dir):
             findings = check_charts(
                 text.replace("\r\n", "\n"), pack, int(days) if days.isdigit() else None, post=True
             )
-        except DigestInputError as e:
+        except (DigestInputError, KeyError, TypeError, ValueError, AttributeError) as e:
             findings = ["charts not checked: %s" % e]
         problems.extend("post %s: %s" % (stem, f) for f in findings)
     return problems
@@ -1263,11 +1263,6 @@ class DigestSeriesBatteryTests(_ComplaintAssertions, unittest.TestCase):
             "windows do not advance from post 2026-12-15-sustainability-review",
         )
 
-
-if __name__ == "__main__":
-    unittest.main()
-
-
 class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
     """The committed-post chart check complains about a post whose charts are missing or edited.
 
@@ -1295,12 +1290,14 @@ class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
         )
         return ("2026-12-08-sustainability-review", head + body)
 
-    def _filled(self):
-        markers = "".join(
+    def _filled_markers(self):
+        return "".join(
             "<!-- digest-chart: %s -->\n<!-- /digest-chart -->\n\n" % i
             for i in self.charts.expected_ids(self.pack, self.days)
         )
-        text, missing = self.charts.fill(markers, self.charts.render_blocks(self.pack, self.days))
+
+    def _filled(self):
+        text, missing = self.charts.fill(self._filled_markers(), self.charts.render_blocks(self.pack, self.days))
         self.assertEqual(missing, [])
         return text
 
@@ -1320,6 +1317,33 @@ class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
         body = self._filled() + "<!-- digest-chart: brand:Puma -->\n<!-- /digest-chart -->\n"
         self._assert_complains(self._check(body), "brand:Puma names a brand with no items")
 
+    def test_the_pack_is_the_one_the_post_names(self) -> None:
+        from src.digest.pack import render_pack
+        from tests.test_digest_charts import chart_pack
+
+        later = chart_pack(start="2026-12-07", end="2026-12-20", collected=200)
+        (self.packs / "2026-12-20.json").write_text(render_pack(later), encoding="utf-8")
+        self.assertEqual(self._check(self._filled()), [])
+        wrong, _ = self.charts.fill(
+            self._filled_markers(), self.charts.render_blocks(later, self.days))
+        self._assert_complains(self._check(wrong), "does not match the pack")
+
+    def test_the_trend_table_is_the_one_the_post_names(self) -> None:
+        from src.digest.pack import render_pack
+        from tests.test_digest_charts import TABLES, chart_pack
+
+        for path in self.packs.glob("*.json"):
+            path.unlink()
+        self.pack = chart_pack(tables=TABLES)
+        (self.packs / (self.pack["window"]["end"] + ".json")).write_text(render_pack(self.pack), encoding="utf-8")
+        stem, text = self._post(self._filled())  # filled from the 91-day table
+        text = text.replace("digest_trend_days: %d" % self.days, "digest_trend_days: 182", 1)
+        self._assert_complains(_digest_chart_problems([(stem, text)], self.packs), "does not match the pack")
+
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post("Body.\n")
         self.assertEqual(_digest_chart_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

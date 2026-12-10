@@ -4436,17 +4436,29 @@ and Plotly per post and switches theme with `html[data-theme]`.
    the trend table the post's frontmatter names; blocks sit between `<!-- digest-chart: <id> -->`
    and `<!-- /digest-chart -->`, ids `funnel`, `weekly`, `brand:<Brand>`.
 3. **Checked by equality.** A block must equal what the pack generates. The check runs as a pass
-   in `digest_issue.py check` before the prose check, outside `claims.py`; a post must carry
-   exactly the expected set, a draft only has its present blocks verified. Committed posts are
-   checked in the test suite against their committed packs.
-4. **Theme and access.** Text and strokes in `currentColor`; fixed hues only for sentiment and ESG,
-   each clearing 3:1 on both site backgrounds; neutral hollow and an outer ring for this issue's
-   items, so color is never the only cue; `<title>`, `<desc>` and a figcaption carry the numbers in
-   words; no `<style>` element, ids prefixed.
+   in `digest_issue.py check` before the prose check, outside `claims.py`; a post on a schema 1.1
+   pack must carry exactly the expected set (decided by `schema_version`: 1.0 admits no marker,
+   and a later pack missing a chart section is refused, never passed), a draft only has its
+   non-empty blocks verified (an empty pair, as a prompt may emit, counts as absent). Committed
+   posts are checked in the test suite against their committed packs.
+4. **Theme and access** (narrowed after #364's review). Text, axes, outlines and rings in
+   `currentColor`; fixed fills only for sentiment and ESG, each clearing 3:1 on both site
+   backgrounds. Sentiment is told by shape as well as hue: negative a filled square, neutral a
+   hollow square, positive a filled circle, mixed an outlined square half filled; a ring marks
+   this issue's items. The weekly chart sets the ESG part off from the rest of each bar with a gap
+   (the two fills are close in luminance), and outlines this issue's weeks with a dashed line. The
+   `<title>` names each chart, and its figcaption is the one text that states every number (no
+   `<desc>`), so a screen reader hears them once and a feed reader that drops SVG keeps them. Each
+   chart is drawn on a 360-unit canvas shown at most 432px wide, so its text reads at phone width
+   (about 11px at a 343px column) and stays at about 17px or under on a desktop; `charts --preview`
+   shows both themes and a phone column. No `<style>` element, ids prefixed.
 
 **Consequences.** #360's prompt can emit the markers (grammar in `posts/README.md`); #361 reworks
 `claims.py` with no chart code inside it; the production build with the site's minifier and the
 feed reading are #342's. Brand-marker placement under the right heading is #360/#361's. The
 committed-post check compares each block with what today's `charts.py` generates, so once a digest
 post is committed a change to the charts' output fails that check: such a change re-renders the
-committed posts' blocks (a post edit, republished) or versions the renderer, decided then.
+committed posts' blocks (a post edit, republished) or versions the renderer, decided then. That
+check reads each committed pack through `check_pack` and `charts.py`, so dropping a published
+schema from `READABLE_SCHEMA_VERSIONS` is the same kind of change; D055's series and hash check
+stays independent of it.

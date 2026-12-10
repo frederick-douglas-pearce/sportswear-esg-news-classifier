@@ -16,7 +16,8 @@ defaults.
 pack. It refuses a pack whose hash does not match the `digest_pack_sha256` the file records: a raw
 draft's or working copy's JSON frontmatter, or a post's YAML frontmatter, where the field is
 required. It also reports Liquid tags, kramdown attribute lists and extensions, and `$$` math
-anywhere after the frontmatter, by file line (#337). `--write-input` also writes the request the
+anywhere after the frontmatter, by file line (#337), except inside a chart block, which the chart
+pass below checks instead. `--write-input` also writes the request the
 raw draft was made from, its system prompt and its user message
 (rebuilt as `draft_digest.py --from-draft` rebuilds it), for the claim-check reader, which needs
 the rules to tell wording they require from a claim; it refuses an existing file, so it can never
@@ -65,6 +66,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import tempfile
 import re
 import subprocess
@@ -81,6 +83,7 @@ from src.digest.charts import (  # noqa: E402
     check_charts,
     excise,
     fill,
+    parse_markers,
     preview,
     render_blocks,
     verify,
@@ -352,11 +355,16 @@ def file_fields(text: str, path: Path) -> tuple[str, int | None]:
 
 
 def write_atomic(path: Path, text: str) -> None:
-    """Replace ``path`` with ``text`` in one rename, so an interrupted write leaves the old file."""
+    """Replace ``path`` with ``text`` in one rename, so an interrupted write leaves the old file;
+    the file keeps its permissions. A symlink is refused rather than replaced by a regular file."""
+    if path.is_symlink():
+        raise DigestInputError(f"{path} is a symlink; charts writes only a regular file")
+    mode = stat.S_IMODE(path.stat().st_mode)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
             handle.write(text)
+        os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
@@ -377,9 +385,14 @@ def charts(pack_path: Path, post: Path, write: bool, preview_path: Path | None) 
     text = raw
     if write:
         text, _missing = fill(raw, blocks)
+        source = f"{display_path(pack_path)} ({pack['content_sha256'][:12]}, {trend_days}-day table)"
         if text != raw:
             write_atomic(post, text)
-        print(f"Charts written into {display_path(post)} from {display_path(pack_path)} ({pack['content_sha256'][:12]}, {trend_days}-day table)")
+            print(f"Charts written into {display_path(post)} from {source}")
+        elif not parse_markers(raw)[0]:
+            print(f"No chart markers in {display_path(post)}; nothing written")
+        else:
+            print(f"Charts in {display_path(post)} already match {source}; nothing written")
     if preview_path is not None:
         preview_path.write_text(preview(blocks, f"Charts for {post.name}"), encoding="utf-8")
         print(f"Preview (light and dark) written to {preview_path}")

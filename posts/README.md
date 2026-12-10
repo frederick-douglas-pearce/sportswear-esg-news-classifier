@@ -217,16 +217,18 @@ The ids are `funnel` (the window's three counts), `weekly` (the trend window's w
 `brand:<Brand>` (one per brand with items in the window, the brand's name as the pack spells it,
 e.g. `brand:Under Armour`). A post on a schema 1.1 pack holds exactly those charts; `charts
 --write` fills the blocks from the trend table the post's `digest_trend_days` names and the pack
-its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated or not in this exact
-form, any other HTML comment naming `digest-chart`, an unknown id, a brand with no items, and a
-block that differs from what the pack generates are findings in `digest_issue.py check` (`CHART`)
-and in `tests/test_posts_frontmatter.py`'s chart check on committed posts. Prompt v0.3.0 (#360)
-is to emit the markers.
+its `digest_pack_sha256` names. A marker nested in another, unclosed, repeated, not in this exact
+form or without its blank lines, any other HTML comment naming `digest-chart`, an unknown id, a
+brand with no items, and a block that differs from what the pack generates are findings in
+`digest_issue.py check` (`CHART`) and in `tests/test_posts_frontmatter.py`'s chart check on
+committed posts. In a draft an empty pair counts as not there yet. Prompt v0.3.0 (#360) is to emit
+the markers.
 
 The blocks need no frontmatter switch and no image files: the publisher copies the body as it is.
 Text, axes and outlines use `currentColor`, so the charts follow the site's light/dark toggle;
-`charts --preview <file.html>` shows them on both backgrounds. Each has a title, a description
-and a caption stating its numbers in words, which is what a feed reader that drops SVG shows.
+`charts --preview <file.html>` shows them on both backgrounds and at a phone's width. Each has a
+title, and a caption that states its numbers in words, which is what a screen reader reads with
+it and what a feed reader that drops SVG shows.
 
 ## Categories and tags
 

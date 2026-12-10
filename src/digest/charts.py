@@ -1,30 +1,35 @@
 """The digest issue's charts, drawn from its data pack as inline SVG (#359, D064).
 
-Three charts, each one ``<figure>`` holding an ``<svg role="img">`` with a ``<title>``, a ``<desc>``
-(the alt text) and a ``<figcaption>``, every number a pack field:
+Three charts, each one ``<figure>`` holding an ``<svg role="img">`` named by its ``<title>`` and a
+``<figcaption>`` that states every number in words (the one place the numbers are written out, so a
+screen reader hears them once and a feed reader that drops SVG keeps them):
 
 - ``funnel``: the window's three counts, ``funnel.collected`` (mentioned a tracked brand),
   ``esg_share.judged_articles`` (about the brands) and ``esg_share.labeled_judged_articles``
   (about ESG topics), counted before near-duplicate removal.
-- ``weekly``: one bar per ``trends[<days>].weekly`` row, its height the week's ``judged`` articles
-  with the ``labeled`` part in the ESG color, after near-duplicate removal (D063 §5); the window's
-  weeks are marked. ``collected`` is not plotted. The two charts count differently, so neither
-  caption compares them.
-- ``brand:<Brand>``: one square per ``trends[<days>].brand_items[<Brand>]`` item, a row per
-  category, grouped by sentiment (negative, neutral, positive, mixed) and by date within a group;
-  neutral is hollow and mixed (``conflicting``) half red, half blue, so color is not the only cue;
-  a ring marks the window's items. Each row states its counts in words.
+- ``weekly``: one bar per ``trends[<days>].weekly`` row, its height the week's ``judged`` articles,
+  the ``labeled`` part at its foot in the ESG color and set off by a gap; the window's weeks are
+  outlined. After near-duplicate removal (D063 §5); ``collected`` is not plotted, and the caption
+  never compares it with the funnel, which counts before removal.
+- ``brand:<Brand>``: one mark per ``trends[<days>].brand_items[<Brand>]`` item, a row per category,
+  grouped by sentiment (negative, neutral, positive, mixed) and by date within a group. The
+  sentiments differ in shape as well as color: negative a filled square, neutral a hollow square,
+  positive a filled circle, mixed (``conflicting``) an outlined square half filled; a ring marks
+  the window's items.
 
-The charts follow the site's light/dark toggle: text, axes, hollow squares and rings are
-``currentColor``, which an inline SVG takes from the page's text color. The fixed fills
-(``FIXED_COLORS``) each clear 3:1 against both site backgrounds. There is no ``<style>`` element
-(it would apply to the whole page) and every id starts ``digest-chart-``.
+The charts follow the site's light/dark toggle: text, axes, outlines and rings are ``currentColor``,
+which an inline SVG takes from the page's text color. The fixed fills (``FIXED_COLORS``) each clear
+3:1 against both site backgrounds. Every chart is drawn on a ``WIDTH``-unit canvas shown at most
+``MAX_WIDTH_PX`` wide, so its text reads at phone width (``MIN_FONT`` units are about 11px at a
+343px column) and the largest about 17px on a desktop. There is no ``<style>`` element (it
+would apply to the whole page) and every id starts ``digest-chart-``.
 
 In a post each chart sits between marker lines, ``<!-- digest-chart: <id> -->`` and
-``<!-- /digest-chart -->``. ``fill`` writes the generated blocks between them, ``verify`` reports
-any block that differs from what the pack generates, and ``excise`` blanks the blocks (keeping line
-numbers) so the claim check reads the prose alone. A post must hold exactly
-``expected_ids``; a draft has the blocks it holds verified.
+``<!-- /digest-chart -->``, with a blank line before the opener and after the closer. ``fill``
+writes the generated blocks between them, ``verify`` reports any block that differs from what the
+pack generates, and ``excise`` blanks the blocks (keeping line numbers) so the claim check reads the
+prose alone. A post on a schema 1.1 pack must hold exactly ``expected_ids``; a draft has the blocks
+it holds verified, an empty one counting as absent.
 
 Deterministic and pure: the same pack and trend table give the same bytes.
 """
@@ -50,20 +55,28 @@ FIXED_COLORS = (NEGATIVE, POSITIVE, ESG, OTHER)
 LIGHT_BG, DARK_BG = "#ffffff", "#1c1c1d"
 LIGHT_TEXT, DARK_TEXT = "#000000", "#e8e8e8"
 
-WIDTH = 640
+WIDTH = 360  # viewBox width of every chart
+MAX_WIDTH_PX = 432  # rendered width cap (CSS px): text at most 1.2 times its unit size
+PHONE_PX = 343  # a phone's post column: text at 343/360 of its unit size
+MIN_FONT = 12  # smallest font size used, in viewBox units: 11.4px at a phone's 343px column
+PAD = 2  # left inset, so a glyph's side bearing is not clipped
+SCHEMA_WITHOUT_CHARTS = "1.0"
+
 FUNNEL, WEEKLY, BRAND_PREFIX = "funnel", "weekly", "brand:"
 OPEN = re.compile(r"^<!-- digest-chart: (\S(?:.*\S)?) -->$")
 CLOSE = "<!-- /digest-chart -->"
 MARKER_WORD = "digest-chart"
 
-# Squares grouped in this order; the label each count is stated with
+# Marks grouped in this order; the word each count is stated with
 SENTIMENT_ORDER = ("negative", "neutral", "positive", CONFLICTING)
 SENTIMENT_WORDS = {"negative": "negative", "neutral": "neutral", "positive": "positive", CONFLICTING: "mixed"}
 if set(SENTIMENT_ORDER) != set(BUCKETS):
     raise ImportError("src.digest.charts.SENTIMENT_ORDER does not match src.digest.pack.BUCKETS")
 CATEGORY_LABELS = dict(CATEGORIES)
 
-SQ, STEP, RING = 12, 20, 3  # square size, square pitch, ring offset
+SQ, STEP, RING = 12, 20, 3  # mark size, mark pitch, ring offset
+GAP = 2  # between a weekly bar's ESG part and the rest
+MIN_PART = 2  # smallest drawn height of a non-zero ESG part, and width of a non-zero funnel bar
 FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG topics")
 
 
@@ -84,6 +97,10 @@ def _plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+def _were(n: int) -> str:
+    return "was" if n == 1 else "were"
+
+
 def _slug(chart_id: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", chart_id.lower()).strip("-")
 
@@ -97,14 +114,15 @@ def _text(x: float, y: float, body: str, *, size: int = 12, anchor: str = "start
     )
 
 
-def _figure(chart_id: str, height: float, title: str, desc: str, caption: str, parts: list[str]) -> str:
-    """One chart block: four lines, no blank line (kramdown ends an HTML block at one)."""
+def _figure(chart_id: str, height: float, title: str, caption: str, parts: list[str]) -> str:
+    """One chart block: four lines with no blank line, which would end the HTML block for a
+    CommonMark tool (Prettier, GitHub's preview) and leave the rest to be read as Markdown."""
     slug = _slug(chart_id)
-    t, d = f"digest-chart-{slug}-title", f"digest-chart-{slug}-desc"
+    t = f"digest-chart-{slug}-title"
     svg = (
-        f'<svg viewBox="0 0 {WIDTH} {_n(height)}" width="100%" role="img" aria-labelledby="{t} {d}" '
-        f'style="max-width:100%;height:auto" font-family="inherit">'
-        f'<title id="{t}">{_esc(title)}</title><desc id="{d}">{_esc(desc)}</desc>'
+        f'<svg viewBox="0 0 {WIDTH} {_n(height)}" width="100%" role="img" aria-labelledby="{t}" '
+        f'style="max-width:{MAX_WIDTH_PX}px;height:auto" font-family="inherit">'
+        f'<title id="{t}">{_esc(title)}</title>'
         + "".join(parts) + "</svg>"
     )
     return "\n".join([
@@ -118,18 +136,35 @@ def _figure(chart_id: str, height: float, title: str, desc: str, caption: str, p
 # ---------------------------------------------------------------- pack access
 
 
+def _dict(value: Any, what: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise DigestInputError(f"pack {what} is not an object")
+    return value
+
+
+def _list(value: Any, what: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise DigestInputError(f"pack {what} is not a list")
+    return value
+
+
 def chart_table(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
-    """The trend table the charts read; refused for a pack without schema 1.1's sections."""
+    """The trend table the charts read; refused for a schema 1.0 pack and for a later one whose
+    table lacks the chart sections (a 1.1 pack fails closed, never as a pack without charts)."""
     check_pack(pack)
-    table = pack.get("trends", {}).get(str(trend_days))
+    if pack.get("schema_version") == SCHEMA_WITHOUT_CHARTS:
+        raise DigestInputError(f"pack schema {SCHEMA_WITHOUT_CHARTS} has no chart data; charts need schema 1.1 (D063)")
+    table = _dict(pack.get("trends"), "trends").get(str(trend_days))
     if table is None:
         raise DigestInputError(f"pack has no {trend_days}-day trend table")
+    table = _dict(table, f"trends[{trend_days}]")
     missing = [key for key in ("brand_items", "weekly") if key not in table]
     if missing:
         raise DigestInputError(
-            f"pack schema {pack.get('schema_version')} has no chart data ({', '.join(missing)}); "
-            "charts need a schema 1.1 pack (D063)"
+            f"pack schema {pack.get('schema_version')} {trend_days}-day table has no {', '.join(missing)}"
         )
+    _dict(table["brand_items"], "brand_items")
+    _list(table["weekly"], "weekly")
     return table
 
 
@@ -143,13 +178,13 @@ def expected_ids(pack: dict[str, Any], trend_days: int) -> list[str]:
 
 
 def funnel_svg(pack: dict[str, Any]) -> str:
-    """The window's funnel: three bars, counted before near-duplicate removal."""
+    """The window's funnel: a label above each of three bars, counted before near-duplicate removal."""
     try:
-        window = pack["window"]
+        window = _dict(pack["window"], "window")
         start, end = _day(window["start"]), _day(window["end"])
         values = (
-            _count(pack["funnel"]["collected"], "funnel.collected"),
-            _count(pack["esg_share"]["judged_articles"], "esg_share.judged_articles"),
+            _count(_dict(pack["funnel"], "funnel")["collected"], "funnel.collected"),
+            _count(_dict(pack["esg_share"], "esg_share")["judged_articles"], "esg_share.judged_articles"),
             _count(pack["esg_share"]["labeled_judged_articles"], "esg_share.labeled_judged_articles"),
         )
     except KeyError as e:
@@ -157,78 +192,89 @@ def funnel_svg(pack: dict[str, Any]) -> str:
     collected, judged, labeled = values
     dates = _window(start, end)
     top = max(values)
-    bar_x, bar_max, row_h, first = 200.0, 380.0, 32.0, 34.0
-    parts = [_text(0, 16, dates, size=12, cls="dc-dates")]
+    bar_max, row_h, first = WIDTH - PAD - 56, 46.0, 30.0
+    parts = [_text(PAD, 14, dates, size=12, cls="dc-dates")]
     for i, (label, value) in enumerate(zip(FUNNEL_LABELS, values)):
         y = first + i * row_h
-        width = value / top * bar_max if top else 0.0
-        fill = ESG if i == 2 else OTHER
-        parts.append(_text(0, y + 14, label, size=13))
+        width = max(MIN_PART, value / top * bar_max) if value else 0.0
+        parts.append(_text(PAD, y + 12, label, size=12, cls="dc-funnel-label"))
         parts.append(
-            f'<rect class="dc-funnel-bar" x="{_n(bar_x)}" y="{_n(y)}" width="{_n(width)}" height="20" fill="{fill}" />'
+            f'<rect class="dc-funnel-bar" x="{PAD}" y="{_n(y + 18)}" width="{_n(width)}" height="18" '
+            f'fill="{ESG if i == 2 else OTHER}" />'
         )
-        parts.append(_text(bar_x + width + 6, y + 14, str(value), size=13, cls="dc-value", weight="600"))
-    height = first + 3 * row_h
-    about_esg = "none" if judged == 0 else f"{labeled}"
-    desc = (
-        f"From {dates}, {_plural(collected, 'article')} mentioned a brand we track; {judged} were about "
-        f"the brands themselves, and {about_esg} of those were about environmental, social or "
-        "governance topics."
+        parts.append(_text(PAD + width + 6, y + 32, str(value), size=14, cls="dc-value", weight="600"))
+    of_those = "none" if judged == 0 else str(labeled)
+    caption = (
+        f"From {dates}, {_plural(collected, 'article')} mentioned a brand we track; {judged} "
+        f"{_were(judged)} about the brands themselves, and {of_those} of those "
+        f"{_were(labeled if judged else 0)} about environmental, social or governance topics. "
+        "Counted before near-duplicate stories were removed."
     )
-    caption = desc + " Counted before near-duplicate stories were removed."
-    return _figure(FUNNEL, height, "From news coverage to ESG news", desc, caption, parts)
+    return _figure(FUNNEL, first + 3 * row_h, "From news coverage to ESG news", caption, parts)
+
+
+def _week_rows(weeks: list[Any]) -> list[tuple[Any, int, int, int, int]]:
+    rows = []
+    for w in weeks:
+        w = _dict(w, "weekly row")
+        try:
+            judged = _count(w["judged"], "weekly.judged")
+            labeled = _count(w["labeled"], "weekly.labeled")
+            row = (_day(w["week_end"]), judged, labeled,
+                   _count(w["days_in_trend"], "weekly.days_in_trend"),
+                   _count(w["days_in_window"], "weekly.days_in_window"))
+        except KeyError as e:
+            raise DigestInputError(f"pack weekly row has no {e.args[0]}") from e
+        if labeled > judged:
+            raise DigestInputError(f"week ending {w['week_end']}: labeled {labeled} > judged {judged}")
+        rows.append(row)
+    return rows
 
 
 def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
-    """Articles about the brands per week ending Sunday, the ESG part in color; window weeks marked."""
-    weeks = chart_table(pack, trend_days)["weekly"]
-    if not weeks:
+    """Articles about the brands per week ending Sunday, the ESG part in color; window weeks outlined."""
+    rows = _week_rows(chart_table(pack, trend_days)["weekly"])
+    if not rows:
         raise DigestInputError(f"the {trend_days}-day trend table has no weeks")
-    rows = []
-    for w in weeks:
-        judged = _count(w["judged"], "weekly.judged")
-        labeled = _count(w["labeled"], "weekly.labeled")
-        if labeled > judged:
-            raise DigestInputError(f"week ending {w['week_end']}: labeled {labeled} > judged {judged}")
-        rows.append((_day(w["week_end"]), judged, labeled,
-                     _count(w["days_in_trend"], "weekly.days_in_trend"),
-                     _count(w["days_in_window"], "weekly.days_in_window")))
-    left, right, top_y, bottom = 40.0, 630.0, 34.0, 200.0
+    left, right, top_y, bottom = float(PAD), float(WIDTH - PAD), 40.0, 180.0
     slot = (right - left) / len(rows)
-    bar_w = slot * 0.7
+    bar_w = slot * 0.72
     top = max(r[1] for r in rows)
     scale = (bottom - top_y) / top if top else 0.0
     parts: list[str] = []
     in_window = [i for i, r in enumerate(rows) if r[4] > 0]
-    for i in in_window:
-        parts.append(
-            f'<rect class="dc-week-window" x="{_n(left + i * slot)}" y="{_n(top_y - 14)}" '
-            f'width="{_n(slot)}" height="{_n(bottom - top_y + 14)}" fill="currentColor" fill-opacity="0.08" />'
-        )
     if in_window:
-        mid = left + (in_window[0] + in_window[-1] + 1) / 2 * slot
-        parts.append(_text(mid, top_y - 20, "this issue", size=11, anchor="middle"))
+        x0 = left + in_window[0] * slot
+        parts.append(
+            f'<rect class="dc-week-window" x="{_n(x0)}" y="{_n(top_y - 22)}" width="{_n(len(in_window) * slot)}" '
+            f'height="{_n(bottom - top_y + 22)}" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" '
+            'stroke-dasharray="4 3" />'
+        )
+        parts.append(_text(x0 + len(in_window) * slot, top_y - 28, "this issue", size=MIN_FONT, anchor="end"))
     for i, (week, judged, labeled, days_in_trend, _) in enumerate(rows):
         x = left + i * slot + (slot - bar_w) / 2
-        h_j, h_l = judged * scale, labeled * scale
+        h_j = judged * scale
+        h_l = max(MIN_PART, labeled * scale) if labeled else 0.0
+        h_o = max(h_j - h_l - (GAP if labeled else 0.0), 0.0)
         parts.append(
-            f'<rect class="dc-week-judged" x="{_n(x)}" y="{_n(bottom - h_j)}" width="{_n(bar_w)}" height="{_n(h_j)}" fill="{OTHER}" />'
+            f'<rect class="dc-week-other" x="{_n(x)}" y="{_n(bottom - h_j)}" width="{_n(bar_w)}" height="{_n(h_o)}" fill="{OTHER}" />'
         )
         parts.append(
-            f'<rect class="dc-week-labeled" x="{_n(x)}" y="{_n(bottom - h_l)}" width="{_n(bar_w)}" height="{_n(h_l)}" fill="{ESG}" />'
+            f'<rect class="dc-week-esg" x="{_n(x)}" y="{_n(bottom - h_l)}" width="{_n(bar_w)}" height="{_n(h_l)}" fill="{ESG}" />'
         )
-        parts.append(_text(x + bar_w / 2, bottom - h_j - 4, str(judged), size=10, anchor="middle", cls="dc-value"))
-        parts.append(_text(x + bar_w / 2, bottom + 14, _short(week), size=10, anchor="middle"))
-        if days_in_trend < 7:
-            parts.append(_text(x + bar_w / 2, bottom + 26, f"{days_in_trend} days", size=9, anchor="middle"))
+        parts.append(_text(x + bar_w / 2, bottom - h_j - 4, str(judged), size=MIN_FONT, anchor="middle", cls="dc-value"))
+        if i % 2 == 0 or i == len(rows) - 1:
+            # The end labels align to their bar's outer edge, so neither runs off the canvas
+            at, anchor = ((x, "start") if i == 0 else (x + bar_w, "end") if i == len(rows) - 1 else (x + bar_w / 2, "middle"))
+            parts.append(_text(at, bottom + 15, _short(week), size=MIN_FONT, anchor=anchor, cls="dc-date"))
     parts.append(
         f'<line x1="{_n(left)}" y1="{_n(bottom)}" x2="{_n(right)}" y2="{_n(bottom)}" stroke="currentColor" stroke-width="1" />'
     )
-    legend_y = bottom + 46
-    parts.append(f'<rect class="dc-legend" x="{_n(left)}" y="{_n(legend_y - 10)}" width="12" height="12" fill="{ESG}" />')
-    parts.append(_text(left + 18, legend_y, "about ESG topics", size=11))
-    parts.append(f'<rect class="dc-legend" x="{_n(left + 150)}" y="{_n(legend_y - 10)}" width="12" height="12" fill="{OTHER}" />')
-    parts.append(_text(left + 168, legend_y, "about the brands, other topics", size=11))
+    legend_y = bottom + 38
+    parts.append(f'<rect class="dc-legend" x="{PAD}" y="{_n(legend_y - 10)}" width="12" height="12" fill="{ESG}" />')
+    parts.append(_text(PAD + 18, legend_y, "about ESG topics", size=MIN_FONT))
+    parts.append(f'<rect class="dc-legend" x="{PAD}" y="{_n(legend_y + 8)}" width="12" height="12" fill="{OTHER}" />')
+    parts.append(_text(PAD + 18, legend_y + 18, "about the brands, other topics", size=MIN_FONT))
     n_weeks = len(rows)
     listed = "; ".join(
         f"week ending {_short(week)}: {judged} ({labeled} about ESG)"
@@ -236,16 +282,12 @@ def weekly_svg(pack: dict[str, Any], trend_days: int) -> str:
         for week, judged, labeled, days_in_trend, _ in rows
     )
     marked = ", ".join(_short(rows[i][0]) for i in in_window)
-    desc = (
-        f"Articles about the brands each week over the last {_plural(n_weeks, 'week')}, after "
-        f"near-duplicate stories were removed: {listed}. This issue covers the weeks ending {marked}."
-    )
     caption = (
         f"Articles about the brands each week over the last {_plural(n_weeks, 'week')}, all brands "
-        f"together, after near-duplicate stories were removed; the part about ESG topics is in color, "
-        f"and the shaded weeks are this issue's ({marked})."
+        f"together, after near-duplicate stories were removed; the part about ESG topics is in color "
+        f"at the foot of each bar, and the outlined weeks are this issue's ({marked}). By week: {listed}."
     )
-    return _figure(WEEKLY, legend_y + 8, f"The last {_plural(n_weeks, 'week')}", desc, caption, parts)
+    return _figure(WEEKLY, legend_y + 26, f"The last {_plural(n_weeks, 'week')}", caption, parts)
 
 
 @dataclass(frozen=True)
@@ -260,18 +302,22 @@ class _Row:
     def in_window(self) -> int:
         return sum(1 for item in self.items if item["in_window"])
 
+    def label(self) -> str:
+        """The row's visible label: category and counts, short enough for a phone."""
+        text = f"{CATEGORY_LABELS[self.category]} · {_plural(len(self.items), 'item')}"
+        return text + (f" · {self.in_window} in this issue" if self.in_window else "")
+
     def words(self) -> str:
-        label = CATEGORY_LABELS[self.category]
-        split = ", ".join(
-            f"{self.count(s)} {SENTIMENT_WORDS[s]}" for s in SENTIMENT_ORDER if self.count(s)
-        )
-        text = f"{label}: {_plural(len(self.items), 'item')} ({split})"
+        """The row's counts in full, for the caption."""
+        split = ", ".join(f"{self.count(s)} {SENTIMENT_WORDS[s]}" for s in SENTIMENT_ORDER if self.count(s))
+        text = f"{CATEGORY_LABELS[self.category]}: {_plural(len(self.items), 'item')} ({split})"
         return text + (f", {self.in_window} in this issue" if self.in_window else "")
 
 
-def _brand_rows(items: list[dict[str, Any]], brand: str) -> list[_Row]:
+def _brand_rows(items: Any, brand: str) -> list[_Row]:
     by_category: dict[str, list[dict[str, Any]]] = {}
-    for item in items:
+    for item in _list(items, f"brand_items[{brand}]"):
+        item = _dict(item, f"brand_items[{brand}] item")
         if item.get("category") not in CATEGORY_LABELS:
             raise DigestInputError(f"{brand}: item category {item.get('category')!r} is not a known category")
         if item.get("sentiment") not in SENTIMENT_WORDS:
@@ -281,76 +327,78 @@ def _brand_rows(items: list[dict[str, Any]], brand: str) -> list[_Row]:
         by_category.setdefault(item["category"], []).append(item)
     order = {s: i for i, s in enumerate(SENTIMENT_ORDER)}
     return [
-        _Row(key, tuple(sorted(by_category[key], key=lambda r: (order[r["sentiment"]], r["date"], r["article_id"]))))
+        _Row(key, tuple(sorted(by_category[key], key=lambda r: (order[r["sentiment"]], str(r.get("date")), str(r.get("article_id"))))))
         for key in CATEGORY_LABELS if key in by_category
     ]
 
 
-def _square(x: float, y: float, sentiment: str) -> list[str]:
-    cls = f"dc-sq dc-{sentiment}"
+def _mark(x: float, y: float, sentiment: str, cls: str) -> list[str]:
+    """One item's mark, its shape telling the sentiment as well as its color."""
     if sentiment == "negative":
         return [f'<rect class="{cls}" x="{_n(x)}" y="{_n(y)}" width="{SQ}" height="{SQ}" rx="2" fill="{NEGATIVE}" />']
     if sentiment == "positive":
-        return [f'<rect class="{cls}" x="{_n(x)}" y="{_n(y)}" width="{SQ}" height="{SQ}" rx="2" fill="{POSITIVE}" />']
+        r = SQ / 2
+        return [f'<circle class="{cls}" cx="{_n(x + r)}" cy="{_n(y + r)}" r="{_n(r)}" fill="{POSITIVE}" />']
     if sentiment == "neutral":
         return [
             f'<rect class="{cls}" x="{_n(x + 1)}" y="{_n(y + 1)}" width="{SQ - 2}" height="{SQ - 2}" rx="2" '
             'fill="none" stroke="currentColor" stroke-width="2" />'
         ]
-    return [  # mixed: blue square, its lower-right half red
-        f'<rect class="{cls}" x="{_n(x)}" y="{_n(y)}" width="{SQ}" height="{SQ}" fill="{POSITIVE}" />',
-        f'<polygon class="dc-half" points="{_n(x + SQ)},{_n(y)} {_n(x + SQ)},{_n(y + SQ)} {_n(x)},{_n(y + SQ)}" fill="{NEGATIVE}" />',
+    return [  # mixed: an outlined square, its upper-left half blue, its lower-right half hollow
+        f'<rect class="{cls}" x="{_n(x + 1)}" y="{_n(y + 1)}" width="{SQ - 2}" height="{SQ - 2}" '
+        'fill="none" stroke="currentColor" stroke-width="2" />',
+        f'<polygon class="dc-half" points="{_n(x)},{_n(y)} {_n(x + SQ)},{_n(y)} {_n(x)},{_n(y + SQ)}" fill="{POSITIVE}" />',
     ]
 
 
+def _ring(x: float, y: float, cls: str) -> str:
+    return (
+        f'<rect class="{cls}" x="{_n(x - RING)}" y="{_n(y - RING)}" width="{SQ + 2 * RING}" '
+        f'height="{SQ + 2 * RING}" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" />'
+    )
+
+
 def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
-    """One brand's ESG items over the trend window, a row of squares per category."""
+    """One brand's ESG items over the trend window, a row of marks per category."""
     table = chart_table(pack, trend_days)
     if brand not in table["brand_items"]:
         raise DigestInputError(f"{brand} has no items in the {trend_days}-day trend table")
     rows = _brand_rows(table["brand_items"][brand], brand)
-    per_line = int((WIDTH - 2 * RING) // STEP)
-    parts = [_text(0, 16, f"{brand} · last {trend_days} days", size=13, weight="600")]
-    y = 28.0
+    x0 = PAD + RING
+    per_line = int((WIDTH - x0 - RING) // STEP)
+    parts = [_text(PAD, 15, f"{brand} · last {trend_days} days", size=13, weight="600")]
+    y = 26.0
     for row in rows:
-        y += 14
-        parts.append(_text(0, y, row.words(), size=12, cls="dc-row-label"))
-        y += 10
+        y += 16
+        parts.append(_text(PAD, y, row.label(), size=12, cls="dc-row-label"))
+        y += 9
         for i, item in enumerate(row.items):
             line, col = divmod(i, per_line)
-            x, sq_y = RING + col * STEP, y + line * STEP
+            x, mark_y = x0 + col * STEP, y + line * STEP
             if item["in_window"]:
-                parts.append(
-                    f'<rect class="dc-ring" x="{_n(x - RING)}" y="{_n(sq_y - RING)}" width="{SQ + 2 * RING}" '
-                    f'height="{SQ + 2 * RING}" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" />'
-                )
-            parts.extend(_square(x, sq_y, item["sentiment"]))
-        y += (-(-len(row.items) // per_line)) * STEP + 4
-    legend_y = y + 14
-    x = 0.0
-    for sentiment in SENTIMENT_ORDER:
-        parts.extend(s.replace(f'class="dc-sq dc-{sentiment}"', 'class="dc-legend"').replace('class="dc-half"', 'class="dc-legend"')
-                     for s in _square(x + RING, legend_y - 10, sentiment))
-        parts.append(_text(x + RING + SQ + 5, legend_y, SENTIMENT_WORDS[sentiment], size=11))
-        x += 86
-    parts.append(
-        f'<rect class="dc-legend" x="{_n(x)}" y="{_n(legend_y - 10 - RING)}" width="{SQ + 2 * RING}" '
-        f'height="{SQ + 2 * RING}" rx="4" fill="none" stroke="currentColor" stroke-width="1.5" />'
-    )
-    parts.append(_text(x + SQ + 2 * RING + 5, legend_y, "in this issue", size=11))
+                parts.append(_ring(x, mark_y, "dc-ring"))
+            parts.extend(_mark(x, mark_y, item["sentiment"], f"dc-mark dc-{item['sentiment']}"))
+        y += (-(-len(row.items) // per_line)) * STEP
+    legend: list[tuple[str, str]] = [(s, SENTIMENT_WORDS[s]) for s in SENTIMENT_ORDER] + [("ring", "in this issue")]
+    legend_y = y + 18
+    for i, (key, word) in enumerate(legend):
+        line, col = divmod(i, 3)
+        lx, ly = x0 + col * 118, legend_y + line * 22
+        if key == "ring":
+            parts.append(f'<rect class="dc-legend" x="{_n(lx)}" y="{_n(ly - 10)}" width="{SQ}" height="{SQ}" rx="2" fill="{OTHER}" />')
+            parts.append(_ring(lx, ly - 10, "dc-legend"))
+        else:
+            parts.extend(_mark(lx, ly - 10, key, "dc-legend"))
+        parts.append(_text(lx + SQ + 6 + (RING if key == "ring" else 0), ly, word, size=MIN_FONT))
     total = sum(len(r.items) for r in rows)
     now = sum(r.in_window for r in rows)
-    desc = (
-        f"{brand}'s ESG items over the last {trend_days} days, one per article and topic: "
-        + "; ".join(r.words() for r in rows) + "."
-    )
     caption = (
         f"{brand}: {_plural(total, 'ESG item')} over the last {trend_days} days, {now} of them in this "
-        "issue. One square per article and topic: red negative, blue positive, hollow neutral, half "
-        "red and half blue mixed; a ring marks this issue's items. "
+        "issue, one mark per article and topic: a red square negative, a hollow square neutral, a "
+        "blue circle positive, a half-filled square mixed; a ring marks this issue's items. "
         + "; ".join(r.words() for r in rows) + "."
     )
-    return _figure(BRAND_PREFIX + brand, legend_y + 8, f"{brand} · last {trend_days} days", desc, caption, parts)
+    return _figure(BRAND_PREFIX + brand, legend_y + 30, f"{brand} · last {trend_days} days", caption, parts)
 
 
 def render_blocks(pack: dict[str, Any], trend_days: int) -> dict[str, str]:
@@ -378,17 +426,21 @@ class Block:
 
 def parse_markers(text: str) -> tuple[list[Block], list[str]]:
     """The marked blocks in ``text`` and the structure findings: a nested, unclosed, stray or
-    duplicate marker, and any other HTML comment naming ``digest-chart``."""
+    duplicate marker, a marker pair without a blank line before it or after it, and any other HTML
+    comment naming ``digest-chart``."""
     blocks: list[Block] = []
     findings: list[str] = []
     seen: dict[str, int] = {}
     current: tuple[str, int] | None = None
     body: list[str] = []
-    for number, line in enumerate(text.split("\n"), start=1):
+    lines = text.split("\n")
+    for number, line in enumerate(lines, start=1):
         opened = OPEN.match(line)
         if current is None:
             if opened:
                 current, body = (opened.group(1), number), []
+                if number > 1 and lines[number - 2].strip():
+                    findings.append(f"line {number}: chart marker needs a blank line before it")
             elif line == CLOSE:
                 findings.append(f"line {number}: closing chart marker with no opening marker")
             elif MARKER_WORD in line and "<!--" in line:
@@ -401,6 +453,8 @@ def parse_markers(text: str) -> tuple[list[Block], list[str]]:
             else:
                 seen[chart_id] = start
                 blocks.append(Block(chart_id, start, number, "\n".join(body)))
+            if number < len(lines) and lines[number].strip():
+                findings.append(f"line {number}: chart {chart_id} needs a blank line after its closing marker")
             current = None
         elif opened:
             findings.append(f"line {number}: chart marker inside chart {current[0]} (opened at line {current[1]})")
@@ -430,14 +484,18 @@ def _id_findings(blocks: list[Block], expected: dict[str, str]) -> list[str]:
 
 def verify(text: str, expected: dict[str, str], require_all: bool) -> list[str]:
     """Findings for ``text``'s chart blocks against the blocks the pack generates (``expected``):
-    structure, unknown ids, a block that differs, and, when ``require_all``, an expected chart
-    with no marker."""
+    structure, unknown ids, a block that differs, and, when ``require_all`` (a post), an expected
+    chart with no marker or an empty one. Without it (a draft), an empty block counts as absent."""
     blocks, findings = parse_markers(text)
     findings += _id_findings(blocks, expected)
     for block in blocks:
-        if block.chart_id in expected and block.content != expected[block.chart_id]:
-            what = "is empty" if not block.content.strip() else "does not match the pack"
-            findings.append(f"line {block.open_line}: chart {block.chart_id} {what}; run digest_issue.py charts --write")
+        if block.chart_id not in expected or block.content == expected[block.chart_id]:
+            continue
+        if not block.content.strip():
+            if require_all:
+                findings.append(f"line {block.open_line}: chart {block.chart_id} is empty; run digest_issue.py charts --write")
+        else:
+            findings.append(f"line {block.open_line}: chart {block.chart_id} does not match the pack; run digest_issue.py charts --write")
     if require_all:
         present = {b.chart_id for b in blocks}
         findings += [f"chart {chart_id} has no marker in the post" for chart_id in expected if chart_id not in present]
@@ -459,25 +517,19 @@ def fill(text: str, expected: dict[str, str]) -> tuple[str, list[str]]:
     return "\n".join(lines), [chart_id for chart_id in expected if chart_id not in present]
 
 
-def has_chart_data(pack: dict[str, Any]) -> bool:
-    """Whether the pack's trend tables carry schema 1.1's chart sections; a 1.0 pack has none, so
-    a post on one holds no charts (D064)."""
-    tables = pack.get("trends", {}).values()
-    return bool(tables) and all("brand_items" in t and "weekly" in t for t in tables)
-
-
 def check_charts(text: str, pack: dict[str, Any], trend_days: int | None, post: bool) -> list[str]:
-    """The chart findings for a post or draft on ``pack``. A post on a 1.1 pack must hold exactly
-    the expected charts, each equal to what the pack generates; a draft has only the charts it
-    holds verified (markers arrive with the post). A pack without chart data admits no marker.
-    ``trend_days`` is the file's ``digest_trend_days``; it is needed only when charts are checked."""
+    """The chart findings for a post or draft on ``pack``. A schema 1.0 pack has no chart data and
+    admits no marker; on any later schema a post must hold exactly the expected charts, each equal
+    to what the pack generates (a pack missing a chart section is refused, never passed), and a
+    draft has the charts it holds verified, an empty block counting as absent. ``trend_days`` is
+    the file's ``digest_trend_days``; it is needed only when charts are checked."""
     blocks, structure = parse_markers(text)
-    if not has_chart_data(pack):
+    if pack.get("schema_version") == SCHEMA_WITHOUT_CHARTS:
         return structure + [
             f"line {b.open_line}: chart {b.chart_id} on a pack with no chart data (schema "
-            f"{pack.get('schema_version')})" for b in blocks
+            f"{SCHEMA_WITHOUT_CHARTS})" for b in blocks
         ]
-    if not post and not blocks and not structure:
+    if not post and not structure and not any(b.content.strip() for b in blocks):
         return []
     if trend_days is None:
         raise DigestInputError("the file records no digest_trend_days, which the charts are drawn from")
@@ -496,17 +548,23 @@ def excise(text: str) -> str:
 
 
 def preview(blocks: dict[str, str], title: str) -> str:
-    """A standalone page showing every chart on the site's light and dark backgrounds."""
+    """A standalone page showing every chart on the site's light and dark backgrounds at desktop
+    width, and on the light background at a phone's column width."""
     panes = []
     for chart_id, block in blocks.items():
-        for name, bg, fg in (("light", LIGHT_BG, LIGHT_TEXT), ("dark", DARK_BG, DARK_TEXT)):
+        for name, bg, fg, width in (
+            ("light", LIGHT_BG, LIGHT_TEXT, f"{MAX_WIDTH_PX}px"),
+            ("dark", DARK_BG, DARK_TEXT, f"{MAX_WIDTH_PX}px"),
+            (f"phone, {PHONE_PX}px", LIGHT_BG, LIGHT_TEXT, f"{PHONE_PX}px"),
+        ):
             panes.append(
-                f'<section style="background:{bg};color:{fg};padding:16px;font-family:sans-serif">'
-                f"<p><code>{_esc(chart_id)}</code> · {name}</p>\n{block}\n</section>"
+                f'<section style="background:{bg};color:{fg};padding:16px;font-family:sans-serif;font-size:16px">'
+                f'<p><code>{_esc(chart_id)}</code> · {name}</p>\n<div style="width:{width}">{block}</div>\n</section>'
             )
     return (
         "<!doctype html>\n<html><head><meta charset=\"utf-8\">"
-        f"<title>{_esc(title)}</title></head>\n<body style=\"margin:0;display:grid;"
-        "grid-template-columns:1fr 1fr;gap:0;max-width:1400px\">\n"
+        # The site's Bootstrap reboot sets this; a browser's default 40px side margins would shrink the charts
+        f"<title>{_esc(title)}</title><style>figure{{margin:0 0 1rem}}</style></head>\n<body style=\"margin:0;display:grid;"
+        "grid-template-columns:repeat(3,max-content);gap:0\">\n"
         + "\n".join(panes) + "\n</body></html>\n"
     )
