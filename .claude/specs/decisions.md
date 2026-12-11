@@ -4564,7 +4564,8 @@ output, like a chart change (D064), re-renders the committed posts' blocks or ve
 **Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 drafts and the v0.3.1
 pass's findings, and again on PR #368's review scope ruling; no plan-informing architect pass:
 v0.3.1 changes only v0.3.0's system prompt, within the plan #360's architect reviews approved,
-D065). *(Amended by D067: the owner promoted v0.3.1 to production; its §5 known defects stand.)*
+D065). *(Amended by D067: the owner promoted v0.3.1 to production; §4's citation check on post
+edits and its nested-quote rule are D067 §3 and §5; its §5 known defects stand.)*
 
 **Context.** D065 left v0.3.0 a candidate to be evaluated on the back-issue windows and the first
 issue's. Its drafts, checked by `digest_issue.py check` and a fresh reader each, fell short in
@@ -4618,37 +4619,56 @@ diff stays the evaluation signal for the next version. #361 promotes v0.3.1 or n
 
 **Date:** 2026-12-11. **Status:** accepted (architect review of #361's plan, approve with changes;
 the owner approved the plan at the plan gate: one PR, v0.3.1's promotion as its last commit, strict
-brand-section naming, nested quotes a finding).
+brand-section naming, nested quotes a finding; revised after PR #371's first review round on the
+architect's scope ruling, which the owner approved: one section reader, committed posts run the
+whole check, the predecessor check in every view).
 
 **Context.** D065 §6 left section scoping, prose-link exclusivity and the committed-post refs check
 to #361; the owner's 2026-12-11 hand-off (D066 §4) added citation coverage after rendering and
 quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
 
 **Decision (as reviewed).**
-1. `claims.check_draft` gains a view-4 mode switched on by caller-injected tag lines (no
-   `render` import in claims: changes imports claims, render imports changes). The I/O-free order
-   of `digest_issue.py check` becomes one pure function #335 reuses.
-2. Brand sections come from one parser in `refs`: the region between `## What the news said` and
-   `## Sources`, split only at generated brand headings; any other heading there, text before the
-   first brand heading, or a missing, repeated or out-of-order heading is a finding (fails closed).
+1. `claims.check_draft` gains a view-4 mode switched on by caller-injected tag lines and the
+   sections `refs.sections` read (no `render` import in claims: changes imports claims, render
+   imports changes). The I/O-free order of `digest_issue.py check` is one pure function,
+   `postcheck.check_text`.
+2. Brand sections come from one reader in `refs`: the region between `## What the news said` and
+   `## Sources` (each with a blank line on each side), split only at generated brand headings. The
+   claim check takes its line ranges (a unit is in the section holding its first line; comments
+   are replaced by the line breaks they held so lines keep their place; lines split on `\n` alone
+   and a lone carriage return is one), and so does the chart check. A first version re-derived the
+   sections in the claim check, and edits that the two readers read differently passed
+   unreported. Any other heading there (also after list markers), text before the first brand
+   heading, a comment sharing a line with text in the region, a brand heading outside the region,
+   or a missing, repeated or out-of-order heading is a finding (fails closed).
 3. In brand B's section: the tag line equals the pack's; a quote passes only on an excerpt stored
    under B that names B (strict, the section brand); a citation of an article not labeled for B, or
    of a positive-item key, is a finding; every prose unit ends with a citation token. Only a
    unit's tail is read: a sentence-level rule, probed on the ten v0.3.x working copies, flagged
-   the multi-sentence segments the model cites with one token, so a sentence the owner inserts
-   before a later token counts as that token's and is the 6b reader's and the owner's to read.
-   Inline Markdown links and citation-like non-tokens (`[^…]`, `[n]`) in view-4 prose are findings.
+   the multi-sentence segments the model cites with one token, so a sentence inserted before a
+   later token counts as that token's. The 6b reader never sees post-PR edits, so the owner's
+   read of the post PR covers it (owner, who accepted the gap knowing the humanizer pass rewrites
+   sentences there). A line indented as a code block in a section, and, above the methods footer,
+   inline Markdown links, citation-like non-tokens (`[^…]`, `[n]`, `[ n ]`, fullwidth brackets,
+   `[a4]`) and backticks in view-4 prose are findings; `(3)`, `³` and `^3` are left to the reader
+   (units and figures in news text). The footer and the layout after `## Sources` are not read
+   yet: #335.
 4. Brand chart markers must sit in their brand's section (`charts.check_charts`, `CHART`).
-5. A quote holding a quotation of its own (opening-shape single quote, inner double-quote-like mark)
-   is a finding in every view; a closing-shape single quote alone is read as an apostrophe (a plural
-   possessive looks the same). An excerpt's attribution is caught through its inner quote marks; one
-   with none is the 6b reader's.
-6. Committed digest posts are `refs.verify`'d (view 4) or `refs.markers`'d (other views) in
-   `tests/test_posts_frontmatter.py`; the quote check on committed posts stays #335's.
+5. A quote holding a quotation of its own (an opening-shape or doubled single quote, an inner
+   double-quote-like mark: the quote's own marks) is a finding in every view; a closing-shape single
+   quote alone is read as an apostrophe (a plural possessive looks the same). An attribution with no
+   quote marks is the 6b reader's, and a quote whose inner marks were dropped while it still
+   matches an excerpt holding them is #370's (it needs the excerpt span mapping #370 builds).
+6. Committed digest posts run `postcheck.check_text` in post mode in
+   `tests/test_posts_frontmatter.py` (owner: the whole check now, which takes in #335's quote check
+   on committed posts): citations, quotes and, on view 4, the brand sections, against their
+   committed packs; a citation token on an earlier view fails. #335 keeps the footer and
+   post-Sources layout checks and still blocks #314.
 7. Kramdown survival is shown by a probe on the site's pinned stack (kramdown 2.5.2,
    kramdown-parser-gfm 1.1.0, `input: GFM`): tokens and their anchors, brand heading ids, the
    brand row, Sources ids and the tag line's emphasis survive, and a title holding `_`, `*` or
-   `[^1]` is read as text, not footnote or emphasis. A full site build is #342.
+   `[^1]` is read as text, not footnote or emphasis. The probe's run is recorded on PR #371 and the
+   script goes to #342, whose site build it seeds.
 8. **v0.3.1 is production** (owner, 2026-12-11), promoted in the PR's last, separate commit on the
    new check's output over its five drafts and v0.3.0's at commit `712d8de`: every draft resolves its
    citations (no `REFS` or `CHART` finding), and each v0.3.1 draft has quote findings of the kinds
@@ -4657,3 +4677,6 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    stand (#369, #370). Production does not mean publishable: #365 (the OG card states trend rows a
    v0.3.x post no longer states), #370, #342 and #335 still block the first view-4 post (#314).
    Tests that draft from packs before schema 1.2, which view 4 refuses, name v0.2.3.
+9. A previous pack is checked as the current one's predecessor in `draft.build_request` for every
+   view: view 4 reads none, and promoting it had dropped the check from the default draft, dry run
+   and regeneration paths.

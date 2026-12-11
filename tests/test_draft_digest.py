@@ -269,15 +269,16 @@ class TestCli:
         assert code == 1 and out.read_text() == "keep"
         client.messages.create.assert_not_called()
 
-    def test_a_missing_api_key_is_refused_before_the_call_and_in_a_dry_run(self, packs, tmp_path):
+    def test_a_missing_api_key_is_refused_before_the_call_and_in_a_dry_run(self, packs, tmp_path, capsys):
         out = tmp_path / "draft.raw.md"
         for extra in ([], ["--dry-run"]):
             client = _client()
             code = draft_digest.main(
-                ["--pack", str(packs[1]), "--max-cost", "1", "-o", str(out), *extra],
+                ["--pack", str(packs[1]), "--version", VIEW3, "--max-cost", "1", "-o", str(out), *extra],
                 client_factory=lambda: client, now=NOW, credentials=lambda: False,
             )
             assert code == 1
+            assert "no API key" in capsys.readouterr().err
             client.messages.create.assert_not_called()
             assert not out.exists()
 

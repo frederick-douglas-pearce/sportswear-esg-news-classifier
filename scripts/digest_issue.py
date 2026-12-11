@@ -23,7 +23,8 @@ raw draft was made from, its system prompt and its user message
 the rules to tell wording they require from a claim; it refuses an existing file, so it can never
 replace the raw draft. `--context` reads the article text of each quote whose
 excerpt does not name its brand or that matched only an article the paragraph does not link, and
-prints the passage around the excerpt and the nearest mention of the brand, the evidence the owner
+prints the passage around the excerpt and the nearest mention of the brand (on a view-4 file, for a
+quote in a brand section, the section's brand), the evidence the owner
 needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
 excerpt has no passage to show: a paraphrase of it needs the source article.
 
@@ -57,8 +58,9 @@ On any other file it reports a refs or nav marker and any citation token (`REFS`
 On a view-4 file it also reads the brand sections (`SECTION`, #361, D067): their structure, each
 tag line against the pack's labels, a paragraph with text after its last citation token, a token
 citing an article not labeled for the section's brand, a quote whose excerpt is not stored under
-the section's brand naming it, an inline link, and citation-like text that is not a token; and
-each brand chart must sit in its brand's section (`CHART`). In every view a quote that holds a
+the section's brand naming it, an indented code line, and above the methods footer an inline
+link, citation-like text that is not a token and a backtick; and each brand chart must sit in its
+brand's section (`CHART`). A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
 quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words. The
 order of these checks is `src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
@@ -298,20 +300,25 @@ def yaml_field(text: str, key: str) -> str | None:
 
 def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]]) -> str:
     """The context block for every quote in ``CONTEXT_STATUSES``: an excerpt that does not name
-    its brand, or a match only in an article the paragraph does not link."""
+    its brand, one not stored under its view-4 section's brand naming it, or a match only in an
+    article the paragraph does not link. A quote in a brand section is searched for the section's
+    brand (the question its finding asks is whether the quote is about that brand); any other for
+    the brand its excerpt is stored under."""
     flagged = [(q, m) for q in result.quotes if q.status in CONTEXT_STATUSES for m in q.matches]
     lines = [
         "",
-        "Context for each quote whose excerpt does not name its brand or that matched only an "
-        "article the paragraph does not link (from the stored article text):",
+        "Context for each quote whose excerpt does not name its brand (in a brand section, the "
+        "section's brand) or that matched only an article the paragraph does not link (from the "
+        "stored article text):",
     ]
     if not flagged:
         return "\n".join(lines + ["  (none)"])
     texts = fetch(sorted({m.article_id for _, m in flagged}))
     for quote, match in flagged:
+        brand = quote.section or match.brand
         content = texts.get(match.article_id)
-        context = excerpt_context(content, match.excerpt, match.brand) if content else None
-        lines.append(render_context(quote, match, context))
+        context = excerpt_context(content, match.excerpt, brand) if content else None
+        lines.append(render_context(quote, match, context, brand))
     return "\n".join(lines)
 
 
@@ -350,6 +357,8 @@ def check(
     trend_days = _trend_days(trend_raw)
     version = yaml_field(text, "digest_prompt_version") if post else fields.get("digest_prompt_version")
     view4 = version is not None and load_prompt(version).view == 4
+    if view4 and trend_days is None:
+        raise DigestInputError(f"{draft} records no digest_trend_days, which its brand row and sections are read from")
     if view4 and not post and draft_body(text).lstrip().startswith("{"):
         raise DigestInputError(
             f"{draft} is a raw view-4 draft (the reply JSON); run digest_issue.py render --draft {draft} --out <working copy>"

@@ -332,7 +332,7 @@ different risk: it summarizes news, much of it negative, about named companies.
    showed that consecutive 90-day windows overlap by about 85%: between consecutive packs,
    no sentiment bucket of any row or category moved by more than 2 items and no row or category total by more than 3 (Nike, social went 7 to 10 and back to 7), and the industry ESG share moved by 0.2 to 1.5 percentage points. That
    is noise a post would narrate as news.
-   Digest prompt v0.2.3 (production since #331, D057; view 3, which also marks each excerpt by
+   Digest prompt v0.2.3 (production from #331, D057, until #361, D067; view 3, which also marks each excerpt by
    whether it names its brand, so only those are quoted) states, as v0.2.1 did, from
    code-computed and gated rows: categories across all brands and
    (brand, category) rows with at least `min_n` items; the industry-wide ESG share of coverage; a
@@ -460,7 +460,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       inline `<sup class="digest-ref">` token whose anchors carry per-issue keys, numbered by first
       citation, and a generated Sources list, renumbered by `digest_issue.py refs --write`
       (grammar in `posts/README.md`, D065). The claim check already counts a token's articles as
-      its paragraph's links; section scoping is #361's.
+      its paragraph's links; section scoping is checked since #361 (D067).
 
 11. **The reader-facing prompt's evaluation, and where prompting stops (owner, 2026-12-10; #360
     PR2, D066).** v0.3.0 and then v0.3.1 drafted the four back-issue windows ending 2026-10-22,
@@ -502,7 +502,8 @@ different risk: it summarizes news, much of it negative, about named companies.
 
     **Promoted (owner, 2026-12-11; #361, D067).** v0.3.1 is production. `check`, now reading brand
     sections and nested quotes, resolved every draft's numbered references; what it still flags on
-    v0.3.1's drafts is quotes the owner removes in the post PR. Production is not the same as
+    v0.3.1's drafts is quotes the owner removes and one uncited segment (10-22, a working copy made
+    before `render` refused one), both fixed in the post PR. Production is not the same as
     publishable: #365, #370, #342 and #335 still block the first digest.
 
 ## Still open

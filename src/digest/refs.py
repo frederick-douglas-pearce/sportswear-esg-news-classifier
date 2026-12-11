@@ -29,8 +29,9 @@ are HTML-escaped and their braces written as entities, so nothing in a generated
 Liquid (D058).
 
 ``sections`` reads the brand sections a view-4 post holds, between ``## What the news said`` and
-``## Sources``, split only at generated brand headings, and reports any structure that would let
-prose leave a section unchecked (#361, D067); ``section_at`` names the section a line is in.
+``## Sources``, split only at generated brand headings, and reports structure this reader and
+kramdown could read differently (#361, D067); it is the one reader of the sections, and
+``section_at`` names the section a line is in for the claim check and the chart check.
 
 ``placeholders`` finds the render step's two comments a post must not keep: the working headline
 and the owner-note scaffold.
@@ -66,10 +67,13 @@ _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
 # The headings that bound the brand sections (render writes both, once each)
 NEWS_HEADING = "## What the news said"
 SOURCES_HEADING = "## Sources"
-# A line kramdown renders as a heading or a rule: ATX, a setext underline, a thematic break (one
-# looks like the other), or an HTML heading anywhere on the line
+# A line kramdown renders as a heading or a rule: ATX (also after list markers, as a list item's
+# heading), a setext underline, a thematic break (one looks like the other), or an HTML heading
+# anywhere on the line
 _ANY_HEADING = re.compile(
-    r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$|-+[ \t]*$|(?:[-*_][ \t]*){3,}$)|<h[1-6][\s>]", re.IGNORECASE
+    r"^ {0,3}(?:(?:[-*+]|\d+[.)])[ \t]+)*#{1,6}(?:[ \t]|$)|^ {0,3}(?:=+[ \t]*$|-+[ \t]*$|(?:[-*_][ \t]*){3,}$)"
+    r"|<h[1-6][\s>]",
+    re.IGNORECASE,
 )
 
 HEADLINE_PLACEHOLDER = "<!-- HEADLINE:"
@@ -320,51 +324,80 @@ def _frontmatter_lines(lines: list[str]) -> int:
     return 0
 
 
+def _blank(line: str) -> bool:
+    return not line.strip(" \t")
+
+
 def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Section], list[str]]:
     """The brand sections of a view-4 file and findings on their structure (#361, D067).
 
     The sections are the region between the ``## What the news said`` and ``## Sources`` lines
-    (each exactly once, in that order), split only at generated brand headings
-    (``brand_heading`` of a brand the pack's articles name, the whole line). Text in a comment,
-    chart block or refs/nav block is not read. Fails closed, so an edit cannot move prose out of
-    a section unreported: any other heading line in the region (ATX, a setext underline, which a
-    thematic break also matches, or an HTML heading), text before the first brand heading, a
-    brand heading without a blank line on each side, and a window brand's heading missing,
-    repeated or out of alphabetical order are findings, as is a heading for a brand not in the
-    window."""
+    (each exactly once, in that order, with a blank line on each side), split only at generated
+    brand headings (``brand_heading`` of a brand the pack's articles name, the whole line). Text
+    in a comment, chart block or refs/nav block is not read. This is the one reader of the
+    sections: the claim check takes their line ranges from it. What would let prose sit
+    somewhere this reader and kramdown read differently is a finding: any other heading line in
+    the region (ATX, also after list markers, a setext underline, which a thematic break also
+    matches, or an HTML heading), text before the first brand heading, a line in the region where
+    a comment shares the line with other text, a brand heading without a blank line on each
+    side, a brand heading for a brand not in the window or outside the region, and a window
+    brand's heading missing, repeated or out of alphabetical order. Line endings are read as
+    ``\\n`` alone; the caller normalizes carriage returns."""
     lines = text.split("\n")
     starts = _line_starts(text)
     skip = not_prose(text)
     first = _frontmatter_lines(lines)
     prose = [i >= first and not _inside(starts[i], skip) for i in range(len(lines))]
     findings: list[str] = []
+
+    def lone(i: int) -> bool:
+        return (i == 0 or _blank(lines[i - 1])) and (i + 1 >= len(lines) or _blank(lines[i + 1]))
+
     news = [i for i, line in enumerate(lines) if prose[i] and line == NEWS_HEADING]
     sources = [i for i, line in enumerate(lines) if prose[i] and line == SOURCES_HEADING]
-    for heading, found in ((NEWS_HEADING, news), (SOURCES_HEADING, sources)):
-        if len(found) != 1:
-            findings.append(f"the {heading!r} heading appears {len(found)} times; the brand sections need it once")
-    if len(news) != 1 or len(sources) != 1 or news[0] > sources[0]:
+    for heading, found_at in ((NEWS_HEADING, news), (SOURCES_HEADING, sources)):
+        if len(found_at) != 1:
+            findings.append(f"the {heading!r} heading appears {len(found_at)} times; the brand sections need it once")
+        findings += [f"line {i + 1}: the {heading!r} heading needs a blank line before and after it" for i in found_at if not lone(i)]
+    by_line = {brand_heading(b): b for b in article_brands(pack)}
+    bounded = len(news) == 1 and len(sources) == 1 and news[0] < sources[0]
+    inside = range(news[0] + 1, sources[0]) if bounded else range(0)
+    findings += [
+        f"line {i + 1}: a heading for {by_line[line]} outside the brand sections"
+        for i, line in enumerate(lines)
+        if prose[i] and line in by_line and i not in inside
+    ]
+    if not bounded:
         if len(news) == 1 and len(sources) == 1:
             findings.append(f"the {SOURCES_HEADING!r} heading comes before {NEWS_HEADING!r}")
         return [], findings
     window = window_brands(pack, trend_days)
-    by_line = {brand_heading(b): b for b in article_brands(pack)}
+    comments = [(m.start(), m.end()) for m in _COMMENT.finditer(text)]
     found: list[tuple[str, int]] = []
-    for i in range(news[0] + 1, sources[0]):
+    for i in inside:
         line = lines[i]
+        number = i + 1
+        line_end = starts[i] + len(line)
+        touching = [(a, b) for a, b in comments if a < line_end and b > starts[i]]
+        if touching:
+            rest = list(line)
+            for a, b in touching:
+                for j in range(max(a, starts[i]), min(b, line_end)):
+                    rest[j - starts[i]] = " "
+            if "".join(rest).strip():
+                findings.append(f"line {number}: a comment shares the line with other text inside the brand sections")
         if not prose[i]:
             continue
-        number = i + 1
         if line in by_line:
             brand = by_line[line]
             found.append((brand, i))
             if brand not in window:
                 findings.append(f"line {number}: a heading for {brand}, which is not a window brand")
-            if lines[i - 1].strip() or (i + 1 < len(lines) and lines[i + 1].strip()):
+            if not lone(i):
                 findings.append(f"line {number}: the {brand} heading needs a blank line before and after it")
         elif _ANY_HEADING.search(line):
             findings.append(f"line {number}: a heading or rule inside the brand sections that is not a generated brand heading")
-        elif line.strip() and not found:
+        elif not _blank(line) and not found:
             findings.append(f"line {number}: text before the first brand heading")
     headings = [brand for brand, _ in found]
     if headings != window:
