@@ -324,8 +324,12 @@ def _frontmatter_lines(lines: list[str]) -> int:
     return 0
 
 
-def _blank(line: str) -> bool:
-    return not line.strip(" \t")
+def blank(line: str) -> bool:
+    """Whether kramdown reads ``line`` as blank: nothing but spaces, tabs, vertical tabs, form
+    feeds and carriage returns (Ruby's ``\\s``, which kramdown's blank-line rule uses). Not
+    ``str.strip()``'s wider set: a no-break space is text to kramdown. The one rule for the claim
+    check's units and this module's section reader (#361, D067)."""
+    return not line.strip(" \t\v\f\r")
 
 
 def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Section], list[str]]:
@@ -335,14 +339,15 @@ def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Sec
     (each exactly once, in that order, with a blank line on each side), split only at generated
     brand headings (``brand_heading`` of a brand the pack's articles name, the whole line). Text
     in a comment, chart block or refs/nav block is not read. This is the one reader of the
-    sections: the claim check takes their line ranges from it. What would let prose sit
-    somewhere this reader and kramdown read differently is a finding: any other heading line in
-    the region (ATX, also after list markers, a setext underline, which a thematic break also
-    matches, or an HTML heading), text before the first brand heading, a line in the region where
-    a comment shares the line with other text, a brand heading without a blank line on each
-    side, a brand heading for a brand not in the window or outside the region, and a window
-    brand's heading missing, repeated or out of alphabetical order. Line endings are read as
-    ``\\n`` alone; the caller normalizes carriage returns."""
+    sections: the claim check takes their line ranges from it. These are findings: any other
+    heading line in the region (ATX, also after list markers, a setext underline, which a
+    thematic break also matches, or an HTML heading), text before the first brand heading, a line
+    anywhere after the frontmatter where a comment shares the line with other text, a brand
+    heading without a blank line on each side (``blank``, kramdown's rule), a brand heading for a
+    brand not in the window, an exact generated brand heading outside the region, and a window
+    brand's heading missing, repeated or out of alphabetical order. A heading that only resembles
+    a generated one outside the region is not read yet (#335). Line endings are read as ``\\n``
+    alone; the caller normalizes carriage returns."""
     lines = text.split("\n")
     starts = _line_starts(text)
     skip = not_prose(text)
@@ -351,7 +356,7 @@ def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Sec
     findings: list[str] = []
 
     def lone(i: int) -> bool:
-        return (i == 0 or _blank(lines[i - 1])) and (i + 1 >= len(lines) or _blank(lines[i + 1]))
+        return (i == 0 or blank(lines[i - 1])) and (i + 1 >= len(lines) or blank(lines[i + 1]))
 
     news = [i for i, line in enumerate(lines) if prose[i] and line == NEWS_HEADING]
     sources = [i for i, line in enumerate(lines) if prose[i] and line == SOURCES_HEADING]
@@ -367,25 +372,30 @@ def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Sec
         for i, line in enumerate(lines)
         if prose[i] and line in by_line and i not in inside
     ]
+    # A comment shares no line with other text anywhere after the frontmatter: this reader skips
+    # a line that starts inside a comment, the claim check reads what is left once it is removed
+    comments = [(m.start(), m.end()) for m in _COMMENT.finditer(text)]
+    for i in range(first, len(lines)):
+        line_end = starts[i] + len(lines[i])
+        touching = [(a, b) for a, b in comments if a < line_end and b > starts[i]]
+        if not touching:
+            continue
+        rest = list(lines[i])
+        for a, b in touching:
+            for j in range(max(a, starts[i]), min(b, line_end)):
+                rest[j - starts[i]] = " "
+        if "".join(rest).strip():
+            where = "inside" if i in inside else "outside"
+            findings.append(f"line {i + 1}: a comment shares the line with other text {where} the brand sections")
     if not bounded:
         if len(news) == 1 and len(sources) == 1:
             findings.append(f"the {SOURCES_HEADING!r} heading comes before {NEWS_HEADING!r}")
         return [], findings
     window = window_brands(pack, trend_days)
-    comments = [(m.start(), m.end()) for m in _COMMENT.finditer(text)]
     found: list[tuple[str, int]] = []
     for i in inside:
         line = lines[i]
         number = i + 1
-        line_end = starts[i] + len(line)
-        touching = [(a, b) for a, b in comments if a < line_end and b > starts[i]]
-        if touching:
-            rest = list(line)
-            for a, b in touching:
-                for j in range(max(a, starts[i]), min(b, line_end)):
-                    rest[j - starts[i]] = " "
-            if "".join(rest).strip():
-                findings.append(f"line {number}: a comment shares the line with other text inside the brand sections")
         if not prose[i]:
             continue
         if line in by_line:
@@ -397,7 +407,7 @@ def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Sec
                 findings.append(f"line {number}: the {brand} heading needs a blank line before and after it")
         elif _ANY_HEADING.search(line):
             findings.append(f"line {number}: a heading or rule inside the brand sections that is not a generated brand heading")
-        elif not _blank(line) and not found:
+        elif not blank(line) and not found:
             findings.append(f"line {number}: text before the first brand heading")
     headings = [brand for brand, _ in found]
     if headings != window:

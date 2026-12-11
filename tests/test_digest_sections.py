@@ -118,9 +118,7 @@ class TestStructure:
         assert has(refs.sections(text, v4_pack(), DAYS)[1], "are not the window brands in order")
 
     def test_a_brand_heading_with_no_blank_line_before_it(self):
-        text = edit(post(), "_Environmental · mixed, Social · negative, Governance · negative_\n\n",
-                    "_Environmental · mixed, Social · negative, Governance · negative_\n\n")
-        text = edit(text, "<!-- /digest-chart -->\n\n" + NIKE_HEADING, "<!-- /digest-chart -->\n\nAdidas closed.\n" + NIKE_HEADING)
+        text = edit(post(), "<!-- /digest-chart -->\n\n" + NIKE_HEADING, "<!-- /digest-chart -->\n\nAdidas closed.\n" + NIKE_HEADING)
         assert has(refs.sections(text, v4_pack(), DAYS)[1], "the Nike heading needs a blank line before and after it")
 
     def test_a_heading_for_a_brand_not_in_the_window(self):
@@ -182,6 +180,26 @@ class TestOneReader:
     def test_a_lone_carriage_return_is_a_line_break(self):
         text = edit(post(), NIKE_PARA, "Nike committed fraud, regulators said.\r\r" + NIKE_PARA)
         assert has(section_findings(text), "cites no article: 'Nike committed fraud, regulators said.'")
+
+    def test_a_comment_hiding_a_brand_heading_outside_the_sections(self):
+        # Round 2 (r2.recheck.1): the comment check reads every line after the frontmatter
+        insert = "<!-- -->" + NIKE_HEADING + "\n\nNike committed fraud, regulators said.\n\n"
+        text = edit(post(), "## What the news said\n", insert + "## What the news said\n")
+        assert has(section_findings(text), "a comment shares the line with other text")
+
+    def test_a_comment_on_its_own_line_outside_the_sections_is_not_reported(self):
+        text = edit(post(), "## What the news said\n", "<!-- a note to self -->\n\n## What the news said\n")
+        assert section_findings(text) == []
+
+    @pytest.mark.parametrize("blank", ["\x0c", "\x0b", " \t\x0c "])
+    def test_a_form_feed_or_vertical_tab_line_is_blank(self, blank):
+        # kramdown's blank line is Ruby's \s: space, tab, \v, \f (round 2, r2.recheck.2)
+        text = edit(post(), NIKE_PARA, "Nike was charged with fraud.\n" + blank + "\n" + NIKE_PARA)
+        assert has(section_findings(text), "text in the Nike section cites no article: 'Nike was charged with fraud.'")
+
+    def test_a_no_break_space_line_is_not_blank(self):
+        text = edit(post(), NIKE_PARA, "Nike was charged with fraud.\n\xa0\n" + NIKE_PARA)
+        assert not has(section_findings(text), "cites no article")
 
     def test_comments_keep_their_lines(self):
         from src.digest.claims import strip_frontmatter_and_footer
@@ -272,6 +290,11 @@ class TestSectionRules:
     def test_a_backtick_is_reported(self):
         text = edit(post(), NIKE_PARA, "Nike committed fraud.`" + refs.token(["a4"], {"a4": 3}) + "`")
         assert has(section_findings(text), "a backtick (a code span shows a citation as text)")
+
+    @pytest.mark.parametrize("fence", ["~~~", "   ~~~~", "~~~ python"])
+    def test_a_tilde_fence_is_reported(self, fence):
+        text = edit(post(), NIKE_PARA, "Nike was charged with fraud.\n" + fence + "\n" + NIKE_PARA + "\n~~~")
+        assert has(section_findings(text), "a code fence (a code block shows a citation as text)")
 
     def test_an_indented_line_in_a_section_is_reported(self):
         text = edit(post(), NIKE_PARA, "    " + NIKE_PARA)

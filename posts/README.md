@@ -92,8 +92,8 @@ layout ignores it). The title is also shown on `/blog/`, the archive pages and o
 related-posts lists, and the description on `/blog/`, where MathJax follows the site default. So the
 contract refuses any `$` in `title` or `description`: write `USD 2B`, not `$2B`. The field stops only
 MathJax's in-browser typesetting: kramdown's `$$` math is a different thing, reported in a digest's
-body by `scripts/digest_issue.py check` (#337), which the skill runs by hand; it is not yet in CI
-(#335), and the launch post is not checked.
+body by `scripts/digest_issue.py check` (#337) and, on committed digest posts, by
+`tests/test_posts_frontmatter.py` (#361); the launch post is not checked.
 
 **A `digest` post also carries its provenance** (#312, D053), required on `digest` posts only
 and refused on the `launch` post:
@@ -273,10 +273,12 @@ take its line ranges. `check` reports (`SECTION`):
 
 - any other heading or rule line in the region (`#`, also after list markers, a setext underline, a
   thematic break, an HTML heading), text before the first brand heading, a comment sharing a line
-  with other text in the region, a brand heading without a blank line on each side or outside the
-  region, and window brand headings missing, repeated or out of alphabetical order. An added
-  heading inside the region never ends a section: the text after it is still checked as the
-  brand's;
+  with other text anywhere after the frontmatter, a brand heading without a blank line on each side
+  (blank as kramdown reads it: spaces, tabs, form feeds, vertical tabs) or outside the region, and
+  window brand headings missing, repeated or out of alphabetical order. Any other heading added
+  inside the region never ends a section: the text after it is still checked as the brand's. A
+  second `## What the news said` or `## Sources` is reported, and no section is read. A heading
+  outside the region that only resembles a generated one is not read yet (#335);
 - a tag line (the first paragraph after a brand heading) that differs from what the pack's labels
   give;
 - a paragraph or list item whose text after its last citation token holds a letter or digit, or that
@@ -288,7 +290,7 @@ take its line ranges. `check` reports (`SECTION`):
 - a line indented as a code block;
 - in the body above the methods footer, an inline link (the Sources list holds the only article
   links), citation-like text that is not a token (`[^1]`, `[3]`, `[ 3 ]`, `［3］`, `[a4]`; `(3)`, `³`
-  and `^3` are left to the reader) and a backtick (a code span shows a token as text). Text after
+  and `^3` are left to the reader), a backtick and a tilde fence (code shows a token as text). Text after
   the methods footer is not read yet: checking the footer and the layout after `## Sources` is
   #335's.
 

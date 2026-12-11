@@ -778,7 +778,8 @@ class TestDraftScript:
         copy_path = tmp_path / "working.md"
         assert digest_issue.main(["render", "--draft", str(out), "--out", str(copy_path)]) == 0
         target = tmp_path / "input.txt"
-        digest_issue.main(["check", "--draft", str(copy_path), "--write-input", str(target)])
+        # The working copy's quote and charts are clean; only empty chart pairs, which a draft may hold
+        assert digest_issue.main(["check", "--draft", str(copy_path), "--write-input", str(target)]) == 0
         assert load_prompt("v0.3.1").system_template in target.read_text()
 
     def test_a_reply_not_of_the_schemas_shape_writes_nothing_and_prints_the_reply(self, tmp_path, capsys):

@@ -36,7 +36,8 @@ reader of the sections, #361, D067): each section's tag line equals the pack's, 
 paragraph ends with a citation token, a token cites only articles labeled for the section's brand,
 a quote there passes only on an excerpt stored under that brand that names it, and a line indented
 as a code block is reported. In a view-4 body above the methods footer, inline links,
-citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``) and backticks are reported;
+citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``), backticks and tilde fences
+are reported;
 what follows the last footer is not read (its check is #335's). Coverage reads the text after a
 paragraph's last token: a sentence inserted before a later token counts as that token's (a
 sentence rule would flag the multi-sentence segments the model cites with one token), so the
@@ -132,8 +133,10 @@ _NESTED = re.compile(r"‘|['’]{2}|(?:^|(?<=[\s(\[—–-]))['’](?=[^\W\d_])
 _FAKE_CITATION = re.compile(
     r"\[\^[^\]]*\]|[\[［]\s*\d+(?:\s*[,–-]\s*\d+)*\s*[\]］]|\[\s*[ap][1-9][0-9]*\s*\]"
 )
-# A code span or an indented code block, in which kramdown shows a citation token as text
+# A code span or an indented code block, in which kramdown shows a citation token as text, and a
+# tilde fence (a backtick fence is reported with the backtick)
 _INDENTED = re.compile(r"^(?: {4}|\t)")
+_TILDE_FENCE = re.compile(r"^ {0,3}~{3,}", re.MULTILINE)
 # What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
 # kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
 # whitespace-control forms ("{{-", "{%-") share the prefix.
@@ -308,24 +311,19 @@ def strip_frontmatter_and_footer(text: str) -> str:
     return _reader_body(text)[1]
 
 
-def _blank(line: str) -> bool:
-    # Spaces and tabs only: kramdown does not read another whitespace character as a blank line
-    return not line.strip(" \t")
-
-
 def units_at(body: str) -> list[tuple[int, str]]:
     """``units`` with each unit's first line, 0-based in ``body``. Lines split on ``\\n`` alone
-    (as kramdown splits them, not ``str.splitlines``), and only a line of spaces and tabs is
-    blank."""
+    (as kramdown splits them, not ``str.splitlines``), and a line is blank by kramdown's rule
+    (``refs.blank``)."""
     out: list[tuple[int, str]] = []
     current: list[str] = []
     first = 0
     for i, line in enumerate(body.split("\n")):
-        if _blank(line) or (current and _LIST_ITEM.match(line)):
+        if refs.blank(line) or (current and _LIST_ITEM.match(line)):
             if current:
                 out.append((first, "\n".join(current)))
             current = []
-            if _blank(line):
+            if refs.blank(line):
                 continue
         if not current:
             first = i
@@ -428,7 +426,7 @@ def _residue(number: int, unit: str, scanned: str, pattern: re.Pattern) -> list[
 def jekyll_syntax(text: str) -> list[JekyllSyntax]:
     """Every Liquid tag, kramdown attribute list or extension, and kramdown math delimiter after the
     frontmatter, HTML comments and the methods footer included, one per occurrence. Pure and
-    independent of the pack, so a check on committed posts can call it alone (#335)."""
+    independent of the pack, so it can be called alone."""
     start, body = _body(text)
     found = []
     for offset, line in enumerate(body.split("\n")):
@@ -466,7 +464,7 @@ def check_draft(
 
     In a view-4 file's body above the methods footer an inline Markdown link (the Sources list
     holds the only article links, D065 section 5), citation-like text that is not a token
-    (``[^1]``, ``[3]``, ``[a4]``) and a backtick (a code span shows a token as text) are
+    (``[^1]``, ``[3]``, ``[a4]``), a backtick and a tilde fence (code shows a token as text) are
     reported. Outside the brand sections (the owner's note) the other rules hold."""
     if (tag_lines is None) != (sections is None):
         raise ValueError("check_draft takes tag_lines and sections together (view 4) or neither")
@@ -494,6 +492,8 @@ def check_draft(
                 section = refs.section_at(sections, start + first + own_at[0])
             if "`" in own:
                 result.sections.append(f"para {number}: a backtick (a code span shows a citation as text)")
+            if _TILDE_FENCE.search(own):
+                result.sections.append(f"para {number}: a code fence (a code block shows a citation as text)")
             if section is not None and own.strip():
                 if any(_INDENTED.match(line) for line in own.split("\n")):
                     result.sections.append(f"para {number}: an indented line in the {section} section (a code block)")

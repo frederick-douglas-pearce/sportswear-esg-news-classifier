@@ -4634,13 +4634,18 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    `postcheck.check_text`.
 2. Brand sections come from one reader in `refs`: the region between `## What the news said` and
    `## Sources` (each with a blank line on each side), split only at generated brand headings. The
-   claim check takes its line ranges (a unit is in the section holding its first line; comments
+   claim check takes its line ranges (a unit is in the section holding its first line that is
+   not a generated brand heading or a bounding heading; blank lines are kramdown's, `refs.blank`;
+   comments
    are replaced by the line breaks they held so lines keep their place; lines split on `\n` alone
    and a lone carriage return is one), and so does the chart check. A first version re-derived the
    sections in the claim check, and edits that the two readers read differently passed
    unreported. Any other heading there (also after list markers), text before the first brand
-   heading, a comment sharing a line with text in the region, a brand heading outside the region,
-   or a missing, repeated or out-of-order heading is a finding (fails closed).
+   heading, a comment sharing a line with text anywhere after the frontmatter, an exact generated
+   brand heading outside the region, or a missing, repeated or out-of-order heading is a finding
+   (fails closed). A heading outside the region that only resembles a generated one, one blank
+   rule for the chart and refs marker checks, and comment spans crossing the frontmatter are
+   #335's (round 2 deferrals).
 3. In brand B's section: the tag line equals the pack's; a quote passes only on an excerpt stored
    under B that names B (strict, the section brand); a citation of an article not labeled for B, or
    of a positive-item key, is a finding; every prose unit ends with a citation token. Only a
@@ -4650,7 +4655,7 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    read of the post PR covers it (owner, who accepted the gap knowing the humanizer pass rewrites
    sentences there). A line indented as a code block in a section, and, above the methods footer,
    inline Markdown links, citation-like non-tokens (`[^…]`, `[n]`, `[ n ]`, fullwidth brackets,
-   `[a4]`) and backticks in view-4 prose are findings; `(3)`, `³` and `^3` are left to the reader
+   `[a4]`), backticks and tilde fences in view-4 prose are findings; `(3)`, `³` and `^3` are left to the reader
    (units and figures in news text). The footer and the layout after `## Sources` are not read
    yet: #335.
 4. Brand chart markers must sit in their brand's section (`charts.check_charts`, `CHART`).
