@@ -103,7 +103,7 @@ uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend
 ```
 
 Never pass `--version`: the issue is drafted under the registry's `production`. The one exception
-is a candidate's evaluation the owner asks for by name (v0.3.0, #360's second PR; its promotion is
+is a candidate's evaluation the owner asks for by name (v0.3.1, D066; its promotion is
 #361's), run in back-issue mode only: the back-issue windows and the first issue's window alike,
 each written as a back-issue draft (`backissue-END-<version>`), never as an issue's working copy. **Any non-zero exit
 stops the skill**: 1 (refused before any call), 2 (unusable reply), 3 (API error), 4 (write failed;
@@ -128,7 +128,8 @@ It writes the post body around the reply: the working headline and the owner-not
 HTML comments, the scaffold listing the pack's positive items with a citation token each), the chart
 marker pairs, the "Brands in this issue" row, one section per brand (heading, tags, the model's
 paragraphs with numbered citations), the Sources list and the methods footer. It refuses (exit 2) an
-existing output and a reply whose brands, citation keys or strings the pack does not admit: show the
+existing output, a reply whose brands, citation keys or strings the pack does not admit, and a
+segment with text and no citation key: show the
 owner the message; the draft is regenerated, never edited.
 
 ## Step 6: Claim check

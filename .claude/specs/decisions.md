@@ -4557,3 +4557,35 @@ rule; its link items are moot under C1).
 **Consequences.** Once a v0.3.0 post is committed, a change to the generated Sources or brand-row
 output, like a chart change (D064), re-renders the committed posts' blocks or versions the renderer.
 #342's production build and feed reading must cover the raw-HTML tokens, headings and blocks.
+
+## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
+
+**Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 and v0.3.1 drafts; no
+architect pass: v0.3.1 changes only v0.3.0's system prompt, within the plan #360's architect
+reviews approved, D065).
+
+**Context.** D065 left v0.3.0 a candidate to be evaluated on the back-issue windows and the first
+issue's. Its drafts, checked by `digest_issue.py check` and a fresh reader each, misstated or
+added facts in recurring ways: articles as the subject of a sentence, background the input does
+not give, dropped qualifiers, facts credited to a brand from text that does not name it, quotes
+taken from descriptions or ledes, and a quote that held an excerpt's own attribution. v0.3.1 wrote
+rules against each (`docs/ESG_DIGEST_SERIES.md`, decision 11, has the comparison).
+
+**Decision.**
+1. **v0.3.1 is the candidate** #361 evaluates; v0.3.0 is superseded, never promoted. v0.3.1's
+   view, reply schema, user template and model settings are v0.3.0's
+   (`test_v0_3_1_changes_only_v0_3_0s_system_prompt`).
+2. **No further rule-text revision.** v0.3.1 fixed what its rules named and not the deeper habits
+   (quoting descriptions and ledes, crediting a brand from text that does not name it, placing a
+   remark at the wrong event), and brought new slips of the same kinds. What a draft still gets
+   wrong is caught by `check`, the skill's 6b reader and the owner, and fixed by the owner's edits
+   in the post PR before merge; `claims_verified` stays the owner's attestation.
+3. **A further version changes the input, not the instructions** (for example, what of a
+   description or lede the model sees as quotable), as a view change through the architect gate.
+4. **`render` refuses a segment with a letter or digit and no citation key** (v0.3.1 returned one
+   once): every statement is cited, and an uncited sentence that quotes nothing passes the claim
+   check unseen. A quote that holds a quotation of its own (an excerpt's attribution with the
+   speaker's words) is #361's to report.
+
+**Consequences.** The post PR carries the corrections the prompt does not make, so the raw-vs-shipped
+diff stays the evaluation signal for the next version. #361 promotes v0.3.1 or names what blocks it.

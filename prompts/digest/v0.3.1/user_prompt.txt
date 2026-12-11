@@ -1,0 +1,5 @@
+Write the news sections of the Sportswear Sustainability Review issue covering {window_start} to {window_end}.
+
+<issue>
+{issue_json}
+</issue>

@@ -462,6 +462,35 @@ different risk: it summarizes news, much of it negative, about named companies.
       (grammar in `posts/README.md`, D065). The claim check already counts a token's articles as
       its paragraph's links; section scoping is #361's.
 
+11. **The reader-facing prompt's evaluation, and where prompting stops (owner, 2026-12-10; #360
+    PR2, D066).** v0.3.0 and then v0.3.1 drafted the four back-issue windows ending 2026-10-22,
+    11-05, 11-19 and 12-03 and the first issue's window (ending 2026-12-06), from packs rebuilt
+    at schema 1.2 with a 91-day trend table (not published). Each draft was rendered, checked by
+    `digest_issue.py check` and read by a fresh reader against its request input (the skill's
+    6b). v0.3.1 changes only v0.3.0's system prompt, against what v0.3.0's drafts got wrong.
+
+    | | v0.3.0 | v0.3.1 |
+    |---|---|---|
+    | Claims the readers found misstated, five drafts | 6 | 6 |
+    | Claims they found untraced | about 10 | 7 |
+    | Drafts with a quote `check` fails | 2 | 5 |
+
+    Different reader instances counted each version, so the counts are a rough comparison. v0.3.1
+    fixed what its rules named directly: headlines no longer name a brand or describe the volume
+    of news, a quote holds only the speaker's words (v0.3.0 quoted an excerpt's own attribution
+    with it), a qualifier of scope was kept, and most "the report says" framing went. It did not
+    stop the model quoting a description or a lede (the commonest `check` failure), crediting a
+    brand with facts from text that does not name it, or placing a remark at the wrong event, and
+    it brought new slips of the same kinds (an announcer named, an actor added, an interview tied
+    to a conference), a story group written twice and a sentence with no citation.
+
+    **Settled:** more rule text no longer pays; v0.3.1 is the candidate #361 evaluates, and what a
+    draft still gets wrong is caught by `check`, the 6b reader and the owner, and fixed by the
+    owner's edits in the post PR before merge. A further version changes what the model sees (for
+    example, quoted speech in a description or lede), not what it is told, and takes the
+    architect gate first. `render` now refuses a segment with text and no citation key, which
+    v0.3.1 returned once; a quote holding a quotation of its own is #361's.
+
 ## Still open
 
 - **Change narration** (decision 4, revised): when issue-to-issue changes exceed noise, as a new

@@ -23,7 +23,8 @@ looked for in each segment and in a paragraph's segment texts joined with its to
 (uncited segments are written with nothing between them; a token cannot complete markup, so the
 joined check covers every boundary and is stricter than needed at a cited one),
 a paragraph with no letter or digit of its own (citations alone) or one that starts, as written into the post, with a Markdown block marker
-(heading, blockquote, list item, code fence, thematic break, table row, definition), or a headline
+(heading, blockquote, list item, code fence, thematic break, table row, definition), a segment
+with a letter or digit and no citation key (every statement is cited), or a headline
 with a dollar sign or a double hyphen (it sits in an HTML comment).
 Model text is refused rather than escaped: an escaped entity is itself residue to the claim check.
 Pure.
@@ -111,6 +112,14 @@ def check_reply(reply: dict[str, Any], pack: dict[str, Any], trend_days: int) ->
             written = paragraph_text(paragraph)
             if _BLOCK_START.match(written):
                 raise DigestInputError(f"{brand['brand']}: a paragraph starts with a Markdown block marker: {written[:40]!r}")
+            # Every statement is cited (the prompt's rule 1): a segment with text of its own (a letter
+            # or digit) and no key would reach the post with no citation, and an uncited sentence
+            # that quotes nothing passes the claim check unseen (#360 PR2, v0.3.1's 10-22 draft)
+            for segment in paragraph["segments"]:
+                if not segment["cites"] and any(c.isalnum() for c in segment["text"]):
+                    raise DigestInputError(
+                        f"{brand['brand']}: a segment cites no article: {segment['text'][:60]!r}"
+                    )
 
 
 def tags(pack: dict[str, Any], brand: str) -> str:

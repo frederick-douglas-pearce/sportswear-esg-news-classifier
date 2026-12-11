@@ -54,6 +54,15 @@
       "description": "View 4 (D065): the window's articles by citation key and brand, each with its feed description and capped lede (pack schema 1.2) and its excerpts, every text marked per brand by whether it names it; no funnel, share, tally, trend row or positive item. The reply is JSON under reply_schema.json: a working headline with no brand, and for each window brand, alphabetical, paragraphs of segments, each a plain text and the keys it cites. Code renders the post around it (digest_issue.py render): owner-note scaffold, charts, brand headings and tags, numbered citations and Sources, methods footer with the funnel. D057's quote rules stand; folds in #339's surviving items. Same model and settings as v0.2.3. Candidate: promotion is #361's, once the claim check resolves numbered references.",
       "tags": {
         "author": "system",
+        "status": "superseded"
+      }
+    },
+    "v0.3.1": {
+      "created_at": "2026-12-10T00:00:00Z",
+      "commit_message": "Tighten v0.3.0 after its back-issue eval (#360 PR2)",
+      "description": "v0.3.0 with rules against what its five-draft eval found: no article, report or transcript as a sentence's subject; no added place, date, organization name or link between stories; the text's qualifiers, scope, venue and verbs kept; facts only text that does not name the brand states are left out or kept with that text's subject; quotes hold only the speaker's words, never an excerpt's own attribution or nested quotation marks; the three-word reuse ban covers descriptions and ledes that do not name the brand; a headline with no brand, product or person that identifies one, and no word on the volume of news; American English spelling. Same view, reply schema, model and settings. Candidate: promotion is #361's.",
+      "tags": {
+        "author": "system",
         "status": "candidate"
       }
     }

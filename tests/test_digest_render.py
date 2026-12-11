@@ -146,15 +146,38 @@ class TestView4:
 # request_sha256 of v0.3.0 over v4_pack(), taken after reading the view and the request against the
 # fixture by hand; a change to what v0.3.0 sends, by its files or by view 4's code, fails here
 GOLDEN_V030 = "7a7abf03a88b38e2136859fbd3933abce21b6fda92a5f461df865afe2d00979f"
+# v0.3.1 over the same fixture: v0.3.0's request with only the system prompt changed
+# (test_v0_3_1_changes_only_v0_3_0s_system_prompt pins that)
+GOLDEN_V031 = "7cd977ad6c77d8b7b550c1e69f1cadae5dba8e097c20505523895d18f300d304"
 
 
 class TestPrompt:
-    def test_v0_3_0_is_a_view_4_candidate_with_v0_2_3s_settings(self):
+    def test_v0_3_0_is_a_view_4_version_with_v0_2_3s_settings_superseded_by_v0_3_1(self):
         old = load_prompt("v0.2.3")
         assert (PROMPT.view, PROMPT.model, PROMPT.max_tokens, PROMPT.effort) == (4, old.model, old.max_tokens, old.effort)
         registry = json.loads((DIGEST_PROMPTS_DIR / "registry.json").read_text())
         assert registry["production"] == "v0.2.3"
-        assert registry["versions"]["v0.3.0"]["tags"]["status"] == "candidate"
+        assert registry["versions"]["v0.3.0"]["tags"]["status"] == "superseded"
+        assert registry["versions"]["v0.3.1"]["tags"]["status"] == "candidate"
+
+    def test_v0_3_1_changes_only_v0_3_0s_system_prompt(self):
+        # #360 PR2: a revision after the eval is a new version (D053 §4); its view, reply schema,
+        # user template and model settings are v0.3.0's, so the drafts compare rule for rule
+        old_dir, new_dir = DIGEST_PROMPTS_DIR / "v0.3.0", DIGEST_PROMPTS_DIR / "v0.3.1"
+        for name in ("user_prompt.txt", "reply_schema.json"):
+            assert (new_dir / name).read_bytes() == (old_dir / name).read_bytes()
+        old_config = json.loads((old_dir / "config.json").read_text())
+        new_config = json.loads((new_dir / "config.json").read_text())
+        assert new_config.pop("version") == "v0.3.1" and old_config.pop("version") == "v0.3.0"
+        assert new_config == old_config
+        assert (new_dir / "system_prompt.txt").read_text() != (old_dir / "system_prompt.txt").read_text()
+        new = load_prompt("v0.3.1")
+        assert (new.view, new.model, new.max_tokens, new.effort) == (PROMPT.view, PROMPT.model, PROMPT.max_tokens, PROMPT.effort)
+
+    def test_golden_request_sha_v0_3_1(self):
+        from src.digest.draft import request_sha256
+
+        assert request_sha256(build_request(load_prompt("v0.3.1"), v4_pack(), None, DAYS)) == GOLDEN_V031
 
     def test_the_request_sends_the_schema_as_structured_output(self):
         request = build_request(PROMPT, v4_pack(), None, DAYS)
@@ -310,9 +333,24 @@ class TestRender:
         ) in text
         assert re.findall(r'<li id="digest-ref-(a\d)"', text) == ["a2", "a1", "a4", "a3"]
 
-    def test_a_segment_without_cites_has_no_token(self):
-        reply = reply_with(**{"brands.1.paragraphs.0.segments": [segment("Nike funded courts.")]})
-        assert "Nike funded courts.\n" in working_copy(reply=reply)
+    def test_a_segment_with_text_and_no_cites_is_refused(self):
+        # #360 PR2: v0.3.1's 10-22 draft returned a sentence with "cites": []; rendered, it reached
+        # the working copy with no citation, and the claim check sees an uncited sentence only when
+        # it quotes something
+        reply = reply_with(**{"brands.1.paragraphs.0.segments": [
+            segment("Nike funded courts.", "a4"), segment(" Nike said so.")]})
+        with pytest.raises(DigestInputError, match="Nike: a segment cites no article: ' Nike said so.'"):
+            working_copy(reply=reply)
+        lone = reply_with(**{"brands.1.paragraphs.0.segments": [segment("7")]})
+        with pytest.raises(DigestInputError, match="a segment cites no article"):
+            working_copy(reply=lone)
+
+    def test_an_uncited_segment_with_no_letter_or_digit_has_no_token(self):
+        # Punctuation after a cited clause adds no statement, so it needs no citation and gets none
+        reply = reply_with(**{"brands.1.paragraphs.0.segments": [
+            segment("Nike funded courts", "a4"), segment(".")]})
+        text = working_copy(reply=reply)
+        assert "Nike funded courts" in text and '</a></sup>.\n' in text
 
     def test_the_working_copy_passes_its_own_checks(self):
         pack = v4_pack()
