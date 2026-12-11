@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "properties": {
+    "headline": {
+      "type": "string"
+    },
+    "brands": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "paragraphs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "segments": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "cites": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": ["text", "cites"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["segments"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["brand", "paragraphs"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["headline", "brands"],
+  "additionalProperties": false
+}

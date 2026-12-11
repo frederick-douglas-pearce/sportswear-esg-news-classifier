@@ -446,7 +446,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       items (D063 §4).
     - What the prompt reads beyond the excerpts (#360). Settled: each article's feed description
       and a capped lede, in pack schema 1.2, not the full text, which committed packs would
-      redistribute (D065). Prompt v0.3.0 (a candidate until #361) replies in structured JSON, and
+      redistribute (D065). Prompt v0.3.0 (superseded by v0.3.1, the candidate until #361; decision 11) replies in structured JSON, and
       code writes the post around it: the headline and owner-note comments, chart markers, brand
       row and headings, tags, numbered citations and the Sources list, and the methods footer with
       the funnel in the chart's words. Brand context's "too few to call a trend" is in each brand
@@ -461,6 +461,44 @@ different risk: it summarizes news, much of it negative, about named companies.
       citation, and a generated Sources list, renumbered by `digest_issue.py refs --write`
       (grammar in `posts/README.md`, D065). The claim check already counts a token's articles as
       its paragraph's links; section scoping is #361's.
+
+11. **The reader-facing prompt's evaluation, and where prompting stops (owner, 2026-12-10; #360
+    PR2, D066).** v0.3.0 and then v0.3.1 drafted the four back-issue windows ending 2026-10-22,
+    11-05, 11-19 and 12-03 and the first issue's window (ending 2026-12-06), from packs rebuilt
+    at schema 1.2 with a 91-day trend table (not published). Each draft was rendered, checked by
+    `digest_issue.py check` and read by a fresh reader against its request input (the skill's
+    6b). v0.3.1 changes only v0.3.0's system prompt, against what v0.3.0's drafts got wrong.
+
+    | | v0.3.0 | v0.3.1 |
+    |---|---|---|
+    | Claims the readers found misstated, five drafts | 6 | 6 |
+    | Claims they found untraced | about 10 | 7 |
+    | Drafts with a quote `check` fails | 2 | 5 |
+
+    Different reader instances counted each version, so the counts are a rough comparison. v0.3.1
+    fixed some of what its rules named: headlines no longer name a brand or describe the volume of
+    news, the one quote that held an excerpt's own attribution with the speaker's words (11-05)
+    now holds only the speaker's words, a qualifier of scope was kept, and most "the report says"
+    framing went. Rule 3's example is taken from that 11-05 excerpt, so the quote fix was seen
+    only on the window its example came from and is unconfirmed elsewhere. It did not fix habits
+    its rules also named: quoting a description or a lede (the commonest `check` failure),
+    crediting a brand with facts from text that does not name it, and placing a remark at the
+    wrong event (11-19 under both versions). It brought new slips of the same kinds (an announcer
+    named, an actor added), a story group written twice and a sentence with no citation. Two of
+    its rule-1 changes contradict other rules or leave a claim with no allowed form: articles that disagree are to be given version by version,
+    each cited, while an article may not be a sentence's subject, and attribution is kept only
+    when made to a person or an organization (D066 §5 lists v0.3.1's known defects).
+
+    **Settled:** more rule text no longer pays; v0.3.1 is the candidate #361 evaluates (D066 §1
+    gives the reason over v0.3.0), and what a draft still gets wrong is caught by `check`, the 6b
+    reader and the owner, and fixed by the owner's edits in the post PR before merge. A further
+    version changes what the model sees (for example, per-sentence brand flags in a description or
+    lede, a flag on the title; #369), not what it is told, takes the architect gate first, and
+    carries the fixes for v0.3.1's contradictory rules. `render` now refuses a segment with a letter or
+    digit and no citation key, which v0.3.1 returned once. A quote holding a quotation of its own
+    and a citation check on what the owner edits after rendering are #361's; a deterministic check
+    for long passages copied from an article without quotation marks (#370) blocks the first
+    digest.
 
 ## Still open
 

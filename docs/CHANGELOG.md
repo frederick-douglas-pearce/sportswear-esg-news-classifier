@@ -4,6 +4,16 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-10: Digest prompt v0.3.1 candidate; render refuses an uncited segment (#360 PR2, D066)
+
+The paid evaluation of the reader-facing prompt (#360's second PR):
+
+- **Back-issue and first-issue drafts** under v0.3.0, then v0.3.1, from packs rebuilt at schema 1.2 with a 91-day trend table, each rendered, run through `digest_issue.py check` and read by a fresh reader (the skill's 6b). Findings and the comparison: `docs/ESG_DIGEST_SERIES.md`, decision 11.
+- **Prompt v0.3.1**, registered as the **candidate** (v0.3.0 superseded, never promoted; production stays v0.2.3; promotion is #361's): v0.3.0's system prompt with rules against what its drafts got wrong (no article as a sentence's subject, attribution kept when made to a person or an organization, and articles that disagree given version by version, each cited; no added place, date, organization name or link between stories; qualifiers, scope, venue and verbs kept; facts only unmarked text states left out or kept with its subject; quotes hold only the speaker's words; the three-word reuse ban covers unmarked descriptions and ledes; a headline that names no brand, nor a product or person that identifies one, and no word on the volume of news; American English). View, reply schema, user template and model settings unchanged (`tests/test_digest_render.py`).
+- **Prompting stops at rule text** (owner, D066): residual errors are caught by `check`, the 6b reader and the owner, and fixed in the post PR; a further version changes the model's input through the architect gate (#369), with v0.3.1's known defects (D066 §5).
+- **`digest_issue.py render`** refuses a segment with a letter or digit and no citation key: the claim check never sees whether a segment is cited.
+- Hiding the chart legend's mixed mark when a chart has none is #367; a quote holding a quotation of its own, and a citation check on post-PR edits, are #361's; a check for passages copied without quotation marks is #370 (blocks #314).
+
 ### 2026-12-10: Digest prompt v0.3.0 candidate, pack schema 1.2 and numbered references (#360, D065)
 
 The reader-facing format (D062) gets its prompt, the post code writes around the reply, and the citation markup #361's check will resolve:
