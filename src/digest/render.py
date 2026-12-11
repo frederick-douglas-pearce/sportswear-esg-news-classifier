@@ -112,9 +112,10 @@ def check_reply(reply: dict[str, Any], pack: dict[str, Any], trend_days: int) ->
             written = paragraph_text(paragraph)
             if _BLOCK_START.match(written):
                 raise DigestInputError(f"{brand['brand']}: a paragraph starts with a Markdown block marker: {written[:40]!r}")
-            # Every statement is cited (the prompt's rule 1): a segment with text of its own (a letter
-            # or digit) and no key would reach the post with no citation, and an uncited sentence
-            # that quotes nothing passes the claim check unseen (#360 PR2, v0.3.1's 10-22 draft)
+            # A segment with text of its own (a letter or digit) and no key would reach the post with
+            # no citation: the claim check never sees whether a segment is cited (a quote is matched
+            # against every token in its paragraph). Stricter than the prompt, which asks a citation
+            # for every statement of fact (D066 §4; #360 PR2, v0.3.1's 10-22 draft)
             for segment in paragraph["segments"]:
                 if not segment["cites"] and any(c.isalnum() for c in segment["text"]):
                     raise DigestInputError(

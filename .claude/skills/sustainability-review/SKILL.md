@@ -129,7 +129,7 @@ HTML comments, the scaffold listing the pack's positive items with a citation to
 marker pairs, the "Brands in this issue" row, one section per brand (heading, tags, the model's
 paragraphs with numbered citations), the Sources list and the methods footer. It refuses (exit 2) an
 existing output, a reply whose brands, citation keys or strings the pack does not admit, and a
-segment with text and no citation key: show the
+segment with a letter or digit and no citation key: show the
 owner the message; the draft is regenerated, never edited.
 
 ## Step 6: Claim check
@@ -201,16 +201,23 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   made itself ("all four categories", "the only row"), dropped qualifiers, any quotation in
   straight single quotes ('like this') or opened with a curly apostrophe (6a checks neither;
   under v0.2.x only, a title in the form rule 9's fallback template asks for, matching the input's
-  title verbatim, is not a finding; under v0.3.0 a title in quotation marks is), any figure whose
+  title verbatim, is not a finding; from v0.3.0 on a title in quotation marks is), any figure whose
   sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
-- View 4 (v0.3.0, D065): the draft states what happened in plain words from each article's
+- View 4 (v0.3.0 onward, D065; v0.3.1's rules and known defects, D066): the draft states what happened in plain words from each article's
   title, `description`, `lede` and excerpts, cited by number; check each statement against the
   articles its citation names (the Sources list maps numbers to titles, the input maps titles to
   keys). Report a statement whose citation names an article not listed for that brand, any count or
   trend over time in the prose (the chart caption states those; the prose must not), and a title,
-  description or lede in quotation marks.
+  description or lede in quotation marks. Under v0.3.1 also report: an article, report, account,
+  transcript or "the coverage" as a sentence's subject; a place, date, organization name or link
+  between stories the input does not give, including a day or month worked out from an article's
+  `date`; a dropped qualifier, scope, venue (a remark placed at the wrong event) or a changed verb;
+  a story group written as two stories; a quote that holds a quotation of its own or an excerpt's
+  attribution; and a headline over 11 words or naming a brand, or a product or person that
+  identifies one. A description's or lede's `names_brand: true` says some sentence of it names
+  the brand, not the sentence a fact comes from (D066 §5, #369).
 - Where the input marks excerpts (`"names_brand"`, view 3, D057; in view 4 the `description` and
   `lede` too, per brand), list separately, for text marked `names_brand: false` for the brand:
   (a) every sentence that credits the excerpt's content to the brand (makes the brand the one who
@@ -220,18 +227,24 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   keep that subject, e.g. "the sportswear company").
   A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
   in the pipeline-label sentence is in neither list (D057 §2).
+- (c) every sentence holding a run of 12 or more words copied verbatim from any input text
+  (title, description, lede or excerpt, whatever its `names_brand`) without quotation marks:
+  article text is its publishers' (`posts/README.md`), so each is rewritten or quoted, as the
+  owner rules (#370 makes this a code check).
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.
 
-Show its findings to the owner, and put each sentence from lists (a) and (b) to the owner (the
+Show its findings to the owner, and put each sentence from lists (a), (b) and (c) to the owner (the
 check cannot see paraphrases; `check --context` shows a flagged quote's passage only, so for these
 the owner decides from the source article):
 - (a) a brand-credited sentence stays only after the owner confirms which company the passage is
   about (6c step 2, D056 §1); otherwise the owner rewrites it with the excerpt's own subject, or
   drops it;
 - (b) a sentence reusing the excerpt's wording is rewritten in other words, kept, or dropped, as
-  the owner rules.
+  the owner rules;
+- (c) a sentence copying an article's words without quotation marks is rewritten in other words,
+  put in quotation marks where rule 3 allows a quote, or dropped, as the owner rules.
 Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never

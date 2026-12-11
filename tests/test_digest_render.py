@@ -335,8 +335,8 @@ class TestRender:
 
     def test_a_segment_with_text_and_no_cites_is_refused(self):
         # #360 PR2: v0.3.1's 10-22 draft returned a sentence with "cites": []; rendered, it reached
-        # the working copy with no citation, and the claim check sees an uncited sentence only when
-        # it quotes something
+        # the working copy with no citation, and the claim check never sees whether a segment is
+        # cited (it matches a quote against every token in its paragraph)
         reply = reply_with(**{"brands.1.paragraphs.0.segments": [
             segment("Nike funded courts.", "a4"), segment(" Nike said so.")]})
         with pytest.raises(DigestInputError, match="Nike: a segment cites no article: ' Nike said so.'"):
@@ -344,6 +344,19 @@ class TestRender:
         lone = reply_with(**{"brands.1.paragraphs.0.segments": [segment("7")]})
         with pytest.raises(DigestInputError, match="a segment cites no article"):
             working_copy(reply=lone)
+        # Every segment of every paragraph of every brand: an uncited segment ahead of a cited one,
+        # in a brand's second paragraph, and in the last brand (a check of the last segment only,
+        # of the first paragraph only, or of the first brands only would pass the cases above)
+        for path, segments, refused in [
+            ("brands.0.paragraphs.1.segments",
+             [segment("Adidas said so."), segment(" Adidas also appeared in a recycling story.", "a4")],
+             "Adidas: a segment cites no article: 'Adidas said so.'"),
+            ("brands.2.paragraphs.0.segments",
+             [segment("Under Armour said so."), segment(" It uses AI pricing software.", "a3")],
+             "Under Armour: a segment cites no article: 'Under Armour said so.'"),
+        ]:
+            with pytest.raises(DigestInputError, match=re.escape(refused)):
+                working_copy(reply=reply_with(**{path: segments}))
 
     def test_an_uncited_segment_with_no_letter_or_digit_has_no_token(self):
         # Punctuation after a cited clause adds no statement, so it needs no citation and gets none

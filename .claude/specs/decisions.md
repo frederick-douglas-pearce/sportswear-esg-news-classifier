@@ -4469,7 +4469,8 @@ stays independent of it.
 **Date:** 2026-12-10. **Status:** accepted (two architect reviews of #360's plan, approve with
 changes; the owner approved the plan at the plan gate with the decisions below). v0.3.0 is a
 **candidate**: promotion is #361's, once the claim check resolves numbered references on the
-v0.3.0 drafts (#360 and #361 amended 2026-12-10).
+v0.3.0 drafts (#360 and #361 amended 2026-12-10). *(Amended by D066: v0.3.0 is superseded, never
+promoted; #361 evaluates v0.3.1.)*
 
 **Context.** D062 fixed the digest's reader-facing structure and left four questions to the
 implementing issues, two of them #360's: what the prompt reads beyond the excerpts, and the citation
@@ -4560,32 +4561,55 @@ output, like a chart change (D064), re-renders the committed posts' blocks or ve
 
 ## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
 
-**Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 and v0.3.1 drafts; no
-architect pass: v0.3.1 changes only v0.3.0's system prompt, within the plan #360's architect
-reviews approved, D065).
+**Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 drafts and the v0.3.1
+pass's findings, and again on PR #368's review scope ruling; no plan-informing architect pass:
+v0.3.1 changes only v0.3.0's system prompt, within the plan #360's architect reviews approved,
+D065).
 
 **Context.** D065 left v0.3.0 a candidate to be evaluated on the back-issue windows and the first
-issue's. Its drafts, checked by `digest_issue.py check` and a fresh reader each, misstated or
-added facts in recurring ways: articles as the subject of a sentence, background the input does
-not give, dropped qualifiers, facts credited to a brand from text that does not name it, quotes
-taken from descriptions or ledes, and a quote that held an excerpt's own attribution. v0.3.1 wrote
-rules against each (`docs/ESG_DIGEST_SERIES.md`, decision 11, has the comparison).
+issue's. Its drafts, checked by `digest_issue.py check` and a fresh reader each, fell short in
+recurring ways: articles as the subject of a sentence, background the input does not give, dropped
+qualifiers, facts credited to a brand from text that does not name it, and quotes taken from
+descriptions or ledes; one quote (11-05) also held an excerpt's own attribution with the
+speaker's words. v0.3.1 wrote rules against each (`docs/ESG_DIGEST_SERIES.md`, decision 11, has
+the comparison).
 
 **Decision.**
-1. **v0.3.1 is the candidate** #361 evaluates; v0.3.0 is superseded, never promoted. v0.3.1's
-   view, reply schema, user template and model settings are v0.3.0's
-   (`test_v0_3_1_changes_only_v0_3_0s_system_prompt`).
-2. **No further rule-text revision.** v0.3.1 fixed what its rules named and not the deeper habits
-   (quoting descriptions and ledes, crediting a brand from text that does not name it, placing a
-   remark at the wrong event), and brought new slips of the same kinds. What a draft still gets
-   wrong is caught by `check`, the skill's 6b reader and the owner, and fixed by the owner's edits
-   in the post PR before merge; `claims_verified` stays the owner's attestation.
-3. **A further version changes the input, not the instructions** (for example, what of a
-   description or lede the model sees as quotable), as a view change through the architect gate.
+1. **v0.3.1 is the candidate** #361 evaluates; v0.3.0 is superseded, never promoted. The reason,
+   though v0.3.1 had more drafts with a quote `check` fails (each such quote is caught by `check`
+   and removed): its headlines name no brand and describe no volume of news, its one nested quote
+   holds only the speaker's words, its readers found fewer untraced claims and less "the report
+   says" framing, and misstated claims were level. v0.3.1's view, reply schema, user template and
+   model settings are v0.3.0's (`test_v0_3_1_changes_only_v0_3_0s_system_prompt`).
+2. **No further rule-text revision.** v0.3.1 fixed some of what its rules named, not the habits
+   they also named (quoting descriptions and ledes, crediting a brand from text that does not name
+   it, placing a remark at the wrong event), and brought new slips of the same kinds. What a draft
+   still gets wrong is caught by `check`, the skill's 6b reader and the owner, and fixed by the
+   owner's edits in the post PR before merge; `claims_verified` stays the owner's attestation.
+3. **A further version changes the input, not the instructions**, as a view change through the
+   architect gate (#369: per-sentence brand flags in a description or lede, a flag on the title),
+   and carries the rule fixes for §5's contradictions with it.
 4. **`render` refuses a segment with a letter or digit and no citation key** (v0.3.1 returned one
-   once): every statement is cited, and an uncited sentence that quotes nothing passes the claim
-   check unseen. A quote that holds a quotation of its own (an excerpt's attribution with the
-   speaker's words) is #361's to report.
+   once). The claim check never sees whether a segment is cited (it matches a quote against every
+   citation token in its paragraph), so an uncited statement would otherwise reach the post
+   unseen. The refusal is stricter than the prompt, which asks a citation for every statement of
+   fact; the reply schema does not require one, and a refused reply costs a paid re-draft (the
+   raw draft is never edited). A citation check on what the owner edits after rendering, and a
+   quote that holds a quotation of its own, are #361's.
+5. **Known defects of v0.3.1**, for #361's promotion decision and the 6b reader:
+   - Rule 1 says articles that disagree on a detail are given version by version, each cited,
+     while an article may not be a sentence's subject, and rule 4 writes a story group once
+     citing all its keys; rule 1 also keeps attribution only when made to a person or an
+     organization, so a claim the text attributes to a report has no allowed form.
+   - Rule 8 (American English outside quotes) conflicts with rules 1 and 6 (names and figures
+     exactly as the text gives them).
+   - Rule 3's "..." clause, and "punctuation copied exactly" against "no quotation marks inside a
+     quote", read two ways; its example is taken from the 11-05 window's excerpt, so its quote fix
+     is unconfirmed on other windows.
+   - Input: one brand flag covers a whole description or lede, and titles carry none (#369).
+   - Text that names the brand may be copied word for word without quotation marks, and article
+     text is its publishers' (`posts/README.md`); a deterministic check is #370, which blocks the
+     first digest (#314).
 
 **Consequences.** The post PR carries the corrections the prompt does not make, so the raw-vs-shipped
 diff stays the evaluation signal for the next version. #361 promotes v0.3.1 or names what blocks it.
