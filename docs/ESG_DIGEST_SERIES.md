@@ -485,7 +485,7 @@ different risk: it summarizes news, much of it negative, about named companies.
     crediting a brand with facts from text that does not name it, and placing a remark at the
     wrong event (11-19 under both versions). It brought new slips of the same kinds (an announcer
     named, an actor added), a story group written twice and a sentence with no citation. Two of
-    its rule-1 changes are implicated: articles that disagree are to be given version by version,
+    its rule-1 changes contradict other rules or leave a claim with no allowed form: articles that disagree are to be given version by version,
     each cited, while an article may not be a sentence's subject, and attribution is kept only
     when made to a person or an organization (D066 §5 lists v0.3.1's known defects).
 
