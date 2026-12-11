@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-11: The digest claim check reads brand sections (#361, D067)
+
+- **Brand sections** (`refs.sections`): a view-4 post's region between `## What the news said` and `## Sources`, split only at generated brand headings. Any other heading or rule there, text before the first brand heading, a brand heading without its blank lines, and window brand headings missing, repeated or out of order are reported; an added heading never ends a section.
+- **`digest_issue.py check`** on a view-4 file reports (`SECTION`) a tag line that differs from the pack's labels, a paragraph or list item with text after its last citation token, a citation of an article not labeled for the section's brand (or a positive item's key), a quote whose excerpt is not stored under the section's brand naming it, an inline link (the Sources list holds the only links) and citation-like text that is not a token (`[^1]`, `[3]`). A brand chart outside its brand's section is `CHART`. Only a paragraph's tail is read for citations: a sentence rule flagged the multi-sentence segments the model cites with one token.
+- **Nested quotes**: in every view a quote that holds a quotation of its own (an opening single quote or an inner double quote) is a finding, for the owner to cut it to the speaker's words; a closing single quote alone is read as an apostrophe.
+- **`src/digest/postcheck.py`**: `check_text`, the check's order without I/O, which #335 reuses. The claim check takes the tag lines from its caller, so it imports no renderer.
+- **Committed posts**: `tests/test_posts_frontmatter.py` checks a view-4 digest post's citations and brand sections against its committed pack, fails a citation token on an earlier view, and checks brand-chart placement.
+- The markup renders as written under the site's kramdown (2.5.2, kramdown-parser-gfm 1.1.0, GFM input).
+
 ### 2026-12-10: Digest prompt v0.3.1 candidate; render refuses an uncited segment (#360 PR2, D066)
 
 The paid evaluation of the reader-facing prompt (#360's second PR):

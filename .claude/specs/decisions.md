@@ -4613,3 +4613,42 @@ the comparison).
 
 **Consequences.** The post PR carries the corrections the prompt does not make, so the raw-vs-shipped
 diff stays the evaluation signal for the next version. #361 promotes v0.3.1 or names what blocks it.
+
+## D067: The Digest Claim Check Reads Brand Sections; v0.3.1's Promotion Is Decided on Its Output (#361)
+
+**Date:** 2026-12-11. **Status:** accepted (architect review of #361's plan, approve with changes;
+the owner approved the plan at the plan gate: one PR, v0.3.1's promotion as its last commit, strict
+brand-section naming, nested quotes a finding).
+
+**Context.** D065 §6 left section scoping, prose-link exclusivity and the committed-post refs check
+to #361; the owner's 2026-12-11 hand-off (D066 §4) added citation coverage after rendering and
+quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
+
+**Decision (as reviewed).**
+1. `claims.check_draft` gains a view-4 mode switched on by caller-injected tag lines (no
+   `render` import in claims: changes imports claims, render imports changes). The I/O-free order
+   of `digest_issue.py check` becomes one pure function #335 reuses.
+2. Brand sections come from one parser in `refs`: the region between `## What the news said` and
+   `## Sources`, split only at generated brand headings; any other heading there, text before the
+   first brand heading, or a missing, repeated or out-of-order heading is a finding (fails closed).
+3. In brand B's section: the tag line equals the pack's; a quote passes only on an excerpt stored
+   under B that names B (strict, the section brand); a citation of an article not labeled for B, or
+   of a positive-item key, is a finding; every prose unit ends with a citation token. Only a
+   unit's tail is read: a sentence-level rule, probed on the ten v0.3.x working copies, flagged
+   the multi-sentence segments the model cites with one token, so a sentence the owner inserts
+   before a later token counts as that token's and is the 6b reader's and the owner's to read.
+   Inline Markdown links and citation-like non-tokens (`[^…]`, `[n]`) in view-4 prose are findings.
+4. Brand chart markers must sit in their brand's section (`charts.check_charts`, `CHART`).
+5. A quote holding a quotation of its own (opening-shape single quote, inner double-quote-like mark)
+   is a finding in every view; a closing-shape single quote alone is read as an apostrophe (a plural
+   possessive looks the same). An excerpt's attribution is caught through its inner quote marks; one
+   with none is the 6b reader's.
+6. Committed digest posts are `refs.verify`'d (view 4) or `refs.markers`'d (other views) in
+   `tests/test_posts_frontmatter.py`; the quote check on committed posts stays #335's.
+7. Kramdown survival is shown by a probe on the site's pinned stack (kramdown 2.5.2,
+   kramdown-parser-gfm 1.1.0, `input: GFM`): tokens and their anchors, brand heading ids, the
+   brand row, Sources ids and the tag line's emphasis survive, and a title holding `_`, `*` or
+   `[^1]` is read as text, not footnote or emphasis. A full site build is #342.
+8. v0.3.1's promotion is the PR's last, separate commit, decided by the owner on the new check's
+   output on its five drafts at the final head. Production does not mean publishable: #365, #370,
+   #342 and #335 still block the first view-4 post.

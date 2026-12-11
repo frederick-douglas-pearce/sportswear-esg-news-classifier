@@ -152,7 +152,9 @@ input file, a database error under `--context`): show the owner the message. The
 - **quotes** not verbatim, word for word and in order, in an excerpt of an article their paragraph
   links (`unmatched`); that match only an article the paragraph does not link
   (`not_in_linked_article`); or where no matching excerpt names, under its stored brand, a brand
-  the paragraph also names (`excerpt_does_not_name_brand`);
+  the paragraph also names (`excerpt_does_not_name_brand`), in a view-4 brand section the
+  section's brand (`excerpt_does_not_name_section_brand`); and a quote that holds a quotation of its
+  own, in every view: cut it to the speaker's words;
 - **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
   not account for (straight double quotes that do not read as alternating opening and closing
   marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
@@ -172,9 +174,14 @@ input file, a database error under `--context`): show the owner the message. The
   pack does not hold, or is not numbered in order of first citation, and a Sources list or brand row
   that is missing or differs from what `digest_issue.py refs --write` writes. After any edit that
   adds, moves or removes a citation, run `refs --write` (below) before re-checking. A token's
-  articles count as the paragraph's links for the quote rules. Whether a brand's section cites only
-  that brand's articles is not checked yet (#361): 6b reads it. `check` refuses a raw view-4 draft
+  articles count as the paragraph's links for the quote rules. `check` refuses a raw view-4 draft
   (render it first).
+- **brand sections** (`SECTION`, view 4 only, #361, D067): a heading or rule the owner added inside
+  the brand sections, a missing or out-of-order brand heading, a tag line that differs from the
+  pack's labels, a paragraph with text after its last citation token, a citation of an article not
+  labeled for the section's brand, an inline link, and citation-like text that is not a token. A
+  brand chart outside its brand's section is a `CHART` finding. Only a paragraph's tail is read for
+  citations: a sentence added before a later token is 6b's to read.
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
@@ -326,7 +333,8 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
    missing chart or one that differs from the pack, `REFS` for citations `refs --write` would
-   change, and `PLACEHOLDER` for a render-step comment left in.
+   change, `SECTION` for an edit that left brand-section text uncited or broke the sections, and
+   `PLACEHOLDER` for a render-step comment left in.
 8. The owner checks every claim against the pack, the card's figures included, and sets
    `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
    their captions.

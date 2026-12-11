@@ -28,6 +28,10 @@ blocks is not prose: a token there is neither numbered nor listed. Third-party t
 are HTML-escaped and their braces written as entities, so nothing in a generated block reaches
 Liquid (D058).
 
+``sections`` reads the brand sections a view-4 post holds, between ``## What the news said`` and
+``## Sources``, split only at generated brand headings, and reports any structure that would let
+prose leave a section unchecked (#361, D067); ``section_at`` names the section a line is in.
+
 ``placeholders`` finds the render step's two comments a post must not keep: the working headline
 and the owner-note scaffold.
 
@@ -58,6 +62,15 @@ _CHART_CLOSE = "<!-- /digest-chart -->"
 SCROLL_MARGIN_PX = 66  # the site's fixed navbar, so a jumped-to source is not hidden under it
 NAV_LABEL = "Brands in this issue"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+# The headings that bound the brand sections (render writes both, once each)
+NEWS_HEADING = "## What the news said"
+SOURCES_HEADING = "## Sources"
+# A line kramdown renders as a heading or a rule: ATX, a setext underline, a thematic break (one
+# looks like the other), or an HTML heading anywhere on the line
+_ANY_HEADING = re.compile(
+    r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$|-+[ \t]*$|(?:[-*_][ \t]*){3,}$)|<h[1-6][\s>]", re.IGNORECASE
+)
 
 HEADLINE_PLACEHOLDER = "<!-- HEADLINE:"
 OWNER_NOTE_PLACEHOLDER = "<!-- OWNER NOTE"
@@ -289,6 +302,86 @@ def prose_tokens(text: str) -> tuple[list[re.Match], list[str]]:
             line = text.count("\n", 0, m.start()) + 1
             findings.append(f"line {line}: citation markup that is not a well-formed token")
     return tokens, findings
+
+
+@dataclass(frozen=True)
+class Section:
+    brand: str
+    heading_line: int  # 1-based line of the brand's generated heading
+    end_line: int  # 1-based last line of the section (the line before the next heading or Sources)
+
+
+def _frontmatter_lines(lines: list[str]) -> int:
+    """How many leading lines a ``---`` frontmatter block takes (0 when there is none)."""
+    if lines and lines[0] == "---":
+        for i in range(1, len(lines)):
+            if lines[i] == "---":
+                return i + 1
+    return 0
+
+
+def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Section], list[str]]:
+    """The brand sections of a view-4 file and findings on their structure (#361, D067).
+
+    The sections are the region between the ``## What the news said`` and ``## Sources`` lines
+    (each exactly once, in that order), split only at generated brand headings
+    (``brand_heading`` of a brand the pack's articles name, the whole line). Text in a comment,
+    chart block or refs/nav block is not read. Fails closed, so an edit cannot move prose out of
+    a section unreported: any other heading line in the region (ATX, a setext underline, which a
+    thematic break also matches, or an HTML heading), text before the first brand heading, a
+    brand heading without a blank line on each side, and a window brand's heading missing,
+    repeated or out of alphabetical order are findings, as is a heading for a brand not in the
+    window."""
+    lines = text.split("\n")
+    starts = _line_starts(text)
+    skip = not_prose(text)
+    first = _frontmatter_lines(lines)
+    prose = [i >= first and not _inside(starts[i], skip) for i in range(len(lines))]
+    findings: list[str] = []
+    news = [i for i, line in enumerate(lines) if prose[i] and line == NEWS_HEADING]
+    sources = [i for i, line in enumerate(lines) if prose[i] and line == SOURCES_HEADING]
+    for heading, found in ((NEWS_HEADING, news), (SOURCES_HEADING, sources)):
+        if len(found) != 1:
+            findings.append(f"the {heading!r} heading appears {len(found)} times; the brand sections need it once")
+    if len(news) != 1 or len(sources) != 1 or news[0] > sources[0]:
+        if len(news) == 1 and len(sources) == 1:
+            findings.append(f"the {SOURCES_HEADING!r} heading comes before {NEWS_HEADING!r}")
+        return [], findings
+    window = window_brands(pack, trend_days)
+    by_line = {brand_heading(b): b for b in article_brands(pack)}
+    found: list[tuple[str, int]] = []
+    for i in range(news[0] + 1, sources[0]):
+        line = lines[i]
+        if not prose[i]:
+            continue
+        number = i + 1
+        if line in by_line:
+            brand = by_line[line]
+            found.append((brand, i))
+            if brand not in window:
+                findings.append(f"line {number}: a heading for {brand}, which is not a window brand")
+            if lines[i - 1].strip() or (i + 1 < len(lines) and lines[i + 1].strip()):
+                findings.append(f"line {number}: the {brand} heading needs a blank line before and after it")
+        elif _ANY_HEADING.search(line):
+            findings.append(f"line {number}: a heading or rule inside the brand sections that is not a generated brand heading")
+        elif line.strip() and not found:
+            findings.append(f"line {number}: text before the first brand heading")
+    headings = [brand for brand, _ in found]
+    if headings != window:
+        findings.append(f"brand headings {headings} are not the window brands in order {window}")
+    out = []
+    for n, (brand, i) in enumerate(found):
+        end = found[n + 1][1] if n + 1 < len(found) else sources[0]
+        out.append(Section(brand, i + 1, end))
+    return out, findings
+
+
+def section_at(found: list[Section], line: int) -> str | None:
+    """The brand whose section holds 1-based ``line``, or None."""
+    for section in found:
+        if section.heading_line < line <= section.end_line:
+            return section.brand
+    return None
 
 
 def citation_order(tokens: list[re.Match]) -> list[str]:

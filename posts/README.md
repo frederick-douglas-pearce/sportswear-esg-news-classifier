@@ -263,8 +263,35 @@ the charts. A token in an HTML comment or inside a generated block is not a cita
 check` reports (`REFS`) a malformed token, a key the pack does not hold, numbers out of order and a
 block that differs from what `refs --write` writes, and blanks both blocks before the quote check,
 which counts a token's articles as its paragraph's links. These blocks belong to view-4 posts only:
-on an earlier version's file `check` reports a refs or nav marker and any citation token, and blanks nothing. Checking that each brand's section cites
-only that brand's articles, and committed posts in the test suite, are #361's.
+on an earlier version's file `check` reports a refs or nav marker and any citation token, and blanks nothing.
+
+**Brand sections (#361, D067).** On a view-4 file `check` reads the region between
+`## What the news said` and `## Sources` (each exactly once, in that order) as the brand sections,
+split only at the generated brand headings, and reports (`SECTION`):
+
+- any other heading or rule line in the region (`#`, a setext underline, a thematic break, an HTML
+  heading), text before the first brand heading, a brand heading without a blank line on each side,
+  and window brand headings missing, repeated or out of alphabetical order. An added heading never
+  ends a section: the text after it is still checked as the brand's;
+- a tag line (the first paragraph after a brand heading) that differs from what the pack's labels
+  give;
+- a paragraph or list item whose text after its last citation token holds a letter or digit, or that
+  has no token. Only the tail is read: a sentence inserted before a later token counts as that
+  token's, so the claim-check reader reads what an edit adds;
+- a token citing an article not labeled for the section's brand, or a positive item's key;
+- a quote whose matching excerpt is not stored under the section's brand naming it (in a section,
+  the brand is the section's, not a brand the paragraph names);
+- anywhere in the file, an inline link (the Sources list holds the only links) and citation-like text
+  that is not a token (`[^1]`, `[3]`).
+
+Each brand chart must sit in its brand's section (`CHART`). In every view a quote that holds a
+quotation of its own (an opening single quote or an inner double quote: an excerpt's own quotation
+or its attribution) is reported, for the owner to cut it to the speaker's words.
+`tests/test_posts_frontmatter.py` checks committed digest posts' citations and brand-section
+structure against their committed packs (a token on an earlier view fails), and their charts'
+placement; the quote check on committed posts is #335's. The markup renders as written under the
+site's kramdown (2.5.2, GFM input): tokens, ids and the tag line's emphasis survive, and nothing is
+read as a footnote.
 
 The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the
 model's working headline, and the `<!-- OWNER NOTE … -->` scaffold. `check` on a post and

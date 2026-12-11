@@ -27,8 +27,20 @@ links, and the token and a generated brand heading (exactly ``refs.brand_heading
 pack's articles are labeled for; any other heading is prose) are blanked before quotes are paired
 and residue is looked for. On a view-4 file the caller excises the Sources and brand blocks
 (``refs.excise``) after ``refs.verify`` has compared them with what code writes; on any other file
-it reports their markers and any citation token instead (``refs.markers``). Whether a paragraph cites only its own brand's articles, and
-the numbering, are #361's and ``refs.verify``'s.
+it reports their markers and any citation token instead (``refs.markers``); the numbering is
+``refs.verify``'s.
+
+On a view-4 file the caller also passes the tag lines code writes (``check_draft``'s
+``tag_lines``), and the brand sections are read (#361, D067): each section's tag line equals the
+pack's, every later paragraph ends with a citation token, a token cites only articles labeled for
+the section's brand, and a quote there passes only on an excerpt stored under that brand that names
+it. Inline links and citation-like text that is not a token (``[^1]``, ``[3]``) are reported
+anywhere in a view-4 file. Coverage reads the text after a paragraph's last token: a sentence the
+owner inserts before a later token counts as that token's (a sentence rule would flag the
+multi-sentence segments the model cites with one token). In every view a quote that holds a
+quotation of its own (an opening-shape single quote or an inner double-quote-like mark: an
+excerpt's own quotation and its attribution) is a finding, for the owner to cut down to the
+speaker's words; a closing-shape single quote alone is read as an apostrophe.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
@@ -72,7 +84,8 @@ SHORT = "short_unchecked"
 NOT_NAMING = "excerpt_does_not_name_brand"
 OTHER_ARTICLE = "not_in_linked_article"
 UNMATCHED = "unmatched"
-FINDING_STATUSES = (NOT_NAMING, OTHER_ARTICLE, UNMATCHED)
+NOT_NAMING_SECTION = "excerpt_does_not_name_section_brand"
+FINDING_STATUSES = (NOT_NAMING, NOT_NAMING_SECTION, OTHER_ARTICLE, UNMATCHED)
 
 _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
 _CURLY = re.compile(r"“([^“”]*)”")
@@ -101,6 +114,14 @@ _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # repository, not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*(?:\*Methods\.\*|_Methods\._)", re.MULTILINE)
 UNPARSED = "unparsed"
+# A quotation inside a quote (#361, D067): a left single quote, a straight or right single quote in
+# opening position (the quote's start, or after whitespace or an opening bracket or dash, followed
+# by a letter), or any double-quote-like mark. A closing-shape single quote alone is not one: it is
+# as often a plural possessive ("workers' rights").
+_NESTED = re.compile(r"‘|(?:^|(?<=[\s(\[—–-]))['’](?=[^\W\d_])|[\"“”«»„‟＂]")
+# Citation-like text that is not a citation token, in view-4 prose (#361): a kramdown footnote
+# reference and a bracketed number or list of numbers.
+_FAKE_CITATION = re.compile(r"\[\^[^\]]*\]|\[\d+(?:\s*[,–-]\s*\d+)*\]")
 # What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
 # kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
 # whitespace-control forms ("{{-", "{%-") share the prefix.
@@ -199,10 +220,12 @@ class QuoteResult:
     paragraph: int  # 1-based index of the paragraph (or list item) the quote sits in
     status: str
     matches: tuple[ExcerptMatch, ...] = ()
+    section: str | None = None  # the brand section the quote sits in (view 4), else None
+    nested: bool = False  # the quote holds a quotation of its own (_NESTED)
 
     @property
     def is_finding(self) -> bool:
-        return self.status in FINDING_STATUSES
+        return self.status in FINDING_STATUSES or self.nested
 
 
 @dataclass(frozen=True)
@@ -226,6 +249,8 @@ class DraftCheck:
     quotes: list[QuoteResult] = field(default_factory=list)
     unparsed: list[Unparsed] = field(default_factory=list)
     jekyll_syntax: list[JekyllSyntax] = field(default_factory=list)
+    # View 4 only (#361, D067): brand-section findings, each "para <n>: <what>" or a structure line
+    sections: list[str] = field(default_factory=list)
 
     @property
     def findings(self) -> list[QuoteResult]:
@@ -235,6 +260,7 @@ class DraftCheck:
     def clean(self) -> bool:
         return (
             not self.unknown_links and not self.findings and not self.unparsed and not self.jekyll_syntax
+            and not self.sections
         )
 
 
@@ -376,28 +402,90 @@ def jekyll_syntax(text: str) -> list[JekyllSyntax]:
     return found
 
 
-def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
-    """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
+def check_draft(
+    text: str, pack: dict[str, Any], tag_lines: dict[str, str] | None = None
+) -> DraftCheck:
+    """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring.
+
+    ``tag_lines`` (brand to the tag line code writes under its heading) switches on the view-4
+    rules (#361, D067); the caller builds it, so this module imports no renderer. Units are read
+    in order: a ``## What the news said`` line opens the brand sections, a generated brand
+    heading starts that brand's section, and ``## Sources`` closes them. Any other heading inside
+    them leaves the current section in force (``refs.sections`` reports it), so no edit moves
+    prose out of a section unchecked. In brand B's section:
+
+    - the first unit after the heading must equal ``tag_lines[B]``;
+    - every later unit must end with a citation token (text with a letter or digit after the
+      last token, or no token at all, is reported): the post-side reading of ``render``'s
+      refusal of an uncited segment (D066 section 4);
+    - a token citing a key whose article is not labeled for B, or a positive-item key, is
+      reported;
+    - a quote passes only on an excerpt stored under B that names B (the section stands in for
+      "the paragraph names").
+
+    Anywhere in a view-4 file an inline Markdown link (the Sources list holds the only external
+    links, D065 section 5) and citation-like text that is not a token (``[^1]``, ``[3]``) are
+    reported. Outside the brand sections (the owner's note) today's rules hold."""
     articles, known = _index(pack)
     keys = refs.citation_keys(pack)
     headings = refs.brand_headings(pack)
+    heading_brand = {refs.brand_heading(b): b for b in refs.article_brands(pack)}
+    view4 = tag_lines is not None
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
     body = strip_frontmatter_and_footer(text)
     # Only the last footer is code's; an earlier one is the model imitating it
     result.unparsed += [
         Unparsed(0, "---  *Methods.*", "a methods footer before the last one") for _ in _FOOTER.finditer(body)
     ]
+    in_region, section, expect_tag = False, None, False
     for number, unit in enumerate(units(body), start=1):
+        if view4:
+            # Section state, line by line: a heading line opens, moves or closes it
+            rest = []
+            for line in unit.split("\n"):
+                if line == refs.NEWS_HEADING:
+                    in_region, section = True, None
+                elif line == refs.SOURCES_HEADING:
+                    in_region, section = False, None
+                elif in_region and line in heading_brand:
+                    section, expect_tag = heading_brand[line], True
+                else:
+                    rest.append(line)
+            own = "\n".join(rest)
+            if section is not None and own.strip():
+                if expect_tag:
+                    expect_tag = False
+                    if own.strip() != tag_lines.get(section):
+                        result.sections.append(f"para {number}: the {section} tag line differs from the pack's labels")
+                else:
+                    tokens_here = list(refs.TOKEN.finditer(own))
+                    tail = own[tokens_here[-1].end():] if tokens_here else own
+                    if any(c.isalnum() for c in tail):
+                        result.sections.append(
+                            f"para {number}: text in the {section} section cites no article: {tail.strip()[:60]!r}"
+                        )
         links = list(_LINK.finditer(unit))
         urls = [m.group(1) for m in links]
         for url in urls:
             if url not in known and url not in result.unknown_links:
                 result.unknown_links.append(url)
+        if view4 and links:
+            result.sections += [
+                f"para {number}: an inline link in prose (the Sources list holds the only links): {m.group(0)[:80]}"
+                for m in links
+            ]
         cite_tokens = list(refs.TOKEN.finditer(unit))
         cited = [k for m in cite_tokens for k in refs.token_keys(m)]
         for key in cited:
             if key not in keys and f"citation {key}" not in result.unknown_links:
                 result.unknown_links.append(f"citation {key}")
+        if view4 and section is not None:
+            for key in dict.fromkeys(cited):
+                article = articles.get(keys[key]["url"]) if key in keys else None
+                if key in keys and (article is None or section not in (article.get("brands") or {})):
+                    result.sections.append(
+                        f"para {number}: the {section} section cites {key}, an article not labeled for {section}"
+                    )
         urls += [keys[k]["url"] for k in cited if k in keys]
         # Link targets, citation tokens and generated headings are masked before quotes are paired,
         # so a quote mark in a URL or an attribute pairs nothing
@@ -405,6 +493,11 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
         url_spans += [(m.start(), m.end()) for m in cite_tokens]
         url_spans += [(m.start(), m.end()) for m in headings.finditer(unit)]
         without_urls = _mask(unit, url_spans)
+        if view4:
+            result.sections += [
+                f"para {number}: citation-like text that is not a citation token: {m.group(0)}"
+                for m in _FAKE_CITATION.finditer(without_urls)
+            ]
         prose = without_urls
         linked = [articles[u] for u in dict.fromkeys(urls) if u in articles]
         spans, problems = _quotes(without_urls)
@@ -414,10 +507,15 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
             words = len(quoted.split())
             if not segments:
                 continue
+            nested = bool(_NESTED.search(quoted))
             here = [m for a in linked for m in _matches(segments, a, prose)]
             if here:
-                status = OK if any(m.passes for m in here) else NOT_NAMING
-                result.quotes.append(QuoteResult(quoted, words, number, status, tuple(here)))
+                if section is not None:
+                    passes = any(m.brand == section and m.excerpt_names is not None for m in here)
+                    status = OK if passes else NOT_NAMING_SECTION
+                else:
+                    status = OK if any(m.passes for m in here) else NOT_NAMING
+                result.quotes.append(QuoteResult(quoted, words, number, status, tuple(here), section, nested))
                 continue
             elsewhere = [
                 m for a in articles.values() if a not in linked for m in _matches(segments, a, prose)
@@ -428,7 +526,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
                 status = SHORT
             else:
                 status = UNMATCHED
-            result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere)))
+            result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere), section, nested))
         # Link-like residue on the paragraph with only verified-form link targets blanked, so a
         # URL, tag or entity inside a quote or link text is still seen; always run.
         result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)
@@ -441,6 +539,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
 
 _STATUS_TEXT = {
     NOT_NAMING: "no matching excerpt names, under its stored brand, a brand the paragraph also names",
+    NOT_NAMING_SECTION: "no matching excerpt stored under the section's brand names it",
     OTHER_ARTICLE: "matched only in an article the paragraph does not link",
     UNMATCHED: "not verbatim in any excerpt",
 }
@@ -452,12 +551,21 @@ def render_report(check: DraftCheck) -> str:
     findings = check.findings
     lines.append(
         f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s), "
-        f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax"
+        f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax, "
+        f"{len(check.sections)} section"
     )
     for url in check.unknown_links:
         lines.append(f"  LINK not in the pack: {url}")
     for quote in findings:
-        lines.append(f"  QUOTE (para {quote.paragraph}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
+        where = f"para {quote.paragraph}" + (f", {quote.section} section" if quote.section else "")
+        if quote.status in FINDING_STATUSES:
+            lines.append(f"  QUOTE ({where}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
+        if quote.nested:
+            lines.append(
+                f"  QUOTE ({where}) holds a quotation of its own; cut it to the speaker's words: \"{quote.text}\""
+            )
+    for item in check.sections:
+        lines.append(f"  SECTION {item}")
     for item in check.unparsed:
         lines.append(f"  UNPARSED (para {item.paragraph}) {item.reason}: {item.text}")
     for hit in check.jekyll_syntax:
@@ -469,9 +577,13 @@ def render_report(check: DraftCheck) -> str:
     for i, quote in enumerate(check.quotes, start=1):
         lines.append(f"  [{i}] para {quote.paragraph}, {quote.words} words, {quote.status}: \"{quote.text}\"")
         for m in quote.matches:
+            named = (
+                f"section: {quote.section}" if quote.section
+                else f"paragraph names brand: {m.prose_names or 'NO'}"
+            )
             lines.append(
                 f"      {m.brand} / {m.category} / {m.sentiment}; excerpt names brand: "
-                f"{m.excerpt_names or 'NO'}; paragraph names brand: {m.prose_names or 'NO'}"
+                f"{m.excerpt_names or 'NO'}; {named}"
             )
             lines.append(f"      excerpt: {m.excerpt}")
             lines.append(f"      article: {m.url}")
