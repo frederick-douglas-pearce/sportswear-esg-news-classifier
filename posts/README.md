@@ -290,7 +290,9 @@ take its line ranges. `check` reports (`SECTION`):
 - a line indented as a code block;
 - in the body above the methods footer, an inline link (the Sources list holds the only article
   links), citation-like text that is not a token (`[^1]`, `[3]`, `[ 3 ]`, `［3］`, `[a4]`; `(3)`, `³`
-  and `^3` are left to the reader), a backtick and a tilde fence (code shows a token as text). Text after
+  and `^3` are left to the reader), a backtick and three tildes in a row (a fence at any indent or
+  after a list marker; code shows a token as text). An indented code block outside the brand
+  sections is not read yet (#335). Text after
   the methods footer is not read yet: checking the footer and the layout after `## Sources` is
   #335's.
 

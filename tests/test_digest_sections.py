@@ -296,6 +296,21 @@ class TestSectionRules:
         text = edit(post(), NIKE_PARA, "Nike was charged with fraud.\n" + fence + "\n" + NIKE_PARA + "\n~~~")
         assert has(section_findings(text), "a code fence (a code block shows a citation as text)")
 
+    def test_a_tilde_fence_after_a_list_marker_in_the_owner_note(self):
+        # Round 3 (r3.recheck.1): three tildes are a finding anywhere, as a backtick is
+        note = "-   ~~~\n    A note." + refs.token(["a4"], {"a4": 3}) + "\n    ~~~\n\n"
+        text, _ = refs.fill(edit(post(), "## What the news said\n", note + "## What the news said\n"), v4_pack(), DAYS)
+        assert has(section_findings(text), "a code fence (a code block shows a citation as text)")
+
+    def test_three_tildes_mid_line_are_reported(self):
+        text = edit(post(), NIKE_PARA, "Nike ~~~ funded community courts." + refs.token(["a4"], {"a4": 3}))
+        assert has(section_findings(text), "a code fence")
+
+    @pytest.mark.parametrize("tildes", ["about ~5% of sales", "a ~~struck~~ word"])
+    def test_fewer_tildes_are_not_a_fence(self, tildes):
+        text = edit(post(), NIKE_PARA, f"Nike funded {tildes}." + refs.token(["a4"], {"a4": 3}))
+        assert not has(section_findings(text), "a code fence")
+
     def test_an_indented_line_in_a_section_is_reported(self):
         text = edit(post(), NIKE_PARA, "    " + NIKE_PARA)
         assert has(section_findings(text), "an indented line in the Nike section (a code block)")

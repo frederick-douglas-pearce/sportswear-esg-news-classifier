@@ -180,7 +180,7 @@ input file, a database error under `--context`): show the owner the message. The
   there, a tag line that differs from the pack's labels, a paragraph with text after its last
   citation token, a citation of an article not labeled for the section's brand, an indented code
   line, and above the methods footer an inline link, citation-like text that is not a token, a
-  backtick and a tilde fence. A brand chart outside its brand's section is a `CHART` finding. Only a paragraph's tail
+  backtick and three tildes in a row (a code fence). A brand chart outside its brand's section is a `CHART` finding. Only a paragraph's tail
   is read for citations: a sentence added before a later token counts as cited, and the owner's
   step-8 read of the post PR covers it.
 

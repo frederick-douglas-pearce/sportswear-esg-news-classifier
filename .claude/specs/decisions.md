@@ -4636,8 +4636,7 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    `## Sources` (each with a blank line on each side), split only at generated brand headings. The
    claim check takes its line ranges (a unit is in the section holding its first line that is
    not a generated brand heading or a bounding heading; blank lines are kramdown's, `refs.blank`;
-   comments
-   are replaced by the line breaks they held so lines keep their place; lines split on `\n` alone
+   comments are replaced by the line breaks they held so lines keep their place; lines split on `\n` alone
    and a lone carriage return is one), and so does the chart check. A first version re-derived the
    sections in the claim check, and edits that the two readers read differently passed
    unreported. Any other heading there (also after list markers), text before the first brand
@@ -4655,7 +4654,8 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    read of the post PR covers it (owner, who accepted the gap knowing the humanizer pass rewrites
    sentences there). A line indented as a code block in a section, and, above the methods footer,
    inline Markdown links, citation-like non-tokens (`[^…]`, `[n]`, `[ n ]`, fullwidth brackets,
-   `[a4]`), backticks and tilde fences in view-4 prose are findings; `(3)`, `³` and `^3` are left to the reader
+   `[a4]`), backticks and three tildes in a row (a fence at any indent or after a container
+   marker) in view-4 prose are findings; an indented code block outside the sections is #335's; `(3)`, `³` and `^3` are left to the reader
    (units and figures in news text). The footer and the layout after `## Sources` are not read
    yet: #335.
 4. Brand chart markers must sit in their brand's section (`charts.check_charts`, `CHART`).

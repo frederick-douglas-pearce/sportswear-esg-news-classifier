@@ -36,8 +36,8 @@ reader of the sections, #361, D067): each section's tag line equals the pack's, 
 paragraph ends with a citation token, a token cites only articles labeled for the section's brand,
 a quote there passes only on an excerpt stored under that brand that names it, and a line indented
 as a code block is reported. In a view-4 body above the methods footer, inline links,
-citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``), backticks and tilde fences
-are reported;
+citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``), backticks and three tildes in
+a row are reported;
 what follows the last footer is not read (its check is #335's). Coverage reads the text after a
 paragraph's last token: a sentence inserted before a later token counts as that token's (a
 sentence rule would flag the multi-sentence segments the model cites with one token), so the
@@ -133,10 +133,11 @@ _NESTED = re.compile(r"‘|['’]{2}|(?:^|(?<=[\s(\[—–-]))['’](?=[^\W\d_])
 _FAKE_CITATION = re.compile(
     r"\[\^[^\]]*\]|[\[［]\s*\d+(?:\s*[,–-]\s*\d+)*\s*[\]］]|\[\s*[ap][1-9][0-9]*\s*\]"
 )
-# A code span or an indented code block, in which kramdown shows a citation token as text, and a
-# tilde fence (a backtick fence is reported with the backtick)
+# A code span or an indented code block, in which kramdown shows a citation token as text, and
+# three tildes in a row: a fence at any indent or after any container marker, read anywhere, as a
+# backtick is (a backtick fence is reported with the backtick; one or two tildes are not a fence)
 _INDENTED = re.compile(r"^(?: {4}|\t)")
-_TILDE_FENCE = re.compile(r"^ {0,3}~{3,}", re.MULTILINE)
+_TILDE_FENCE = re.compile(r"~{3}")
 # What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
 # kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
 # whitespace-control forms ("{{-", "{%-") share the prefix.
@@ -464,8 +465,8 @@ def check_draft(
 
     In a view-4 file's body above the methods footer an inline Markdown link (the Sources list
     holds the only article links, D065 section 5), citation-like text that is not a token
-    (``[^1]``, ``[3]``, ``[a4]``), a backtick and a tilde fence (code shows a token as text) are
-    reported. Outside the brand sections (the owner's note) the other rules hold."""
+    (``[^1]``, ``[3]``, ``[a4]``), a backtick and three tildes in a row (a fence at any indent or
+    after any container marker; code shows a token as text) are reported. Outside the brand sections (the owner's note) the other rules hold."""
     if (tag_lines is None) != (sections is None):
         raise ValueError("check_draft takes tag_lines and sections together (view 4) or neither")
     articles, known = _index(pack)
