@@ -1,7 +1,7 @@
 {
   "prompt_type": "esg_digest",
   "description": "Drafts one issue of the Sportswear Sustainability Review from its data pack (#312). The model and its parameters are pinned in each version's config.json, not here.",
-  "production": "v0.2.3",
+  "production": "v0.3.1",
   "versions": {
     "v0.1.0": {
       "created_at": "2026-12-04T00:00:00Z",
@@ -42,10 +42,10 @@
     "v0.2.3": {
       "created_at": "2026-12-05T00:00:00Z",
       "commit_message": "Tighten v0.2.2 after its back-issue claim check (#331, D057)",
-      "description": "v0.2.2 with rules against what its back-issue claim check found: no phrase of three or more words reused from an excerpt that does not name its brand, link addresses copied exactly even when cut off, every label sentence naming its brand, and an ellipsis only on a quote stopped early. View 3, same model and settings.",
+      "description": "v0.2.2 with rules against what its back-issue claim check found: no phrase of three or more words reused from an excerpt that does not name its brand, link addresses copied exactly even when cut off, every label sentence naming its brand, and an ellipsis only on a quote stopped early. View 3, same model and settings. Superseded by v0.3.1, promoted under #361 (D067).",
       "tags": {
         "author": "system",
-        "status": "production"
+        "status": "superseded"
       }
     },
     "v0.3.0": {
@@ -60,10 +60,10 @@
     "v0.3.1": {
       "created_at": "2026-12-10T00:00:00Z",
       "commit_message": "Tighten v0.3.0 after its back-issue eval (#360 PR2)",
-      "description": "v0.3.0 with rules against what its five-draft eval found: no article, report or transcript as a sentence's subject, attribution kept when the text makes it to a person or an organization, and articles that disagree on a detail given version by version, each with its own citation; no added place, date, organization name or link between stories; the text's qualifiers, scope, venue and verbs kept; facts only text that does not name the brand states are left out or kept with that text's subject; quotes hold only the speaker's words, never an excerpt's own attribution or nested quotation marks; the three-word reuse ban covers descriptions and ledes that do not name the brand; a headline with no brand, product or person that identifies one, and no word on the volume of news; American English spelling. Same view, reply schema, model and settings. Candidate: promotion is #361's.",
+      "description": "v0.3.0 with rules against what its five-draft eval found: no article, report or transcript as a sentence's subject, attribution kept when the text makes it to a person or an organization, and articles that disagree on a detail given version by version, each with its own citation; no added place, date, organization name or link between stories; the text's qualifiers, scope, venue and verbs kept; facts only text that does not name the brand states are left out or kept with that text's subject; quotes hold only the speaker's words, never an excerpt's own attribution or nested quotation marks; the three-word reuse ban covers descriptions and ledes that do not name the brand; a headline with no brand, product or person that identifies one, and no word on the volume of news; American English spelling. Same view, reply schema, model and settings. Promoted to production by the owner under #361 on the brand-section claim check's run over its five drafts (D067).",
       "tags": {
         "author": "system",
-        "status": "candidate"
+        "status": "production"
       }
     }
   }

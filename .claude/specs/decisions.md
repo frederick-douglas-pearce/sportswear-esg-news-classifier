@@ -4470,7 +4470,7 @@ stays independent of it.
 changes; the owner approved the plan at the plan gate with the decisions below). v0.3.0 is a
 **candidate**: promotion is #361's, once the claim check resolves numbered references on the
 v0.3.0 drafts (#360 and #361 amended 2026-12-10). *(Amended by D066: v0.3.0 is superseded, never
-promoted; #361 evaluates v0.3.1.)*
+promoted; #361 evaluates v0.3.1. Amended by D067: v0.3.1 is production.)*
 
 **Context.** D062 fixed the digest's reader-facing structure and left four questions to the
 implementing issues, two of them #360's: what the prompt reads beyond the excerpts, and the citation
@@ -4564,7 +4564,7 @@ output, like a chart change (D064), re-renders the committed posts' blocks or ve
 **Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 drafts and the v0.3.1
 pass's findings, and again on PR #368's review scope ruling; no plan-informing architect pass:
 v0.3.1 changes only v0.3.0's system prompt, within the plan #360's architect reviews approved,
-D065).
+D065). *(Amended by D067: the owner promoted v0.3.1 to production; its §5 known defects stand.)*
 
 **Context.** D065 left v0.3.0 a candidate to be evaluated on the back-issue windows and the first
 issue's. Its drafts, checked by `digest_issue.py check` and a fresh reader each, fell short in
@@ -4649,6 +4649,11 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
    kramdown-parser-gfm 1.1.0, `input: GFM`): tokens and their anchors, brand heading ids, the
    brand row, Sources ids and the tag line's emphasis survive, and a title holding `_`, `*` or
    `[^1]` is read as text, not footnote or emphasis. A full site build is #342.
-8. v0.3.1's promotion is the PR's last, separate commit, decided by the owner on the new check's
-   output on its five drafts at the final head. Production does not mean publishable: #365, #370,
-   #342 and #335 still block the first view-4 post.
+8. **v0.3.1 is production** (owner, 2026-12-11), promoted in the PR's last, separate commit on the
+   new check's output over its five drafts and v0.3.0's at commit `712d8de`: every draft resolves its
+   citations (no `REFS` or `CHART` finding), and each v0.3.1 draft has quote findings of the kinds
+   `check` catches and the owner removes in the post PR (D066 §2); the 10-22 working copy also has
+   one uncited segment, which `render` now refuses. v0.2.3 is superseded. D066 §5's known defects
+   stand (#369, #370). Production does not mean publishable: #365 (the OG card states trend rows a
+   v0.3.x post no longer states), #370, #342 and #335 still block the first view-4 post (#314).
+   Tests that draft from packs before schema 1.2, which view 4 refuses, name v0.2.3.

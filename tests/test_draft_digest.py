@@ -42,6 +42,9 @@ _spec.loader.exec_module(draft_digest)
 V0_1_0_SYSTEM_HASH = "5ee7d071bf4c"
 V0_1_0_USER_HASH = "f47357c6ab9b"
 NOW = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+# The last view-3 version. These tests build packs before schema 1.2, which view 4 (production
+# from v0.3.1, #361, D067) refuses, so they name it rather than draft under production.
+VIEW3 = "v0.2.3"
 
 
 def _response(text="## This fortnight in numbers\n\nBody.", stop_reason="end_turn", category=None):
@@ -70,6 +73,9 @@ def packs(tmp_path):
 
 
 def run(argv, client=None):
+    """draft_digest.main under VIEW3 unless the call names a version or regenerates a draft."""
+    if "--version" not in argv and "--from-draft" not in argv:
+        argv = [*argv, "--version", VIEW3]
     client = client or _client()
     code = draft_digest.main(argv, client_factory=lambda: client, now=NOW, credentials=lambda: True)
     return code, client
@@ -89,9 +95,9 @@ class TestPromptV010:
         for entry in registry["versions"].values():
             assert "model_recommendations" not in entry
 
-    def test_production_is_v0_2_3(self):
-        # Promoted by the owner after reading its back-issue drafts and their claim checks (#331, D057)
-        assert load_prompt().version == "v0.2.3"
+    def test_production_is_v0_3_1(self):
+        # Promoted by the owner on the brand-section claim check's run over its drafts (#361, D067)
+        assert load_prompt().version == "v0.3.1"
 
     def test_template_placeholders_are_the_declared_variables(self):
         prompt = load_prompt("v0.1.0")
@@ -103,7 +109,7 @@ class TestPromptV010:
 class TestBuildRequest:
     def test_request_reads_the_prompts_pinned_surface_not_constants(self):
         # A prompt pinning another model, max_tokens and effort must reach the request as is
-        base = load_prompt()
+        base = load_prompt(VIEW3)
         other = DigestPrompt(**{**base.__dict__, "model": "claude-haiku-5-5", "max_tokens": 1234, "effort": "low"})
         request = build_request(other, make_pack(), None, 90)
         assert (request["model"], request["max_tokens"]) == ("claude-haiku-5-5", 1234)
@@ -114,7 +120,7 @@ class TestBuildRequest:
         [("window_start", "window_end", "pack_json"), ("window_start", "window_end", "pack_json", "trend_changes_json", "extra")],
     )
     def test_declared_variables_must_be_exactly_the_supplied_ones(self, declared):
-        prompt = DigestPrompt(**{**load_prompt().__dict__, "user_variables": declared})
+        prompt = DigestPrompt(**{**load_prompt(VIEW3).__dict__, "user_variables": declared})
         with pytest.raises(DigestInputError, match="declares user variables"):
             build_request(prompt, make_pack(), None, 90)
 
@@ -131,7 +137,7 @@ class TestBuildRequest:
             load_prompt("v0.0.1", prompts_dir=tmp_path)
 
     def test_worst_case_is_the_full_output_bound(self):
-        request = build_request(load_prompt(), make_pack(), None, 90)
+        request = build_request(load_prompt(VIEW3), make_pack(), None, 90)
         chars = len(request["system"]) + len(request["messages"][0]["content"])
         assert worst_case_cost(request) == worst_case_call_cost_usd(chars, 0, 16000, "claude-sonnet-5-5")
         # Each extra output token is priced at the output rate ($10 per million on Sonnet 5.5)
@@ -139,7 +145,7 @@ class TestBuildRequest:
         assert worst_case_cost(more) - worst_case_cost(request) == pytest.approx(10000 * 10 / 1_000_000)
 
     def test_request_carries_the_pinned_surface_and_no_temperature(self):
-        request = build_request(load_prompt(), make_pack(), None, 90)
+        request = build_request(load_prompt(VIEW3), make_pack(), None, 90)
         assert request["model"] == "claude-sonnet-5-5"
         assert request["max_tokens"] == 16000
         assert request["extra_body"] == {"output_config": {"effort": "medium"}}
@@ -153,7 +159,7 @@ class TestBuildRequest:
         assert "2026-11-05 to 2026-11-18" in user
 
     def test_the_request_hash_is_stable_and_input_sensitive(self):
-        prompt = load_prompt()
+        prompt = load_prompt(VIEW3)
         a = request_sha256(build_request(prompt, make_pack(), None, 90))
         assert a == request_sha256(build_request(prompt, make_pack(), None, 90))
         assert a != request_sha256(build_request(prompt, make_pack(min_n=4), None, 90))
@@ -407,7 +413,7 @@ class TestRegeneration:
     def test_a_prompt_edited_in_place_is_refused(self, packs, tmp_path):
         draft, request = self.first_draft(packs, tmp_path)
         fields = read_frontmatter(draft.read_text())
-        prompt = load_prompt()
+        prompt = load_prompt(VIEW3)
         edited = type(prompt)(**{**prompt.__dict__, "system_hash": "000000000000"})
         pack = json.loads(packs[1].read_text())
         previous = json.loads(packs[0].read_text())
@@ -420,4 +426,4 @@ class TestRegeneration:
         pack = json.loads(packs[1].read_text())
         previous = json.loads(packs[0].read_text())
         with pytest.raises(DigestInputError, match="digest_request_sha256"):
-            check_regeneration(fields, load_prompt(), pack, previous, {**request, "max_tokens": 1})
+            check_regeneration(fields, load_prompt(VIEW3), pack, previous, {**request, "max_tokens": 1})

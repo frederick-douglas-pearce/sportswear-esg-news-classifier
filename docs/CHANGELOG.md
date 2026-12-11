@@ -4,6 +4,12 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-11: Digest prompt v0.3.1 is production (#361, D067)
+
+- The owner promoted **v0.3.1** on the brand-section claim check's run over its five drafts: every draft resolves its numbered references, and the quotes it still flags are removed in the post PR (D066 §2). v0.2.3 is superseded.
+- `scripts/draft_digest.py` without `--version` drafts under view 4, which needs a pack of schema 1.2 or later; tests that draft from earlier packs name v0.2.3.
+- Not yet publishable: #365 (OG card), #370 (unquoted copying), #342 (site build) and #335 (quote check on committed posts) still block the first view-4 post.
+
 ### 2026-12-11: The digest claim check reads brand sections (#361, D067)
 
 - **Brand sections** (`refs.sections`): a view-4 post's region between `## What the news said` and `## Sources`, split only at generated brand headings. Any other heading or rule there, text before the first brand heading, a brand heading without its blank lines, and window brand headings missing, repeated or out of order are reported; an added heading never ends a section.

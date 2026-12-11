@@ -6,7 +6,8 @@ config.json`); there is no override. The version's view (D054) decides what the 
 besides the pack, computed in code (`src/digest/changes.py`): the trend changes since the previous
 issue's pack (view 1, v0.1.0), the trend window's current levels (view 2, v0.2.0 and v0.2.1), or
 those levels with each excerpt marked by whether it names its brand (view 3, v0.2.2 to v0.2.3), or
-the window's articles by citation key and brand (view 4, v0.3.0, D065). The raw
+the window's articles by citation key and brand (view 4, v0.3.0 and v0.3.1, D065; v0.3.1 is
+production, #361, D067, and needs a pack of schema 1.2 or later). The raw
 draft goes to the gitignored `social/drafts/`, with upstream-only frontmatter recording the prompt
 version, model, both packs' `content_sha256` and the request's sha256. A truncated, refused or
 empty reply writes nothing. A view-4 version's reply is JSON constrained by its reply schema; the

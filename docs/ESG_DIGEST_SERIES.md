@@ -446,7 +446,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       items (D063 §4).
     - What the prompt reads beyond the excerpts (#360). Settled: each article's feed description
       and a capped lede, in pack schema 1.2, not the full text, which committed packs would
-      redistribute (D065). Prompt v0.3.0 (superseded by v0.3.1, the candidate until #361; decision 11) replies in structured JSON, and
+      redistribute (D065). Prompt v0.3.0 (superseded by v0.3.1, production since #361, D067; decision 11) replies in structured JSON, and
       code writes the post around it: the headline and owner-note comments, chart markers, brand
       row and headings, tags, numbered citations and the Sources list, and the methods footer with
       the funnel in the chart's words. Brand context's "too few to call a trend" is in each brand
@@ -499,6 +499,11 @@ different risk: it summarizes news, much of it negative, about named companies.
     and a citation check on what the owner edits after rendering are #361's; a deterministic check
     for long passages copied from an article without quotation marks (#370) blocks the first
     digest.
+
+    **Promoted (owner, 2026-12-11; #361, D067).** v0.3.1 is production. `check`, now reading brand
+    sections and nested quotes, resolved every draft's numbered references; what it still flags on
+    v0.3.1's drafts is quotes the owner removes in the post PR. Production is not the same as
+    publishable: #365, #370, #342 and #335 still block the first digest.
 
 ## Still open
 

@@ -156,9 +156,11 @@ class TestPrompt:
         old = load_prompt("v0.2.3")
         assert (PROMPT.view, PROMPT.model, PROMPT.max_tokens, PROMPT.effort) == (4, old.model, old.max_tokens, old.effort)
         registry = json.loads((DIGEST_PROMPTS_DIR / "registry.json").read_text())
-        assert registry["production"] == "v0.2.3"
-        assert registry["versions"]["v0.3.0"]["tags"]["status"] == "superseded"
-        assert registry["versions"]["v0.3.1"]["tags"]["status"] == "candidate"
+        # v0.3.1 promoted by the owner under #361 (D067)
+        assert registry["production"] == "v0.3.1"
+        assert {v: registry["versions"][v]["tags"]["status"] for v in ("v0.2.3", "v0.3.0", "v0.3.1")} == {
+            "v0.2.3": "superseded", "v0.3.0": "superseded", "v0.3.1": "production"}
+        assert [v for v, e in registry["versions"].items() if e["tags"]["status"] == "production"] == ["v0.3.1"]
 
     def test_v0_3_1_changes_only_v0_3_0s_system_prompt(self):
         # #360 PR2: a revision after the eval is a new version (D053 §4); its view, reply schema,
@@ -720,6 +722,19 @@ class TestDraftScript:
         assert code == 0
         written = out.read_text()
         assert draft_body(written) == text and "Methods" not in written
+
+    def test_with_no_version_the_draft_is_made_under_production(self, tmp_path, capsys):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+        from src.digest.draft import read_frontmatter
+
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(render_pack(v4_pack()), encoding="utf-8")
+        out = tmp_path / "draft.raw.md"
+        code = draft_digest.main(
+            ["--pack", str(pack_path), "--trend-days", str(DAYS), "--max-cost", "1", "-o", str(out)],
+            client_factory=lambda: _client(_response(json.dumps(REPLY))), now=NOW, credentials=lambda: True,
+        )
+        assert code == 0 and read_frontmatter(out.read_text())["digest_prompt_version"] == "v0.3.1"
 
     def test_a_reply_not_of_the_schemas_shape_writes_nothing_and_prints_the_reply(self, tmp_path, capsys):
         code, out, captured = self._run(tmp_path, "Here is the digest: **Nike** ...", capsys)
