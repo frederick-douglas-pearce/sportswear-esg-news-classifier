@@ -69,10 +69,11 @@ order of these checks is `src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).
 
-`card` writes the issue's OG-card brief from its pack (`src/digest/card.py`, #343, D060): the
-window's funnel and the trend window's category rows that reach `min_n`, worded as the post
-states them. `--trend-days` must be the post's `digest_trend_days` (required when the pack holds
-several tables). It refuses an existing `--out` unless `--force`.
+`card` writes the issue's OG-card brief from its pack (`src/digest/card.py`, #343, #365, D069):
+the funnel chart's three counts and the methods footer's count after near-duplicate removal, then
+each window brand with its ESG items in this issue, worded as the post states them. `--trend-days`
+names the trend table the window brands are read from, the post's `digest_trend_days` (required
+when the pack holds several tables). It refuses an existing `--out` unless `--force`.
 
 Writes nothing but that copy, the `--write-input` file, the `render` working copy, the `refs` and
 `charts` file, the `card` brief, the chart preview, and stdout.

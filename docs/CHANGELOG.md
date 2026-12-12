@@ -4,6 +4,14 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-12: The digest OG card follows the reader-facing format (#365, D069)
+
+- **Left panel, `This issue`**: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`, `charts.funnel_values`), then `dedup.after` as "ESG, after removing duplicates", the count the view-4 methods footer states. Plain counts; the v0.2.x "x of y" and "none judged" wording is gone.
+- **Right panel, `Brands in this issue`**: each window brand in the post's order (`refs.alphabetical`) with its ESG items in this issue, one per article and topic, the count its brand chart caption states (`charts.brand_window_items`, which the caption also uses). More than six brands: the five with the most items and "and <k> more brands". No brand: "No brand with ESG items". The panels are padded to equal row counts. Revises D060's trend-category panel, which v0.3.x posts no longer state.
+- **Schema**: a card needs a schema 1.1 pack or later (`charts.chart_table`).
+- **Module direction**: `card.py` depends on `charts.py`, never the reverse. The category list and the date and count helpers moved into `charts.py`; chart output is unchanged.
+- **#349**: its criteria are revised on the issue. No card figure depends on the trend table, so "another trend table" becomes "another pack".
+
 ### 2026-12-12: A view-4 digest file's tail is checked (#335, D068)
 
 - **`LAYOUT`**: from the `## Sources` line to the end of the file, a view-4 working copy or post must be exactly what the render step writes (`render.tail_text`): `## Sources`, the refs block, `## The last <n> weeks`, the weekly chart block and the methods footer (`draft.methods_footer`), byte for byte with one newline after the footer and nothing else. Block contents stay with `REFS` and `CHART`; every other differing line is reported (`postcheck.layout`), by `digest_issue.py check` and by the committed-post check in `tests/test_posts_frontmatter.py`.

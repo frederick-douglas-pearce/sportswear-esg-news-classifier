@@ -878,3 +878,11 @@ def test_a_whitespace_change_at_a_blocks_edge_is_caught(expected, edit):
 def test_a_draft_with_a_broken_marker_and_no_trend_days_is_not_passed():
     with pytest.raises(DigestInputError, match="digest_trend_days"):
         charts.check_charts("<!-- digest-chart: funnel -->\nx\n", chart_pack(), None, post=False)
+
+
+def test_the_charts_categories_are_the_packs():
+    # Moved here from src/digest/card.py with #365 (D069): card depends on charts, never the reverse
+    from src.digest.pack import CATEGORIES as PACK_CATEGORIES
+
+    assert {key for key, _ in charts.CATEGORIES} == {key for key, _, _ in PACK_CATEGORIES}
+    assert charts.CATEGORY_LABELS["digital_transformation"] == "Digital"

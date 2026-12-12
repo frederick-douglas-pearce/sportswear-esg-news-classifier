@@ -4267,6 +4267,8 @@ scope ruling found the listing pages, and the owner put the `$` rule in this cha
 ## D060: The Series OG Card States Pack Figures as the Post States Them (#343)
 
 **Date:** 2026-12-05. **Status:** accepted (owner approved the plan, fork A); implemented with #343.
+*(Revised by D069: §2, §3, §4's "labeled items" and the Coupling note follow the reader-facing
+format; §6's #349 criteria are revised on that issue.)*
 
 **Context.** Every post needs an OG card rendered from a TOML brief by `tooling/render-og-card.py`,
 and the series' specimen frame was not settled (#310). A figure on a card is a claim the post's
@@ -4741,3 +4743,42 @@ and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
    the detail. It is set before the first view-4 post (#314), since published footer wording is
    #375's to change. Working copies rendered before it report one `LAYOUT` finding at that
    sentence until they are rendered again.
+
+## D069: The Digest OG Card Shows the Funnel and the Issue's Brands (#365)
+
+**Date:** 2026-12-12. **Status:** accepted (owner chose fork A at the plan gate; implemented with
+#365).
+
+**Context.** D060's right panel states the trend window's industry category rows. Under digest
+prompt v0.3.x (view 4, D062/D065) the post is organized by brand and no longer states those rows,
+so the card would state numbers the post does not. The owner chose to redesign the card (#365).
+
+**Proposal (fork A).**
+1. Left panel, `This issue`: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`,
+   `charts.funnel_values`), then `dedup.after`, which the methods footer states, labeled with the
+   footer's before/after distinction. The sublabel's day count is derived from the window dates the
+   post states.
+2. Right panel: each window brand (`refs.window_brands`, in `refs.alphabetical` order, as the post's
+   brand row) with its ESG items in this issue, the figure its brand chart caption states ("<M> of
+   them in this issue"), from one `charts.py` helper the caption also uses. More than six brands: the
+   five with the most window items, listed alphabetically, then "and <k> more brands".
+3. Rejected: the window's weeks (after near-duplicate removal, beside a funnel counted before it,
+   which the charts never set side by side); one funnel panel (the renderer draws exactly two panels;
+   a chassis change D060 §1 kept).
+4. `card.py` depends on `charts.py`, not the reverse: the shared category list and date/count helpers
+   move to `charts.py`.
+5. #349's row comparison stays; its "other trend table" criterion no longer holds (window items are
+   the same in every table, D063) and becomes "a brief from another pack".
+
+**Revises** D060 §2, §3, §4 ("labeled items") and its Coupling note, and closes D065 §10's pointer
+to #365. **Coupling.** The card reads the funnel labels, funnel values and per-brand window items
+from `charts.py`, so they change with the charts; row 4's wording is the card's own and follows the
+view-4 methods footer.
+
+**Architect review (2026-12-12): approve with changes.** Blocking B1 (an import cycle: `charts.py`
+imported from `card.py`) adopted as item 4. Important, all adopted: I1 name each panel's unit (the
+right panel's items are one per article and topic, so they can sum past row 4), I2 the post's
+casefold brand order, I3 this Coupling note and a test that the footer states `dedup.after`, I4 chart
+output byte-identical across the refactor. Minor, all adopted: the derived day count recorded (M1), a
+no-brand row that cannot contradict the funnel (M2), `--trend-days` unchanged (M3), the CLAUDE.md
+Commands line and `posts/README.md`'s coupling sentence (M4).
