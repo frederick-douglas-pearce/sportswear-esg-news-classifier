@@ -320,13 +320,16 @@ def methods_footer(pack: dict[str, Any], prompt: DigestPrompt, trend_days: int) 
     if prompt.view == 4:
         # The reader-facing format states no pipeline count above the footer (D062); the funnel
         # is worded as its chart's caption words it (one wording, D065). Underscores, not
-        # asterisks: Prettier rewrites emphasis to underscores, so this is the form a post keeps
+        # asterisks: Prettier rewrites emphasis to underscores, so this is the form a post keeps.
+        # The FP pre-filter sentence describes the labeling pipeline's first stage (owner, #335)
         return (
             "---\n\n"
             f"_Methods._ {funnel_caption(pack)} The brand sections draw on the "
             f"{pack['dedup']['after']} articles labeled as ESG news that remain after near-duplicate "
             "stories were removed. Collection uses GDELT and NewsData.io with brand-name queries, "
-            "so this is a sample of the coverage, not all of it. Categories and sentiment are labels "
+            "so this is a sample of the coverage, not all of it. A machine-learning classifier "
+            "screens out articles where a brand name means something else, such as the animal for "
+            "Puma, before a language model reads the rest. Categories and sentiment are labels "
             f"a language model assigned (labeling prompt {labeling} in this window; {trend_labeling} "
             f"across the {trend['days']}-day trend window), not judgments of the brands. "
             f"This draft was written by {prompt.model} under digest prompt {prompt.version} from data "

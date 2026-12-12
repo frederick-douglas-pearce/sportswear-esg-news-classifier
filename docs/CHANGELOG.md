@@ -10,6 +10,7 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 - **No footer cut on view 4**: `check_text` blanks the tail (when its `## Sources` line is unique) before the claim check, which no longer stops reading at a methods footer, so a footer-like block above `## Sources` is reported as unparsed rather than hiding the brand sections below it. Liquid and kramdown syntax is still looked for in the tail (`SYNTAX`). Views 1-3 keep the cut at the last footer.
 - **Wording changes after publishing**: a change to the view-4 footer wording, the funnel caption it reuses or the tail's headings fails committed view-4 posts (a new prompt version does not). The repair path and the policy for published posts are #375's.
 - **`check_text(text, pack, trend_days, *, prompt, post)`** takes the loaded digest prompt in place of `view4`; `refs.bounds` is the one lookup of the bounding headings, shared by `refs.sections` and the tail check.
+- **Methods footer (view 4)** now says that a machine-learning classifier screens out articles where a brand name means something else before a language model reads the rest (the FP pre-filter), at the owner's direction.
 - The review-round deferrals from #361 move to #373, which does not block #314.
 
 ### 2026-12-11: Digest prompt v0.3.1 is production (#361, D067)

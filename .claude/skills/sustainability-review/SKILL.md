@@ -187,9 +187,11 @@ input file, a database error under `--context`): show the owner the message. The
 - **the code-written tail** (`LAYOUT`, view 4 only, #335, D068): from `## Sources` to the end the
   file must be exactly what `render` writes: the Sources block, `## The last <n> weeks`, the weekly
   chart, then the methods footer byte for byte with one newline after it and nothing else. Every
-  differing line is reported; block contents are `REFS` and `CHART`'s. Nobody edits the tail: its
-  wording is `draft.methods_footer`'s and `render.tail_text`'s (a change there and the repair of
-  committed posts is #375's).
+  differing line is reported; block contents are `REFS` and `CHART`'s. The humanizer pass and the
+  owner leave the tail as `render` wrote it: its wording is `draft.methods_footer`'s and
+  `render.tail_text`'s. A change there to the view-4 footer wording, the funnel caption or the
+  tail's headings fails committed view-4 posts (a new prompt version does not); until #375 the
+  repair is a hand edit guided by `LAYOUT`, and the policy for published posts is #375's.
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and

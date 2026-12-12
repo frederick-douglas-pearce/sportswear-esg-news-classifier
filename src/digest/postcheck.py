@@ -66,10 +66,16 @@ def tag_lines(pack: dict[str, Any], trend_days: int) -> dict[str, str]:
 
 
 def _show(line: str) -> str:
-    """A tail line as a finding quotes it: "a blank line" when kramdown reads it as blank."""
-    if refs.blank(line):
+    """A tail line as a finding quotes it: "a blank line" for an empty line, otherwise quoted
+    (a line of spaces or tabs too, so it reads apart from an empty one)."""
+    if not line:
         return "a blank line"
     return repr(line if len(line) <= 70 else line[:67] + "...")
+
+
+def _slice(text: str) -> str:
+    """Part of a footer line as a finding quotes it: "the end of the line" when nothing is left."""
+    return repr(text) if text else "the end of the line"
 
 
 def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPrompt) -> list[str]:
@@ -96,13 +102,13 @@ def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPromp
 
     def extra(i: int, j: int) -> str:
         if j >= end:
-            what = _show(got[i]) if refs.blank(got[i]) else f"text {_show(got[i])}"
+            what = "a blank line" if not got[i] else f"text {_show(got[i])}"
             return f"line {kept[i] + 1}: {what} after the methods footer"
         return f"line {kept[i] + 1}: {_show(got[i])} is not in the code-written tail"
 
     def missing(i: int, j: int) -> str:
         where = f"line {kept[i] + 1}" if i < len(kept) else "the end of the file"
-        what = "a blank line of the code-written tail" if refs.blank(expected[j]) else f"the code-written tail's {_show(expected[j])}"
+        what = "a blank line of the code-written tail" if not expected[j] else f"the code-written tail's {_show(expected[j])}"
         return f"{where}: {what} is missing here"
 
     def differs(i: int, j: int) -> str:
@@ -112,7 +118,7 @@ def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPromp
             k = next((n for n, (a, b) in enumerate(zip(got[i], expected[j])) if a != b), min(len(got[i]), len(expected[j])))
             return (
                 f"line {kept[i] + 1}: the methods footer differs from the one code writes at character {k + 1}: "
-                f"{_show(got[i][k:k + 40])} where code writes {_show(expected[j][k:k + 40])}"
+                f"{_slice(got[i][k:k + 40])} where code writes {_slice(expected[j][k:k + 40])}"
             )
         return f"line {kept[i] + 1}: {_show(got[i])} where the code-written tail has {_show(expected[j])}"
 

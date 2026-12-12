@@ -148,6 +148,28 @@ class TestTheFooter:
         found = checked(post(), prompt=load_prompt("v0.3.1")).layout
         assert len(found) == 1 and "the methods footer differs" in found[0]
 
+    def test_a_trailing_space_on_the_footer_is_quoted(self):
+        k = len(FOOTER.rstrip("\n").split("\n")[-1]) + 1
+        assert findings(post()[:-1] + " \n") == [
+            f"line {post().count(chr(10))}: the methods footer differs from the one code writes at character {k}: "
+            "' ' where code writes the end of the line"
+        ]
+
+    def test_a_truncated_footer_names_the_end_of_the_line(self):
+        found = findings(post()[:-30])
+        assert len(found) == 2
+        assert found[0].endswith("the end of the line where code writes 'ortswear-esg-news-classifier)'")
+        assert found[1] == "the file does not end with a newline"
+
+    def test_the_footer_names_the_fp_pre_filter(self):
+        # Owner, #335: the labeling pipeline's first stage is stated in the view-4 footer
+        sentence = (
+            "A machine-learning classifier screens out articles where a brand name means something else, "
+            "such as the animal for Puma, before a language model reads the rest."
+        )
+        assert sentence in FOOTER
+        assert sentence not in methods_footer(v4_pack(), load_prompt("v0.2.3"), DAYS)
+
     def test_a_missing_footer(self):
         text = post()
         found = findings(text[: text.index("\n---\n\n_Methods._") + 1])
@@ -161,7 +183,7 @@ class TestTheFooter:
     def test_a_missing_tail_reports_no_newline_finding(self):
         text = post()
         found = findings(text[: text.index("## Sources")] + "## Sources\n")
-        assert has(found, "the code-written tail's '<!-- digest-refs -->' is missing here")
+        assert found[0] == "the end of the file: the code-written tail's '<!-- digest-refs -->' is missing here"
         assert not has(found, "newline")
 
 
@@ -191,6 +213,14 @@ class TestBetweenSourcesAndTheFooter:
         found = findings(edit(post(), "<!-- /digest-refs -->\n\n", "<!-- /digest-refs -->\n\n\n"))
         assert has(found, "a blank line is not in the code-written tail")
         assert not has(found, "''")
+
+    def test_a_whitespace_line_is_quoted_not_called_blank(self):
+        found = findings(edit(post(), "<!-- /digest-refs -->\n\n", "<!-- /digest-refs -->\n \n"))
+        assert found == ["line 84: ' ' where the code-written tail has a blank line"]
+
+    def test_a_missing_blank_line_is_named_as_one(self):
+        found = findings(edit(post(), "<!-- /digest-chart -->\n\n---\n", "<!-- /digest-chart -->\n---\n"))
+        assert found == ["line 93: a blank line of the code-written tail is missing here"]
 
     def test_a_heading_after_the_chart(self):
         found = findings(edit(post(), "<!-- /digest-chart -->\n\n---\n", "<!-- /digest-chart -->\n\n## Notes\n\n---\n"))
