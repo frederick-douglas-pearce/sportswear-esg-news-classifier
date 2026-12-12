@@ -13,7 +13,7 @@ A view-4 raw draft holds the reply JSON byte for byte (``draft.parse_reply`` giv
   pair;
 - the code-written tail (``tail_text``): ``## Sources`` with its block (``refs.REFS``), ``## The
   last <n> weeks`` with the weekly chart's marker pair, and the methods footer
-  (``draft.methods_footer``). The claim check requires a view-4 file's tail to be exactly this,
+  (``draft.methods_footer``). ``digest_issue.py check`` (``postcheck.layout``) requires a view-4 file's tail to be exactly this,
   block contents aside (#335, D068).
 
 Chart pairs are left empty for ``charts --write``; tokens are numbered and both blocks written by

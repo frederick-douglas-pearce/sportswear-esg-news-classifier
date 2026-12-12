@@ -10,7 +10,8 @@ pack it was drafted from, that
 - nothing quote-like or link-like is left over: a quote mark, URL, link syntax, raw HTML tag or
   HTML entity the extraction did not account for (straight double quotes that do not read as
   alternating opening and closing marks, a curly single quote, a blockquote line, a reference
-  link, an autolink, a bare URL, a titled link, a methods footer before the last) is reported as
+  link, an autolink, a bare URL, a titled link, a methods footer before the last, or on view 4 any
+  methods footer outside the code-written tail) is reported as
   unparsed, for the owner to rule on (D056 amendments 2 and 3). URLs, tags and link syntax are
   looked for everywhere in the paragraph, inside quotes and link text too, and
 - no Liquid (``{{``, ``{%``), which Jekyll executes and which fails the site build when malformed,
@@ -37,9 +38,10 @@ paragraph ends with a citation token, a token cites only articles labeled for th
 a quote there passes only on an excerpt stored under that brand that names it, and a line indented
 as a code block is reported. In a view-4 body, inline links, citation-like text that is not a
 token (``[^1]``, ``[3]``, ``[a4]``), backticks and three tildes in a row are reported. On a view-4
-file nothing is cut at a methods footer: the caller blanks the code-written tail from ``## Sources``
-on, which it compares with what code writes (``postcheck``, #335, D068), and any methods footer
-left in the text is reported as unparsed. Coverage reads the text after a
+file nothing is cut at a methods footer: when the ``## Sources`` line is unique the caller blanks
+the code-written tail from it on, which it compares with what code writes and scans for Liquid
+and kramdown syntax itself (``postcheck``, #335, D068), and any methods footer left in the text
+is reported as unparsed. Coverage reads the text after a
 paragraph's last token: a sentence inserted before a later token counts as that token's (a
 sentence rule would flag the multi-sentence segments the model cites with one token), so the
 owner's read covers it. In every view a quote that holds a quotation of its own (an opening-shape
@@ -469,7 +471,8 @@ def check_draft(
     links, D065 section 5), citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``),
     a backtick and three tildes in a row (a fence at any indent or after any container marker;
     code shows a token as text) are reported. A view-4 body is not cut at a methods footer: the
-    caller blanks the code-written tail (``postcheck``), and a footer left above it is unparsed. Outside the brand sections (the owner's note) the other rules hold."""
+    caller blanks the code-written tail when it can find it (``postcheck``), and any methods footer
+    left in the text is unparsed. Outside the brand sections (the owner's note) the other rules hold."""
     if (tag_lines is None) != (sections is None):
         raise ValueError("check_draft takes tag_lines and sections together (view 4) or neither")
     articles, known = _index(pack)
@@ -484,7 +487,7 @@ def check_draft(
     # caller blanks code's tail, footer included, so nothing is cut and every footer left is one
     # code did not write there: cutting at it would leave the brand sections unread (D068)
     start, body = _reader_body(text, cut_footer=not view4)
-    imitation = "a methods footer above the code-written tail" if view4 else "a methods footer before the last one"
+    imitation = "a methods footer outside the code-written tail" if view4 else "a methods footer before the last one"
     result.unparsed += [Unparsed(0, "---  *Methods.*", imitation) for _ in _FOOTER.finditer(body)]
     tagged: set[str] = set()
     for number, (first, unit) in enumerate(units_at(body), start=1):

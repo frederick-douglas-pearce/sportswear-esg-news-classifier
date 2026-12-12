@@ -157,7 +157,8 @@ input file, a database error under `--context`): show the owner the message. The
 - **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
   not account for (straight double quotes that do not read as alternating opening and closing
   marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
-  reference link, an autolink, a bare URL, a titled link; a methods footer before the last). URLs,
+  reference link, an autolink, a bare URL, a titled link; a methods footer before the last, or on
+  view 4 any methods footer outside the code-written tail). URLs,
   tags and link syntax are looked for inside quotes and link text too. The check fails closed:
   what it cannot read, it reports.
 - **Jekyll syntax** (`SYNTAX`, by file line): a Liquid tag (`{{`, `{%`), a kramdown attribute list
@@ -181,13 +182,14 @@ input file, a database error under `--context`): show the owner the message. The
   citation token, a citation of an article not labeled for the section's brand, an indented code
   line, and in the body an inline link, citation-like text that is not a token, a
   backtick and three tildes in a row (a code fence). A brand chart outside its brand's section is a `CHART` finding.
+  Only a paragraph's tail is read for citations: a sentence added before a later token counts as
+  cited, and the owner's step-8 read of the post PR covers it.
 - **the code-written tail** (`LAYOUT`, view 4 only, #335, D068): from `## Sources` to the end the
   file must be exactly what `render` writes: the Sources block, `## The last <n> weeks`, the weekly
   chart, then the methods footer byte for byte with one newline after it and nothing else. Every
-  differing line is reported; block contents are `REFS` and `CHART`'s. Nobody edits the tail: a
-  footer change is a change to `draft.methods_footer` and a re-render. Only a paragraph's tail
-  is read for citations: a sentence added before a later token counts as cited, and the owner's
-  step-8 read of the post PR covers it.
+  differing line is reported; block contents are `REFS` and `CHART`'s. Nobody edits the tail: its
+  wording is `draft.methods_footer`'s and `render.tail_text`'s (a change there and the repair of
+  committed posts is #375's).
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and

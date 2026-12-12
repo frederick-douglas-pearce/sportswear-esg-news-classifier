@@ -20,7 +20,9 @@ view-4 file is the reader-facing format.
    put ahead of the claim check's own section findings (``result.sections``). On a view-4 file
    whose ``## Sources`` line is unique, everything from it to the end of the text is blanked too,
    exact tail or not (step 3 reads it), and the claim check cuts nothing at a methods footer, so a
-   footer-like block above the tail is reported rather than ending what is read (D068);
+   footer-like block above the tail is reported rather than ending what is read (D068). Liquid
+   and kramdown syntax is looked for in the text before that blanking, the tail included: the
+   tail's lines come from an unescaped generator, which step 3 compares only with itself;
 5. on a post, the render step's placeholder comments.
 
 It reads no file. Line endings are read as ``\\n`` (``\\r\\n`` and a lone ``\\r`` alike). It
@@ -38,7 +40,7 @@ from typing import Any
 from src.digest import refs
 from src.digest.changes import DigestInputError
 from src.digest.charts import check_charts, excise, parse_markers
-from src.digest.claims import DraftCheck, check_draft
+from src.digest.claims import DraftCheck, check_draft, jekyll_syntax
 from src.digest.draft import DigestPrompt, methods_footer
 from src.digest.render import tags, tail_text
 
@@ -64,13 +66,17 @@ def tag_lines(pack: dict[str, Any], trend_days: int) -> dict[str, str]:
 
 
 def _show(line: str) -> str:
+    """A tail line as a finding quotes it: "a blank line" when kramdown reads it as blank."""
+    if refs.blank(line):
+        return "a blank line"
     return repr(line if len(line) <= 70 else line[:67] + "...")
 
 
 def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPrompt) -> list[str]:
     """Findings where a view-4 file's tail differs from ``render.tail_text`` (module docstring,
     step 3). ``text``'s line endings are ``\\n``. Nothing is compared when the ``## Sources`` line
-    is not unique, which ``refs.sections`` reports."""
+    is not unique, which ``refs.sections`` reports. Whether the file ends with a newline is read
+    from the text, not from how its lines align with the expected tail."""
     _news, sources = refs.bounds(text)
     if len(sources) != 1:
         return []
@@ -78,31 +84,30 @@ def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPromp
     lines = text.split("\n")
     blocks = [(b.open_line, b.close_line) for b in refs.parse_blocks(text)[0]]
     blocks += [(b.open_line, b.close_line) for b in parse_markers(text)[0]]
-    # A block's interior is 0-based lines open_line .. close_line - 2; its marker lines are compared
-    interior = {i for a, b in blocks if a - 1 > start for i in range(a, b - 1)}
+    # A block's interior is 0-based lines open_line .. close_line - 2; its marker lines are compared.
+    # A block above the tail cannot reach it (one spanning the Sources line hides that line from
+    # refs.bounds), and its interior lies before ``start``, outside ``kept``
+    interior = {i for a, b in blocks for i in range(a, b - 1)}
     kept = [i for i in range(start, len(lines)) if i not in interior]
     got = [lines[i] for i in kept]
     expected = tail_text(pack, trend_days, prompt).split("\n")
     footer_from = len(expected) - len(methods_footer(pack, prompt, trend_days).split("\n"))
     end = len(expected) - 1  # the empty line after the footer's newline: the end of the text
 
-    def at(i: int) -> str:
-        return f"line {kept[i] + 1}" if i < len(kept) else "the end of the file"
-
     def extra(i: int, j: int) -> str:
         if j >= end:
-            what = "a blank line" if refs.blank(got[i]) else f"text {_show(got[i])}"
+            what = _show(got[i]) if refs.blank(got[i]) else f"text {_show(got[i])}"
             return f"line {kept[i] + 1}: {what} after the methods footer"
         return f"line {kept[i] + 1}: {_show(got[i])} is not in the code-written tail"
 
     def missing(i: int, j: int) -> str:
-        if j == end:
-            if got and got[-1] == expected[end - 1]:
-                return "the file does not end with a newline after the methods footer"
-            return "the end of the file: the newline that ends the methods footer is missing"
-        return f"{at(i)}: the code-written tail's {_show(expected[j])} is missing here"
+        where = f"line {kept[i] + 1}" if i < len(kept) else "the end of the file"
+        what = "a blank line of the code-written tail" if refs.blank(expected[j]) else f"the code-written tail's {_show(expected[j])}"
+        return f"{where}: {what} is missing here"
 
     def differs(i: int, j: int) -> str:
+        if j == end:
+            return extra(i, j)
         if j >= footer_from and expected[j]:
             k = next((n for n, (a, b) in enumerate(zip(got[i], expected[j])) if a != b), min(len(got[i]), len(expected[j])))
             return (
@@ -121,8 +126,13 @@ def layout(text: str, pack: dict[str, Any], trend_days: int, prompt: DigestPromp
                 findings.append(differs(i, j))
             elif i < i2:
                 findings.append(extra(i, j1 if tag == "delete" else j2))
-            else:
+            elif j != end:  # the end of the text: read from the text below
                 findings.append(missing(i2, j))
+    if not text.endswith("\n"):
+        if got and got[-1] == expected[end - 1]:
+            findings.append("the file does not end with a newline after the methods footer")
+        else:
+            findings.append("the file does not end with a newline")
     return findings
 
 
@@ -140,12 +150,16 @@ def check_text(
         refs_findings = refs.verify(text, pack, trend_days)
         found, structure = refs.sections(text, pack, trend_days)
         layout_findings = layout(text, pack, trend_days, prompt)
-        prose = refs.excise(excise(text)).split("\n")
+        excised = refs.excise(excise(text))
+        prose = excised.split("\n")
         _news, sources = refs.bounds(text)
         if len(sources) == 1:
             prose[sources[0]:] = [""] * (len(prose) - sources[0])
         result = check_draft("\n".join(prose), pack, tag_lines(pack, trend_days), found)
         result.sections = structure + result.sections
+        # Liquid and kramdown syntax is looked for in the tail too (D058): its lines come from an
+        # unescaped generator, which LAYOUT compares only with itself
+        result.jekyll_syntax = jekyll_syntax(excised)
     else:
         # Not view 4: nothing between such markers was written by code, so nothing is excised
         refs_findings = refs.markers(text)

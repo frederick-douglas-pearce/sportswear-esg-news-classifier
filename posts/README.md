@@ -299,9 +299,14 @@ From the `## Sources` line to the end of the file, a view-4 post is exactly what
 block and the methods footer (`draft.methods_footer` for the post's pack, `digest_prompt_version`
 and `digest_trend_days`), each separated by one blank line, with one newline after the footer and
 nothing else. The block contents are compared by `REFS` and `CHART`; every other line that differs
-is a finding. The claim check reads none of the tail (it is blanked) and cuts nothing at a methods
-footer, so a footer-like block above `## Sources` is reported as unparsed. A footer change is a code change to `methods_footer`, after which a
-committed post fails the test suite until it is re-rendered.
+is a finding. When the `## Sources` line is unique, the claim check reads none of the tail (it is
+blanked), Liquid and kramdown syntax in it is still reported (`SYNTAX`), and nothing is cut at a
+methods footer, so a footer-like block above `## Sources` is reported as unparsed. A change to the
+view-4 wording of `methods_footer`, to the funnel caption it reuses, or to the tail's headings makes
+committed view-4 posts fail the test suite (a new prompt version does not: each post's footer is
+built from its own `digest_prompt_version`). Until #375 adds a tool, the repair is a hand edit of
+the post's tail guided by the `LAYOUT` findings; whether a published post's generated wording is
+rewritten or the renderer is versioned is #375's decision.
 
 Line endings are read as `\n`, a lone carriage return included, and only `\n` breaks a line.
 Each brand chart must sit in its brand's section (`CHART`). In every view a quote that holds a
@@ -309,8 +314,8 @@ quotation of its own (an opening or doubled single quote, or an inner double quo
 own quotation, or an attribution that carries one) is reported, for the owner to cut it to the
 speaker's words; a quote whose inner marks were dropped is #370's.
 `tests/test_posts_frontmatter.py` runs the same check (`src/digest/postcheck.py`'s `check_text`)
-on committed digest posts against their committed packs, citations, quotes and brand sections
-alike, and their charts' placement. The markup renders as written under the site's kramdown
+on committed digest posts against their committed packs, citations, quotes, brand sections and
+the code-written tail alike, and their charts' placement. The markup renders as written under the site's kramdown
 (2.5.2, kramdown-parser-gfm 1.1.0, GFM input): tokens, ids and the tag line's emphasis survive and
 nothing is read as a footnote, by a probe whose run is recorded on PR #371; a site build is #342.
 

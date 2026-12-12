@@ -4705,16 +4705,25 @@ and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
    each well-formed block's interior collapsed (blocks found by `refs.parse_blocks` and
    `charts.parse_markers`); block contents stay with `refs.verify` and `check_charts`. Every
    differing line is a `LAYOUT` finding (its own class, not `REFS`). The `## Sources` line comes
-   from `refs.sections`' own boundary lookup, factored out, not a second scan.
+   from one definition, `refs.bounds`, factored out of `refs.sections`, not a second implementation.
 3. On view 4 the claim check never cuts at a methods footer: `check_text` blanks from the unique
    `## Sources` line to end of file, exact tail or not, and any footer-like block above it is
-   reported as unparsed. Blanking only an exact footer would make an imitation earlier in the
-   file the cut point and leave the brand sections unread (architect B1). Views 1–3 keep the cut
-   at the last footer.
+   reported as unparsed ("a methods footer outside the code-written tail"). Blanking only an
+   exact footer would make an imitation earlier in the file the cut point and leave the brand
+   sections unread (architect B1). Liquid and kramdown syntax is still looked for in the text
+   before the blanking (D058): the tail's lines come from an unescaped generator, which `LAYOUT`
+   compares only with itself (PR #374 review). Views 1–3 keep the cut at the last footer.
 4. Exact equality, trailing newline included: Prettier 3.9.10 leaves the five v0.3.1 working
    copies byte-identical, footer included (probe, 2026-12-11). The footer has no manual escape
-   hatch; a `methods_footer` change (e.g. under #369) fails committed posts in CI until they are
-   re-rendered, which is intended.
+   hatch. A new prompt version does not affect committed posts (each footer is built from the
+   post's own `digest_prompt_version`); a change to the view-4 footer wording, to
+   `charts.funnel_caption` (which the footer reuses) or to the tail's headings fails committed
+   view-4 posts in CI, as D064 and D065 already have it for the charts, Sources list and brand row.
+   There is no re-render of a committed post (`render` builds a working copy from the raw draft);
+   until #375, the repair is a hand edit guided by `LAYOUT`. Whether published generated wording is
+   rewritten or the renderer versioned is #375's decision (the owner filed it from PR #374's
+   round-1 scope ruling, which rejected freezing the footer per prompt version and a footer hash in
+   frontmatter).
 5. The architect recommends moving #335's review-round deferrals (a lookalike brand heading
    outside the sections, one blank-line rule in the block parsers, comment spans across the
    frontmatter, an indented code block in the owner's note) to a new non-blocking issue; this
