@@ -11,8 +11,10 @@ A view-4 raw draft holds the reply JSON byte for byte (``draft.parse_reply`` giv
   (``refs.brand_heading``), its category and sentiment tags (from the window's labels), the
   model's paragraphs with a citation token after each segment that cites, and its chart's marker
   pair;
-- ``## Sources`` with its block (``refs.REFS``), ``## The last <n> weeks`` with the weekly chart's
-  marker pair, and the methods footer (``draft.methods_footer``).
+- the code-written tail (``tail_text``): ``## Sources`` with its block (``refs.REFS``), ``## The
+  last <n> weeks`` with the weekly chart's marker pair, and the methods footer
+  (``draft.methods_footer``). ``digest_issue.py check`` (``postcheck.layout``) requires a view-4 file's tail to be exactly this,
+  block contents aside (#335, D068).
 
 Chart pairs are left empty for ``charts --write``; tokens are numbered and both blocks written by
 ``refs.fill``, which ``digest_issue.py refs --write`` runs again after edits. Refused: a reply whose
@@ -171,13 +173,28 @@ def owner_note(pack: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n-->"
 
 
+def tail_text(pack: dict[str, Any], trend_days: int, prompt: DigestPrompt) -> str:
+    """The code-written tail of a view-4 file, from ``## Sources`` to the end of the text, with its
+    two blocks empty: the Sources pair, the weekly heading, the weekly chart's pair, the methods
+    footer (which ends the text with one newline). ``render`` writes it, and ``postcheck`` compares
+    a file's tail with it, block interiors left to ``refs.verify`` and the chart check (#335, D068).
+    """
+    weeks = len(chart_table(pack, trend_days)["weekly"])
+    parts = [
+        refs.SOURCES_HEADING,
+        _block_pair(refs.REFS),
+        f"## The last {weeks} week{'s' if weeks != 1 else ''}",
+        _chart_pair(WEEKLY),
+    ]
+    return "\n\n".join(parts) + "\n\n" + methods_footer(pack, prompt, trend_days)
+
+
 def render(raw: str, pack: dict[str, Any], trend_days: int, prompt: DigestPrompt) -> str:
     """The working copy for a view-4 raw draft (module docstring)."""
     if prompt.view != 4:
         raise DigestInputError(f"digest prompt {prompt.version} is view {prompt.view}; render takes a view-4 draft")
     reply = parse_reply(draft_body(raw))
     check_reply(reply, pack, trend_days)
-    weeks = len(chart_table(pack, trend_days)["weekly"])
     frontmatter = raw[: raw.find("\n---\n", 4) + len("\n---\n")]
     by_brand = {b["brand"]: b for b in reply["brands"]}
     parts = [
@@ -192,13 +209,7 @@ def render(raw: str, pack: dict[str, Any], trend_days: int, prompt: DigestPrompt
         parts.append(tags(pack, brand))
         parts.extend(paragraph_text(p) for p in by_brand[brand]["paragraphs"])
         parts.append(_chart_pair(BRAND_PREFIX + brand))
-    parts += [
-        "## Sources",
-        _block_pair(refs.REFS),
-        f"## The last {weeks} week{'s' if weeks != 1 else ''}",
-        _chart_pair(WEEKLY),
-    ]
-    text = frontmatter + "\n" + "\n\n".join(parts) + "\n\n" + methods_footer(pack, prompt, trend_days)
+    text = frontmatter + "\n" + "\n\n".join(parts) + "\n\n" + tail_text(pack, trend_days, prompt)
     filled, missing = refs.fill(text, pack, trend_days)
     if missing:
         raise DigestInputError(f"render wrote no {missing} block")  # never: the pairs are written above

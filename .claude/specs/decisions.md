@@ -4685,3 +4685,59 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
 9. A previous pack is checked as the current one's predecessor in `draft.build_request` for every
    view: view 4 reads none, and promoting it had dropped the check from the default draft, dry run
    and regeneration paths.
+
+## D068: A View-4 Digest File's Tail Is Exactly the Generated One (#335)
+
+**Date:** 2026-12-11. **Status:** accepted (architect review of #335's plan, approve with changes;
+the owner approved the revised plan at the plan gate on 2026-12-12 and moved the review-round
+deferrals to #373).
+
+**Context.** #361 (D067) runs the whole digest check on committed posts but leaves the methods
+footer unread and reads prose after `## Sources` under the owner-note rules (PR #371 review, FC3
+and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
+
+**Decision.**
+1. `postcheck.check_text` takes the loaded prompt (keyword-only `prompt`, None when the file
+   records no version) in place of `view4`; the view is read from it, and callers load it.
+2. One writer of the expected tail, `render.tail_text(pack, trend_days, prompt)`: `## Sources`,
+   the empty refs pair, the weekly heading, the empty weekly pair, `draft.methods_footer`.
+   `render` writes its tail from it, and the check compares a view-4 file's tail against it with
+   each well-formed block's interior collapsed (blocks found by `refs.parse_blocks` and
+   `charts.parse_markers`); block contents stay with `refs.verify` and `check_charts`. Every
+   differing line is a `LAYOUT` finding (its own class, not `REFS`). The `## Sources` line comes
+   from one definition, `refs.bounds`, factored out of `refs.sections`, not a second implementation.
+3. On view 4 the claim check never cuts at a methods footer: `check_text` blanks from the unique
+   `## Sources` line to end of file, exact tail or not, and any footer-like block above it is
+   reported as unparsed ("a methods footer outside the code-written tail"). Blanking only an
+   exact footer would make an imitation earlier in the file the cut point and leave the brand
+   sections unread (architect B1). Liquid and kramdown syntax is still looked for in the text
+   before the blanking (D058): the tail's lines come from an unescaped generator, which `LAYOUT`
+   compares only with itself (PR #374 review). Views 1–3 keep the cut at the last footer.
+4. Exact equality, trailing newline included: Prettier 3.9.10 leaves the five v0.3.1 working
+   copies byte-identical, footer included (probe, 2026-12-11). The footer has no manual escape
+   hatch. A new prompt version does not affect committed posts (each footer is built from the
+   post's own `digest_prompt_version`); a change to the view-4 footer wording, to
+   `charts.funnel_caption` (which the footer reuses) or to the tail's headings fails committed
+   view-4 posts in CI, as D064 and D065 already have it for the charts, Sources list and brand row.
+   There is no re-render of a committed post (`render` builds a working copy from the raw draft);
+   until #375, the repair is a hand edit guided by `LAYOUT`. Whether published generated wording is
+   rewritten or the renderer versioned is #375's decision (the owner filed it from PR #374's
+   round-1 scope ruling, which rejected freezing the footer per prompt version and a footer hash in
+   frontmatter).
+5. The architect recommends moving #335's review-round deferrals (a lookalike brand heading
+   outside the sections, one blank-line rule in the block parsers, comment spans across the
+   frontmatter, an indented code block in the owner's note) to a new non-blocking issue; this
+   change closes the after-`## Sources` half of the last one. The owner moved them to #373.
+6. The view-4 methods footer names the labeling pipeline's first stage (owner, PR #374): "Before
+   a language model reads an article, a machine-learning classifier filters out articles that use a
+   brand's name for something else, such as the animal for Puma, or mention the brand only in
+   passing." It says what the classifier removes without claiming the language model reads
+   everything else (articles that could not be downloaded or read never reach either model), and
+   does not borrow the funnel caption's "about the brands themselves", which would credit the
+   funnel's drop to the classifier (PR #374 round 3 and its scope ruling). It describes the
+   process, as the collection sentence does, and assumes the production labeling run enables the
+   pre-filter (`FP_CLASSIFIER_ENABLED`); no pack field records whether it ran, and the owner chose
+   not to add one: readers need to know a classifier pre-filters, and the repository README gives
+   the detail. It is set before the first view-4 post (#314), since published footer wording is
+   #375's to change. Working copies rendered before it report one `LAYOUT` finding at that
+   sentence until they are rendered again.

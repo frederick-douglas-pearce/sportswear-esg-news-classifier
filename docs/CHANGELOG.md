@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-12: A view-4 digest file's tail is checked (#335, D068)
+
+- **`LAYOUT`**: from the `## Sources` line to the end of the file, a view-4 working copy or post must be exactly what the render step writes (`render.tail_text`): `## Sources`, the refs block, `## The last <n> weeks`, the weekly chart block and the methods footer (`draft.methods_footer`), byte for byte with one newline after the footer and nothing else. Block contents stay with `REFS` and `CHART`; every other differing line is reported (`postcheck.layout`), by `digest_issue.py check` and by the committed-post check in `tests/test_posts_frontmatter.py`.
+- **No footer cut on view 4**: `check_text` blanks the tail (when its `## Sources` line is unique) before the claim check, which no longer stops reading at a methods footer, so a footer-like block above `## Sources` is reported as unparsed rather than hiding the brand sections below it. Liquid and kramdown syntax is still looked for in the tail (`SYNTAX`). Views 1-3 keep the cut at the last footer.
+- **Wording changes after publishing**: a change to the view-4 footer wording, the funnel caption it reuses or the tail's headings fails committed view-4 posts (a new prompt version does not). The repair path and the policy for published posts are #375's.
+- **`check_text(text, pack, trend_days, *, prompt, post)`** takes the loaded digest prompt in place of `view4`; `refs.bounds` is the one lookup of the bounding headings, shared by `refs.sections` and the tail check.
+- **Methods footer (view 4)** now names the FP pre-filter, at the owner's direction: "Before a language model reads an article, a machine-learning classifier filters out articles that use a brand's name for something else, such as the animal for Puma, or mention the brand only in passing."
+- The review-round deferrals from #361 move to #373, which does not block #314.
+
 ### 2026-12-11: Digest prompt v0.3.1 is production (#361, D067)
 
 - The owner promoted **v0.3.1** on the brand-section claim check's run over its five drafts: every draft resolves its numbered references, and what it still flags (quotes, and one uncited segment in a working copy made before `render` refused one) is fixed in the post PR (D066 §2). v0.2.3 is superseded.

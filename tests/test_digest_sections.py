@@ -18,7 +18,7 @@ from src.digest.claims import NOT_NAMING_SECTION, OK, check_draft
 from src.digest.postcheck import check_text, tag_lines
 from tests.digest_v4_fixture import ARTICLES, DAYS, v4_pack
 from tests.test_digest_issue import digest_issue
-from tests.test_digest_render import working_copy
+from tests.test_digest_render import PROMPT, working_copy
 
 ADIDAS_HEADING = refs.brand_heading("Adidas")
 NIKE_HEADING = refs.brand_heading("Nike")
@@ -36,7 +36,7 @@ def post(pack=None):
 
 
 def checked(text, pack=None):
-    return check_text(text, pack or v4_pack(), DAYS, view4=True, post=False)
+    return check_text(text, pack or v4_pack(), DAYS, prompt=PROMPT, post=False)
 
 
 def section_findings(text, pack=None):

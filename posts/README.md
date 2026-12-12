@@ -278,7 +278,7 @@ take its line ranges. `check` reports (`SECTION`):
   window brand headings missing, repeated or out of alphabetical order. Any other heading added
   inside the region never ends a section: the text after it is still checked as the brand's. A
   second `## What the news said` or `## Sources` is reported, and no section is read. A heading
-  outside the region that only resembles a generated one is not read yet (#335);
+  outside the region that only resembles a generated one is not read yet (#373);
 - a tag line (the first paragraph after a brand heading) that differs from what the pack's labels
   give;
 - a paragraph or list item whose text after its last citation token holds a letter or digit, or that
@@ -288,13 +288,25 @@ take its line ranges. `check` reports (`SECTION`):
 - a quote whose matching excerpt is not stored under the section's brand naming it (in a section,
   the brand is the section's, not a brand the paragraph names);
 - a line indented as a code block;
-- in the body above the methods footer, an inline link (the Sources list holds the only article
+- in the body, an inline link (the Sources list holds the only article
   links), citation-like text that is not a token (`[^1]`, `[3]`, `[ 3 ]`, `［3］`, `[a4]`; `(3)`, `³`
   and `^3` are left to the reader), a backtick and three tildes in a row (a fence at any indent or
-  after a list marker; code shows a token as text). An indented code block outside the brand
-  sections is not read yet (#335). Text after
-  the methods footer is not read yet: checking the footer and the layout after `## Sources` is
-  #335's.
+  after a list marker; code shows a token as text). An indented code block in the owner's note is
+  not read yet (#373).
+
+From the `## Sources` line to the end of the file, a view-4 post is exactly what `render` writes
+(`LAYOUT`, #335, D068): `## Sources`, the refs block, `## The last <n> weeks`, the weekly chart
+block and the methods footer (`draft.methods_footer` for the post's pack, `digest_prompt_version`
+and `digest_trend_days`), each separated by one blank line, with one newline after the footer and
+nothing else. The block contents are compared by `REFS` and `CHART`; every other line that differs
+is a finding. When the `## Sources` line is unique, the claim check reads none of the tail (it is
+blanked), Liquid and kramdown syntax in it is still reported (`SYNTAX`), and nothing is cut at a
+methods footer, so a footer-like block above `## Sources` is reported as unparsed. A change to the
+view-4 wording of `methods_footer`, to the funnel caption it reuses, or to the tail's headings makes
+committed view-4 posts fail the test suite (a new prompt version does not: each post's footer is
+built from its own `digest_prompt_version`). Until #375 adds a tool, the repair is a hand edit of
+the post's tail guided by the `LAYOUT` findings; whether a published post's generated wording is
+rewritten or the renderer is versioned is #375's decision.
 
 Line endings are read as `\n`, a lone carriage return included, and only `\n` breaks a line.
 Each brand chart must sit in its brand's section (`CHART`). In every view a quote that holds a
@@ -302,8 +314,8 @@ quotation of its own (an opening or doubled single quote, or an inner double quo
 own quotation, or an attribution that carries one) is reported, for the owner to cut it to the
 speaker's words; a quote whose inner marks were dropped is #370's.
 `tests/test_posts_frontmatter.py` runs the same check (`src/digest/postcheck.py`'s `check_text`)
-on committed digest posts against their committed packs, citations, quotes and brand sections
-alike, and their charts' placement. The markup renders as written under the site's kramdown
+on committed digest posts against their committed packs, citations, quotes, brand sections and
+the code-written tail alike, and their charts' placement. The markup renders as written under the site's kramdown
 (2.5.2, kramdown-parser-gfm 1.1.0, GFM input): tokens, ids and the tag line's emphasis survive and
 nothing is read as a footnote, by a probe whose run is recorded on PR #371; a site build is #342.
 

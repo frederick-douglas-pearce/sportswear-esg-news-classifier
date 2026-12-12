@@ -187,9 +187,10 @@ def _response(text):
 
 
 class TestCheck:
-    def test_clean_draft_exits_0(self, raw_draft):
+    def test_clean_draft_exits_0(self, raw_draft, capsys):
         draft, _ = raw_draft(f'[Reuters reported]({ARTICLE_URL}) that Nike "will cut 1,000 jobs".')
         assert digest_issue.main(["check", "--draft", str(draft)]) == 0
+        assert "Layout:" not in capsys.readouterr().out  # the tail check is view 4's (#335)
 
     def test_findings_exit_1(self, raw_draft, capsys):
         draft, _ = raw_draft(f'[Reuters reported]({ARTICLE_URL}) that the company "will cut 1,000 jobs".')
