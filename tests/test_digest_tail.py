@@ -164,8 +164,9 @@ class TestTheFooter:
     def test_the_footer_names_the_fp_pre_filter(self):
         # Owner, #335: the labeling pipeline's first stage is stated in the view-4 footer
         sentence = (
-            "A machine-learning classifier screens out articles where a brand name means something else, "
-            "such as the animal for Puma, before a language model reads the rest."
+            "Before a language model reads an article, a machine-learning classifier filters out articles "
+            "that use a brand's name for something else, such as the animal for Puma, or mention the brand "
+            "only in passing."
         )
         assert sentence in FOOTER
         assert sentence not in methods_footer(v4_pack(), load_prompt("v0.2.3"), DAYS)

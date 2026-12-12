@@ -4728,9 +4728,16 @@ and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
    outside the sections, one blank-line rule in the block parsers, comment spans across the
    frontmatter, an indented code block in the owner's note) to a new non-blocking issue; this
    change closes the after-`## Sources` half of the last one. The owner moved them to #373.
-6. The view-4 methods footer names the labeling pipeline's first stage (owner, PR #374): "A
-   machine-learning classifier screens out articles where a brand name means something else, such
-   as the animal for Puma, before a language model reads the rest." It describes the process, as
-   the collection sentence does, so no pack field carries it; it is set before the first view-4
-   post (#314), since published footer wording is #375's to change. Working copies rendered before
-   it report one `LAYOUT` finding at that sentence until they are rendered again.
+6. The view-4 methods footer names the labeling pipeline's first stage (owner, PR #374): "Before
+   a language model reads an article, a machine-learning classifier filters out articles that use a
+   brand's name for something else, such as the animal for Puma, or mention the brand only in
+   passing." It says what the classifier removes without claiming the language model reads
+   everything else (articles that could not be downloaded or read never reach either model), and
+   does not borrow the funnel caption's "about the brands themselves", which would credit the
+   funnel's drop to the classifier (PR #374 round 3 and its scope ruling). It describes the
+   process, as the collection sentence does, and assumes the production labeling run enables the
+   pre-filter (`FP_CLASSIFIER_ENABLED`); no pack field records whether it ran, and the owner chose
+   not to add one: readers need to know a classifier pre-filters, and the repository README gives
+   the detail. It is set before the first view-4 post (#314), since published footer wording is
+   #375's to change. Working copies rendered before it report one `LAYOUT` finding at that
+   sentence until they are rendered again.
