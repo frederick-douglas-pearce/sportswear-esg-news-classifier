@@ -27,8 +27,25 @@ links, and the token and a generated brand heading (exactly ``refs.brand_heading
 pack's articles are labeled for; any other heading is prose) are blanked before quotes are paired
 and residue is looked for. On a view-4 file the caller excises the Sources and brand blocks
 (``refs.excise``) after ``refs.verify`` has compared them with what code writes; on any other file
-it reports their markers and any citation token instead (``refs.markers``). Whether a paragraph cites only its own brand's articles, and
-the numbering, are #361's and ``refs.verify``'s.
+it reports their markers and any citation token instead (``refs.markers``); the numbering is
+``refs.verify``'s.
+
+On a view-4 file the caller also passes the tag lines code writes and the brand sections
+``refs.sections`` read from the same text (``check_draft``'s ``tag_lines`` and ``sections``; one
+reader of the sections, #361, D067): each section's tag line equals the pack's, every later
+paragraph ends with a citation token, a token cites only articles labeled for the section's brand,
+a quote there passes only on an excerpt stored under that brand that names it, and a line indented
+as a code block is reported. In a view-4 body above the methods footer, inline links,
+citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``), backticks and three tildes in
+a row are reported;
+what follows the last footer is not read (its check is #335's). Coverage reads the text after a
+paragraph's last token: a sentence inserted before a later token counts as that token's (a
+sentence rule would flag the multi-sentence segments the model cites with one token), so the
+owner's read covers it. In every view a quote that holds a quotation of its own (an opening-shape
+or doubled single quote, or an inner double-quote-like mark, as an excerpt's own quotation or an
+attribution that carries one) is a finding, for the owner to cut down to the speaker's words; a
+closing-shape single quote alone is read as an apostrophe, and a quote whose inner marks were
+dropped is #370's.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
@@ -48,7 +65,7 @@ the company in the source article, and this module cannot see paraphrases.
 the article's stored text, the passage around it, and the nearest mention of the brand. It shows;
 it does not decide (a brand named nearby can still be another company's story).
 
-Numbers, attributions and qualifiers are not checked here; they take a reader (the skill's
+Numbers, attributions without quote marks and qualifiers are not checked here; they take a reader (the skill's
 claim-check pass and the owner's ``claims_verified``). Pure: no I/O.
 """
 
@@ -72,7 +89,8 @@ SHORT = "short_unchecked"
 NOT_NAMING = "excerpt_does_not_name_brand"
 OTHER_ARTICLE = "not_in_linked_article"
 UNMATCHED = "unmatched"
-FINDING_STATUSES = (NOT_NAMING, OTHER_ARTICLE, UNMATCHED)
+NOT_NAMING_SECTION = "excerpt_does_not_name_section_brand"
+FINDING_STATUSES = (NOT_NAMING, NOT_NAMING_SECTION, OTHER_ARTICLE, UNMATCHED)
 
 _LINK = re.compile(r"\[[^\]]*\]\((https?://[^)\s]+)\)")
 _CURLY = re.compile(r"“([^“”]*)”")
@@ -96,11 +114,30 @@ _CLOSE_AFTER = ".,;:!?)]*_—–…"
 _ELLIPSIS = re.compile(r"…|\.\.\.")
 _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+_NEWLINE = re.compile(r"\r\n?")
 # The footer code writes (src.digest.draft.methods_footer): a rule, then "*Methods.*", or
 # "_Methods._" as Prettier rewrites it and view 4 writes it. Its links are the live feed and the
 # repository, not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*(?:\*Methods\.\*|_Methods\._)", re.MULTILINE)
 UNPARSED = "unparsed"
+# A quotation inside a quote (#361, D067): a left single quote, two single quotes in a row (which
+# render as one quotation mark), a straight or right single quote in opening position (the quote's
+# start, or after whitespace or an opening bracket or dash, followed by a letter), or any
+# double-quote-like mark. A closing-shape single quote alone is not one: it is
+# as often a plural possessive ("workers' rights").
+_NESTED = re.compile(r"‘|['’]{2}|(?:^|(?<=[\s(\[—–-]))['’](?=[^\W\d_])|[\"“”«»„‟＂]")
+# Citation-like text that is not a citation token, in view-4 prose (#361): a kramdown footnote
+# reference, a bracketed number or list of numbers (spaces and fullwidth brackets included), and a
+# bracketed citation key. "(3)", "³" and "^3" are left to the reader: news text uses them for units
+# and figures.
+_FAKE_CITATION = re.compile(
+    r"\[\^[^\]]*\]|[\[［]\s*\d+(?:\s*[,–-]\s*\d+)*\s*[\]］]|\[\s*[ap][1-9][0-9]*\s*\]"
+)
+# A code span or an indented code block, in which kramdown shows a citation token as text, and
+# three tildes in a row: a fence at any indent or after any container marker, read anywhere, as a
+# backtick is (a backtick fence is reported with the backtick; one or two tildes are not a fence)
+_INDENTED = re.compile(r"^(?: {4}|\t)")
+_TILDE_FENCE = re.compile(r"~{3}")
 # What Jekyll processes before or while rendering a post body (#337, D058): Liquid output and tags,
 # kramdown extensions and attribute lists, kramdown math. Liquid starts only at "{{" or "{%"; the
 # whitespace-control forms ("{{-", "{%-") share the prefix.
@@ -199,10 +236,12 @@ class QuoteResult:
     paragraph: int  # 1-based index of the paragraph (or list item) the quote sits in
     status: str
     matches: tuple[ExcerptMatch, ...] = ()
+    section: str | None = None  # the brand section the quote sits in (view 4), else None
+    nested: bool = False  # the quote holds a quotation of its own (_NESTED)
 
     @property
     def is_finding(self) -> bool:
-        return self.status in FINDING_STATUSES
+        return self.status in FINDING_STATUSES or self.nested
 
 
 @dataclass(frozen=True)
@@ -226,6 +265,8 @@ class DraftCheck:
     quotes: list[QuoteResult] = field(default_factory=list)
     unparsed: list[Unparsed] = field(default_factory=list)
     jekyll_syntax: list[JekyllSyntax] = field(default_factory=list)
+    # View 4 only (#361, D067): brand-section findings, each "para <n>: <what>" or a structure line
+    sections: list[str] = field(default_factory=list)
 
     @property
     def findings(self) -> list[QuoteResult]:
@@ -235,6 +276,7 @@ class DraftCheck:
     def clean(self) -> bool:
         return (
             not self.unknown_links and not self.findings and not self.unparsed and not self.jekyll_syntax
+            and not self.sections
         )
 
 
@@ -244,7 +286,7 @@ def _body(text: str) -> tuple[int, str]:
     next ``\\n---\\n``, which may follow it directly (an empty block); a closing ``---`` with
     trailing spaces or at the end of the text without a newline is not recognized, and the whole
     text is then body."""
-    text = text.replace("\r\n", "\n")
+    text = _NEWLINE.sub("\n", text)
     if text.startswith("---\n"):
         end = text.find("\n---\n", 3)
         if end >= 0:
@@ -252,30 +294,49 @@ def _body(text: str) -> tuple[int, str]:
     return 1, text
 
 
-def strip_frontmatter_and_footer(text: str) -> str:
-    """The body a reader sees: line endings as ``\\n``, no frontmatter block, no HTML comments,
-    nothing from the **last** methods footer on. An earlier footer stays in the body, where the
-    residue check reports it."""
-    _start, text = _body(text)
+def _reader_body(text: str) -> tuple[int, str]:
+    """``strip_frontmatter_and_footer``'s body and the 1-based file line its first line is."""
+    start, text = _body(text)
     footers = list(_FOOTER.finditer(text))
     if footers:
         text = text[: footers[-1].start()]
-    return _COMMENT.sub("", text)
+    # A comment becomes the line breaks it held, so every later line keeps its file line (#361)
+    return start, _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+def strip_frontmatter_and_footer(text: str) -> str:
+    """The body a reader sees: line endings as ``\\n`` (a lone carriage return too), no
+    frontmatter block, each HTML comment replaced by the line breaks it held (so lines keep their
+    place), nothing from the **last** methods footer on. An earlier footer stays in the body,
+    where the residue check reports it."""
+    return _reader_body(text)[1]
+
+
+def units_at(body: str) -> list[tuple[int, str]]:
+    """``units`` with each unit's first line, 0-based in ``body``. Lines split on ``\\n`` alone
+    (as kramdown splits them, not ``str.splitlines``), and a line is blank by kramdown's rule
+    (``refs.blank``)."""
+    out: list[tuple[int, str]] = []
+    current: list[str] = []
+    first = 0
+    for i, line in enumerate(body.split("\n")):
+        if refs.blank(line) or (current and _LIST_ITEM.match(line)):
+            if current:
+                out.append((first, "\n".join(current)))
+            current = []
+            if refs.blank(line):
+                continue
+        if not current:
+            first = i
+        current.append(line)
+    if current:
+        out.append((first, "\n".join(current)))
+    return out
 
 
 def units(body: str) -> list[str]:
     """Paragraphs, with each list item its own unit: the scope a quote's link is looked up in."""
-    out: list[str] = []
-    for paragraph in re.split(r"\n\s*\n", body):
-        current: list[str] = []
-        for line in paragraph.splitlines():
-            if _LIST_ITEM.match(line) and current:
-                out.append("\n".join(current))
-                current = []
-            current.append(line)
-        if current and "".join(current).strip():
-            out.append("\n".join(current))
-    return out
+    return [unit for _first, unit in units_at(body)]
 
 
 def _index(pack: dict[str, Any]) -> tuple[dict[str, dict[str, Any]], set[str]]:
@@ -366,7 +427,7 @@ def _residue(number: int, unit: str, scanned: str, pattern: re.Pattern) -> list[
 def jekyll_syntax(text: str) -> list[JekyllSyntax]:
     """Every Liquid tag, kramdown attribute list or extension, and kramdown math delimiter after the
     frontmatter, HTML comments and the methods footer included, one per occurrence. Pure and
-    independent of the pack, so a check on committed posts can call it alone (#335)."""
+    independent of the pack, so it can be called alone."""
     start, body = _body(text)
     found = []
     for offset, line in enumerate(body.split("\n")):
@@ -376,28 +437,100 @@ def jekyll_syntax(text: str) -> list[JekyllSyntax]:
     return found
 
 
-def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
-    """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring."""
+def check_draft(
+    text: str,
+    pack: dict[str, Any],
+    tag_lines: dict[str, str] | None = None,
+    sections: list[refs.Section] | None = None,
+) -> DraftCheck:
+    """Check a draft's (or post's) links and quotes against ``pack``; see the module docstring.
+
+    ``tag_lines`` (brand to the tag line code writes under its heading) and ``sections`` (the
+    brand sections ``refs.sections`` read from the same text, by file line) switch on the view-4
+    rules together (#361, D067); the caller builds both, so this module imports no renderer and
+    reads sections from one parser. A unit belongs to the section holding the file line of its
+    first line that is not a generated brand heading or a bounding heading; a heading
+    ``refs.sections`` does not recognize is prose. In brand B's section:
+
+    - the first unit must equal ``tag_lines[B]``;
+    - every later unit must end with a citation token (text with a letter or digit after the
+      last token, or no token at all, is reported): the post-side reading of ``render``'s
+      refusal of an uncited segment (D066 section 4). A sentence placed before a later token
+      counts as that token's;
+    - a token citing a key whose article is not labeled for B, or a positive-item key, is
+      reported;
+    - a quote passes only on an excerpt stored under B that names B (the section stands in for
+      "the paragraph names");
+    - a line indented as a code block is reported.
+
+    In a view-4 file's body above the methods footer an inline Markdown link (the Sources list
+    holds the only article links, D065 section 5), citation-like text that is not a token
+    (``[^1]``, ``[3]``, ``[a4]``), a backtick and three tildes in a row (a fence at any indent or
+    after any container marker; code shows a token as text) are reported. Outside the brand sections (the owner's note) the other rules hold."""
+    if (tag_lines is None) != (sections is None):
+        raise ValueError("check_draft takes tag_lines and sections together (view 4) or neither")
     articles, known = _index(pack)
     keys = refs.citation_keys(pack)
     headings = refs.brand_headings(pack)
+    structural = {refs.brand_heading(b) for b in refs.article_brands(pack)} | {
+        refs.NEWS_HEADING, refs.SOURCES_HEADING
+    }
+    view4 = tag_lines is not None
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
-    body = strip_frontmatter_and_footer(text)
+    start, body = _reader_body(text)
     # Only the last footer is code's; an earlier one is the model imitating it
     result.unparsed += [
         Unparsed(0, "---  *Methods.*", "a methods footer before the last one") for _ in _FOOTER.finditer(body)
     ]
-    for number, unit in enumerate(units(body), start=1):
+    tagged: set[str] = set()
+    for number, (first, unit) in enumerate(units_at(body), start=1):
+        section = None
+        if view4:
+            lines = unit.split("\n")
+            own_at = [i for i, line in enumerate(lines) if line not in structural]
+            own = "\n".join(lines[i] for i in own_at)
+            if own_at:
+                section = refs.section_at(sections, start + first + own_at[0])
+            if "`" in own:
+                result.sections.append(f"para {number}: a backtick (a code span shows a citation as text)")
+            if _TILDE_FENCE.search(own):
+                result.sections.append(f"para {number}: a code fence (a code block shows a citation as text)")
+            if section is not None and own.strip():
+                if any(_INDENTED.match(line) for line in own.split("\n")):
+                    result.sections.append(f"para {number}: an indented line in the {section} section (a code block)")
+                if section not in tagged:
+                    tagged.add(section)
+                    if own.strip() != tag_lines.get(section):
+                        result.sections.append(f"para {number}: the {section} tag line differs from the pack's labels")
+                else:
+                    tokens_here = list(refs.TOKEN.finditer(own))
+                    tail = own[tokens_here[-1].end():] if tokens_here else own
+                    if any(c.isalnum() for c in tail):
+                        result.sections.append(
+                            f"para {number}: text in the {section} section cites no article: {tail.strip()[:60]!r}"
+                        )
         links = list(_LINK.finditer(unit))
         urls = [m.group(1) for m in links]
         for url in urls:
             if url not in known and url not in result.unknown_links:
                 result.unknown_links.append(url)
+        if view4 and links:
+            result.sections += [
+                f"para {number}: an inline link in prose (the Sources list holds the only article links): {m.group(0)[:80]}"
+                for m in links
+            ]
         cite_tokens = list(refs.TOKEN.finditer(unit))
         cited = [k for m in cite_tokens for k in refs.token_keys(m)]
         for key in cited:
             if key not in keys and f"citation {key}" not in result.unknown_links:
                 result.unknown_links.append(f"citation {key}")
+        if view4 and section is not None:
+            for key in dict.fromkeys(cited):
+                article = articles.get(keys[key]["url"]) if key in keys else None
+                if key in keys and (article is None or section not in (article.get("brands") or {})):
+                    result.sections.append(
+                        f"para {number}: the {section} section cites {key}, an article not labeled for {section}"
+                    )
         urls += [keys[k]["url"] for k in cited if k in keys]
         # Link targets, citation tokens and generated headings are masked before quotes are paired,
         # so a quote mark in a URL or an attribute pairs nothing
@@ -405,6 +538,11 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
         url_spans += [(m.start(), m.end()) for m in cite_tokens]
         url_spans += [(m.start(), m.end()) for m in headings.finditer(unit)]
         without_urls = _mask(unit, url_spans)
+        if view4:
+            result.sections += [
+                f"para {number}: citation-like text that is not a citation token: {m.group(0)}"
+                for m in _FAKE_CITATION.finditer(without_urls)
+            ]
         prose = without_urls
         linked = [articles[u] for u in dict.fromkeys(urls) if u in articles]
         spans, problems = _quotes(without_urls)
@@ -414,10 +552,15 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
             words = len(quoted.split())
             if not segments:
                 continue
+            nested = bool(_NESTED.search(quoted))
             here = [m for a in linked for m in _matches(segments, a, prose)]
             if here:
-                status = OK if any(m.passes for m in here) else NOT_NAMING
-                result.quotes.append(QuoteResult(quoted, words, number, status, tuple(here)))
+                if section is not None:
+                    passes = any(m.brand == section and m.excerpt_names is not None for m in here)
+                    status = OK if passes else NOT_NAMING_SECTION
+                else:
+                    status = OK if any(m.passes for m in here) else NOT_NAMING
+                result.quotes.append(QuoteResult(quoted, words, number, status, tuple(here), section, nested))
                 continue
             elsewhere = [
                 m for a in articles.values() if a not in linked for m in _matches(segments, a, prose)
@@ -428,7 +571,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
                 status = SHORT
             else:
                 status = UNMATCHED
-            result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere)))
+            result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere), section, nested))
         # Link-like residue on the paragraph with only verified-form link targets blanked, so a
         # URL, tag or entity inside a quote or link text is still seen; always run.
         result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)
@@ -441,6 +584,7 @@ def check_draft(text: str, pack: dict[str, Any]) -> DraftCheck:
 
 _STATUS_TEXT = {
     NOT_NAMING: "no matching excerpt names, under its stored brand, a brand the paragraph also names",
+    NOT_NAMING_SECTION: "no matching excerpt stored under the section's brand names it",
     OTHER_ARTICLE: "matched only in an article the paragraph does not link",
     UNMATCHED: "not verbatim in any excerpt",
 }
@@ -452,12 +596,21 @@ def render_report(check: DraftCheck) -> str:
     findings = check.findings
     lines.append(
         f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s), "
-        f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax"
+        f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax, "
+        f"{len(check.sections)} section"
     )
     for url in check.unknown_links:
         lines.append(f"  LINK not in the pack: {url}")
     for quote in findings:
-        lines.append(f"  QUOTE (para {quote.paragraph}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
+        where = f"para {quote.paragraph}" + (f", {quote.section} section" if quote.section else "")
+        if quote.status in FINDING_STATUSES:
+            lines.append(f"  QUOTE ({where}) {_STATUS_TEXT[quote.status]}: \"{quote.text}\"")
+        if quote.nested:
+            lines.append(
+                f"  QUOTE ({where}) holds a quotation of its own; cut it to the speaker's words: \"{quote.text}\""
+            )
+    for item in check.sections:
+        lines.append(f"  SECTION {item}")
     for item in check.unparsed:
         lines.append(f"  UNPARSED (para {item.paragraph}) {item.reason}: {item.text}")
     for hit in check.jekyll_syntax:
@@ -469,9 +622,13 @@ def render_report(check: DraftCheck) -> str:
     for i, quote in enumerate(check.quotes, start=1):
         lines.append(f"  [{i}] para {quote.paragraph}, {quote.words} words, {quote.status}: \"{quote.text}\"")
         for m in quote.matches:
+            named = (
+                f"section: {quote.section}" if quote.section
+                else f"paragraph names brand: {m.prose_names or 'NO'}"
+            )
             lines.append(
                 f"      {m.brand} / {m.category} / {m.sentiment}; excerpt names brand: "
-                f"{m.excerpt_names or 'NO'}; paragraph names brand: {m.prose_names or 'NO'}"
+                f"{m.excerpt_names or 'NO'}; {named}"
             )
             lines.append(f"      excerpt: {m.excerpt}")
             lines.append(f"      article: {m.url}")
@@ -534,18 +691,24 @@ def excerpt_context(
     return ExcerptContext(True, passage, nearest, distance, same)
 
 
-def render_context(quote: QuoteResult, match: ExcerptMatch, context: ExcerptContext | None) -> str:
-    """One quote's context block for the report."""
+def render_context(
+    quote: QuoteResult, match: ExcerptMatch, context: ExcerptContext | None, brand: str | None = None
+) -> str:
+    """One quote's context block for the report; ``brand`` is the brand ``context`` searched
+    (default: the excerpt's stored brand)."""
+    brand = brand or match.brand
     head = f'  "{quote.text}" ({match.brand} / {match.category}) {match.url}'
+    if brand != match.brand:
+        head += f"; searched for the section's brand, {brand}"
     if context is None:
         return head + "\n    article text not available"
     if not context.found:
         return head + "\n    excerpt not found in the stored article text"
     where = (
-        f"nearest mention of {match.brand}: {context.nearest!r}, {context.distance} characters away, "
+        f"nearest mention of {brand}: {context.nearest!r}, {context.distance} characters away, "
         f"{'same' if context.same_paragraph else 'another'} paragraph"
         if context.nearest is not None
-        else f"the stored article text never names {match.brand}"
+        else f"the stored article text never names {brand}"
     )
     passage = "\n".join("    | " + line for line in context.passage.splitlines() if line.strip())
     return f"{head}\n    {where}\n{passage}"

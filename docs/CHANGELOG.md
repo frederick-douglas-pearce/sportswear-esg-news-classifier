@@ -4,6 +4,24 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-11: Digest prompt v0.3.1 is production (#361, D067)
+
+- The owner promoted **v0.3.1** on the brand-section claim check's run over its five drafts: every draft resolves its numbered references, and what it still flags (quotes, and one uncited segment in a working copy made before `render` refused one) is fixed in the post PR (D066 §2). v0.2.3 is superseded.
+- `scripts/draft_digest.py` without `--version` drafts under view 4, which needs a pack of schema 1.2 or later; tests that draft from earlier packs name v0.2.3.
+- Not yet publishable: #365 (OG card), #370 (unquoted copying), #342 (site build) and #335 (methods footer and post-Sources layout checks) still block the first view-4 post.
+
+### 2026-12-11: The digest claim check reads brand sections (#361, D067)
+
+- **Brand sections** (`refs.sections`, the one reader): a view-4 post's region between `## What the news said` and `## Sources` (each with a blank line on each side), split only at generated brand headings. Any other heading or rule there (also in a list item), text before the first brand heading, a comment sharing a line with text anywhere after the frontmatter, a brand heading without its blank lines (blank as kramdown reads it: spaces, tabs, form feeds, vertical tabs) or outside the region, and window brand headings missing, repeated or out of order are reported. Any other heading added inside the region never ends a section; a second `## What the news said` or `## Sources` is reported, and no section is read. The claim check and the chart check take its line ranges.
+- **`digest_issue.py check`** on a view-4 file reports (`SECTION`) a tag line that differs from the pack's labels, a paragraph or list item with text after its last citation token, a citation of an article not labeled for the section's brand (or a positive item's key), a quote whose excerpt is not stored under the section's brand naming it, an indented code line, and above the methods footer an inline link (the Sources list holds the only article links), citation-like text that is not a token (`[^1]`, `[3]`, `[ 3 ]`, `［3］`, `[a4]`), a backtick and three tildes in a row (a fence at any indent or after a list marker). A brand chart outside its brand's section is `CHART`. Only a paragraph's tail is read for citations: a sentence rule flagged the multi-sentence segments the model cites with one token, and the owner's read covers a sentence inserted before a later token. A view-4 file with no `digest_trend_days` is refused.
+- **Nested quotes**: in every view a quote that holds a quotation of its own (an opening or doubled single quote, or an inner double quote) is a finding, for the owner to cut it to the speaker's words; a closing single quote alone is read as an apostrophe. A quote whose inner marks were dropped is #370's.
+- **Line handling**: the claim check keeps every line in place (a comment becomes the line breaks it held), splits lines on `\n` alone and reads a lone carriage return as a line break.
+- **`--context`** searches a quote in a brand section for the section's brand.
+- **`src/digest/postcheck.py`**: `check_text`, the check's order without I/O. The claim check takes the tag lines and sections from its caller, so it imports no renderer.
+- **Committed posts**: `tests/test_posts_frontmatter.py` runs `check_text` on committed digest posts against their committed packs (citations, quotes and brand sections; a citation token on an earlier view fails) and checks brand-chart placement. Checking the methods footer and the layout after `## Sources` is #335's.
+- **Drafts**: `draft.build_request` checks a previous pack as the predecessor in every view, view 4 included.
+- The markup renders as written under the site's kramdown (2.5.2, kramdown-parser-gfm 1.1.0, GFM input); the probe's run is recorded on PR #371.
+
 ### 2026-12-10: Digest prompt v0.3.1 candidate; render refuses an uncited segment (#360 PR2, D066)
 
 The paid evaluation of the reader-facing prompt (#360's second PR):

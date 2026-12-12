@@ -156,9 +156,11 @@ class TestPrompt:
         old = load_prompt("v0.2.3")
         assert (PROMPT.view, PROMPT.model, PROMPT.max_tokens, PROMPT.effort) == (4, old.model, old.max_tokens, old.effort)
         registry = json.loads((DIGEST_PROMPTS_DIR / "registry.json").read_text())
-        assert registry["production"] == "v0.2.3"
-        assert registry["versions"]["v0.3.0"]["tags"]["status"] == "superseded"
-        assert registry["versions"]["v0.3.1"]["tags"]["status"] == "candidate"
+        # v0.3.1 promoted by the owner under #361 (D067)
+        assert registry["production"] == "v0.3.1"
+        assert {v: registry["versions"][v]["tags"]["status"] for v in ("v0.2.3", "v0.3.0", "v0.3.1")} == {
+            "v0.2.3": "superseded", "v0.3.0": "superseded", "v0.3.1": "production"}
+        assert [v for v, e in registry["versions"].items() if e["tags"]["status"] == "production"] == ["v0.3.1"]
 
     def test_v0_3_1_changes_only_v0_3_0s_system_prompt(self):
         # #360 PR2: a revision after the eval is a new version (D053 §4); its view, reply schema,
@@ -720,6 +722,65 @@ class TestDraftScript:
         assert code == 0
         written = out.read_text()
         assert draft_body(written) == text and "Methods" not in written
+
+    def test_with_no_version_the_draft_is_made_under_production(self, tmp_path, capsys):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+        from src.digest.draft import read_frontmatter
+
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(render_pack(v4_pack()), encoding="utf-8")
+        out = tmp_path / "draft.raw.md"
+        code = draft_digest.main(
+            ["--pack", str(pack_path), "--trend-days", str(DAYS), "--max-cost", "1", "-o", str(out)],
+            client_factory=lambda: _client(_response(json.dumps(REPLY))), now=NOW, credentials=lambda: True,
+        )
+        assert code == 0 and read_frontmatter(out.read_text())["digest_prompt_version"] == "v0.3.1"
+
+    def _production_draft(self, tmp_path, previous=None):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(render_pack(v4_pack()), encoding="utf-8")
+        out = tmp_path / "draft.raw.md"
+        argv = ["--pack", str(pack_path), "--trend-days", str(DAYS), "--max-cost", "1", "-o", str(out)]
+        if previous is not None:
+            prev_path = tmp_path / "previous.json"
+            prev_path.write_text(render_pack(previous), encoding="utf-8")
+            argv += ["--previous-pack", str(prev_path)]
+        client = _client(_response(json.dumps(REPLY)))
+        code = draft_digest.main(argv, client_factory=lambda: client, now=NOW, credentials=lambda: True)
+        return code, out, client
+
+    def test_an_out_of_order_previous_pack_is_refused_under_view_4(self, tmp_path, capsys):
+        # View 4 reads no previous pack; build_request still checks it as the predecessor (#361)
+        later = copy.deepcopy(v4_pack())
+        later["window"] = {"start": "2026-12-07", "end": "2026-12-20"}
+        code, out, client = self._production_draft(tmp_path, previous=rehash(later))
+        assert code == 1 and not out.exists()
+        client.messages.create.assert_not_called()
+        assert "not before the current window's start" in capsys.readouterr().err
+
+    def test_a_production_draft_regenerates_the_same_request(self, tmp_path):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+
+        code, out, client = self._production_draft(tmp_path)
+        assert code == 0
+        first = client.messages.create.call_args.kwargs
+        regen = tmp_path / "regen.raw.md"
+        again = _client(_response(json.dumps(REPLY)))
+        code = draft_digest.main(["--from-draft", str(out), "--max-cost", "1", "-o", str(regen)],
+                                 client_factory=lambda: again, now=NOW, credentials=lambda: True)
+        assert code == 0 and again.messages.create.call_args.kwargs == first
+
+    def test_write_input_on_a_rendered_production_copy(self, tmp_path):
+        code, out, _ = self._production_draft(tmp_path)
+        assert code == 0
+        copy_path = tmp_path / "working.md"
+        assert digest_issue.main(["render", "--draft", str(out), "--out", str(copy_path)]) == 0
+        target = tmp_path / "input.txt"
+        # The working copy's quote and charts are clean; only empty chart pairs, which a draft may hold
+        assert digest_issue.main(["check", "--draft", str(copy_path), "--write-input", str(target)]) == 0
+        assert load_prompt("v0.3.1").system_template in target.read_text()
 
     def test_a_reply_not_of_the_schemas_shape_writes_nothing_and_prints_the_reply(self, tmp_path, capsys):
         code, out, captured = self._run(tmp_path, "Here is the digest: **Nike** ...", capsys)

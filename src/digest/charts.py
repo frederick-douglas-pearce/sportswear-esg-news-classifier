@@ -47,7 +47,7 @@ from typing import Any
 from src.digest.card import CATEGORIES, _count, _day, _short, _window
 from src.digest.changes import DigestInputError, check_pack, pack_min_n
 from src.digest.pack import BUCKETS, CONFLICTING
-from src.digest.refs import alphabetical
+from src.digest.refs import alphabetical, section_at, sections
 from src.digest.refs import slug as _slug
 
 # Fixed fills; each clears 3:1 (WCAG non-text contrast) on both site backgrounds
@@ -569,13 +569,44 @@ def fill(text: str, expected: dict[str, str]) -> tuple[str, list[str]]:
     return "\n".join(lines), [chart_id for chart_id in expected if chart_id not in present]
 
 
-def check_charts(text: str, pack: dict[str, Any], trend_days: int | None, post: bool) -> list[str]:
+def placement(text: str, pack: dict[str, Any], trend_days: int) -> list[str]:
+    """A view-4 file's brand charts outside their brand's section (#361, D067): each
+    ``brand:<B>`` marker must sit inside the brand sections, in B's (``refs.sections``; its
+    structure findings are the claim check's to report)."""
+    found, _ = sections(text, pack, trend_days)
+    blocks, _ = parse_markers(text)
+    out = []
+    for block in blocks:
+        if not block.chart_id.startswith(BRAND_PREFIX):
+            continue
+        brand = block.chart_id[len(BRAND_PREFIX):]
+        holder = section_at(found, block.open_line)
+        if holder != brand:
+            where = f"in the {holder} section" if holder else "outside the brand sections"
+            out.append(f"line {block.open_line}: chart {block.chart_id} is {where}, not under its brand's heading")
+    return out
+
+
+def check_charts(
+    text: str, pack: dict[str, Any], trend_days: int | None, post: bool, view4: bool = False
+) -> list[str]:
     """The chart findings for a post or draft on ``pack``. A schema 1.0 pack has no chart data and
     admits no marker; on any later schema a post must hold exactly the expected charts, each equal
     to what the pack generates (a pack missing a chart section is refused, never passed), and a
     draft has the charts it holds verified, an empty block counting as absent for completeness
     while its id is still checked. ``trend_days`` is the file's ``digest_trend_days``; it is needed
-    whenever a block is checked, and a draft whose pairs are all empty is passed without it."""
+    whenever a block is checked, and a draft whose pairs are all empty is passed without it. On a
+    view-4 file (``view4``) each brand chart must also sit in its brand's section (``placement``),
+    which needs ``trend_days``."""
+    found = _check_charts(text, pack, trend_days, post)
+    if view4:
+        if trend_days is None:
+            raise DigestInputError("the file records no digest_trend_days, which its brand sections are read from")
+        found += placement(text, pack, trend_days)
+    return found
+
+
+def _check_charts(text: str, pack: dict[str, Any], trend_days: int | None, post: bool) -> list[str]:
     blocks, structure = parse_markers(text)
     if pack.get("schema_version") == SCHEMA_WITHOUT_CHARTS:
         return structure + [

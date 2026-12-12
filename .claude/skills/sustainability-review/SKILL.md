@@ -103,8 +103,7 @@ uv run python scripts/draft_digest.py --pack PACK [--previous-pack PREV] --trend
 ```
 
 Never pass `--version`: the issue is drafted under the registry's `production`. The one exception
-is a candidate's evaluation the owner asks for by name (v0.3.1, D066; its promotion is
-#361's), run in back-issue mode only: the back-issue windows and the first issue's window alike,
+is a candidate's evaluation the owner asks for by name, run in back-issue mode only: the back-issue windows and the first issue's window alike,
 each written as a back-issue draft (`backissue-END-<version>`), never as an issue's working copy. **Any non-zero exit
 stops the skill**: 1 (refused before any call), 2 (unusable reply), 3 (API error), 4 (write failed;
 the paid reply is on stderr). Report it to the owner.
@@ -152,7 +151,9 @@ input file, a database error under `--context`): show the owner the message. The
 - **quotes** not verbatim, word for word and in order, in an excerpt of an article their paragraph
   links (`unmatched`); that match only an article the paragraph does not link
   (`not_in_linked_article`); or where no matching excerpt names, under its stored brand, a brand
-  the paragraph also names (`excerpt_does_not_name_brand`);
+  the paragraph also names (`excerpt_does_not_name_brand`), in a view-4 brand section the
+  section's brand (`excerpt_does_not_name_section_brand`); and a quote that holds a quotation of its
+  own, in every view: cut it to the speaker's words;
 - **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
   not account for (straight double quotes that do not read as alternating opening and closing
   marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
@@ -172,18 +173,26 @@ input file, a database error under `--context`): show the owner the message. The
   pack does not hold, or is not numbered in order of first citation, and a Sources list or brand row
   that is missing or differs from what `digest_issue.py refs --write` writes. After any edit that
   adds, moves or removes a citation, run `refs --write` (below) before re-checking. A token's
-  articles count as the paragraph's links for the quote rules. Whether a brand's section cites only
-  that brand's articles is not checked yet (#361): 6b reads it. `check` refuses a raw view-4 draft
+  articles count as the paragraph's links for the quote rules. `check` refuses a raw view-4 draft
   (render it first).
+- **brand sections** (`SECTION`, view 4 only, #361, D067): a heading or rule the owner added inside
+  the brand sections, a missing or out-of-order brand heading, a comment sharing a line with text
+  there, a tag line that differs from the pack's labels, a paragraph with text after its last
+  citation token, a citation of an article not labeled for the section's brand, an indented code
+  line, and above the methods footer an inline link, citation-like text that is not a token, a
+  backtick and three tildes in a row (a code fence). A brand chart outside its brand's section is a `CHART` finding. Only a paragraph's tail
+  is read for citations: a sentence added before a later token counts as cited, and the owner's
+  step-8 read of the post PR covers it.
 
 Then it lists **every quote** with its brand, category, sentiment, excerpt and the matched brand
 text (the patterns can be lenient: "Columbia" in "British Columbia", "Converse" the verb), and
 quotes under 4 words that match no excerpt as `short_unchecked`. It does not check numbers, a
 figure in parentheses, or text in straight single quotes or opened with a curly apostrophe (6b
 does). `--context` reads the database: for each
-`excerpt_does_not_name_brand` or `not_in_linked_article` quote it prints the passage around the
-excerpt in the article's stored text and the nearest mention of the brand (its own paragraph
-first), the evidence for 6c. An `unmatched` quote has no excerpt and so no passage.
+`excerpt_does_not_name_brand`, `excerpt_does_not_name_section_brand` or `not_in_linked_article`
+quote it prints the passage around the excerpt in the article's stored text and the nearest
+mention of the brand (its own paragraph first; for a quote in a view-4 brand section, the section's
+brand), the evidence for 6c. An `unmatched` quote has no excerpt and so no passage.
 
 ### 6b. Every other claim (a fresh reader)
 
@@ -289,7 +298,9 @@ Report: the pack path and `content_sha256`, the raw draft and working copy paths
 rulings on the paraphrases 6b listed. In
 back-issue mode stop here.
 
-For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it):
+For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it).
+A view-4 post PR waits for #314's blockers (see #314): production is not publishable until they
+close (D067 §8).
 
 1. A feature branch from `main`, named per CONTRIBUTING.md with the post's issue number.
 2. Move the working copy into `posts/YYYY-MM-DD-<slug>.md` with the frontmatter in
@@ -326,7 +337,8 @@ For an issue, print this checklist for the post PR (#314 does the first; nothing
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
    missing chart or one that differs from the pack, `REFS` for citations `refs --write` would
-   change, and `PLACEHOLDER` for a render-step comment left in.
+   change, `SECTION` for brand-section text after a paragraph's last citation or broken sections, and
+   `PLACEHOLDER` for a render-step comment left in.
 8. The owner checks every claim against the pack, the card's figures included, and sets
    `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
    their captions.

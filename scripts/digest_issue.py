@@ -23,7 +23,8 @@ raw draft was made from, its system prompt and its user message
 the rules to tell wording they require from a claim; it refuses an existing file, so it can never
 replace the raw draft. `--context` reads the article text of each quote whose
 excerpt does not name its brand or that matched only an article the paragraph does not link, and
-prints the passage around the excerpt and the nearest mention of the brand, the evidence the owner
+prints the passage around the excerpt and the nearest mention of the brand (on a view-4 file, for a
+quote in a brand section, the section's brand), the evidence the owner
 needs before a paraphrase replaces the quote (D056 §1); it decides nothing. A quote with no matching
 excerpt has no passage to show: a paraphrase of it needs the source article.
 
@@ -54,6 +55,14 @@ Run it after any edit that adds, moves or removes a citation, before `charts --w
 that `refs --write` would change (`REFS`), blanks the two blocks before the quote check, and counts
 a token's articles as linked by its paragraph; on a raw view-4 draft it refuses ("render first").
 On any other file it reports a refs or nav marker and any citation token (`REFS`) and blanks nothing.
+On a view-4 file it also reads the brand sections (`SECTION`, #361, D067): their structure, each
+tag line against the pack's labels, a paragraph with text after its last citation token, a token
+citing an article not labeled for the section's brand, a quote whose excerpt is not stored under
+the section's brand naming it, an indented code line, and above the methods footer an inline
+link, citation-like text that is not a token and a backtick; and each brand chart must sit in its
+brand's section (`CHART`). A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
+quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words. The
+order of these checks is `src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).
 
@@ -100,8 +109,6 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.digest import refs as digest_refs  # noqa: E402
 from src.digest.card import card_brief  # noqa: E402
 from src.digest.charts import (  # noqa: E402
-    check_charts,
-    excise,
     fill,
     parse_markers,
     preview,
@@ -120,8 +127,8 @@ from sqlalchemy.exc import SQLAlchemyError  # noqa: E402
 
 from src.digest.claims import (  # noqa: E402
     NOT_NAMING,
+    NOT_NAMING_SECTION,
     OTHER_ARTICLE,
-    check_draft,
     excerpt_context,
     render_context,
     render_report,
@@ -136,6 +143,7 @@ from src.digest.draft import (  # noqa: E402
     read_frontmatter,
     resolve_recorded_path,
 )
+from src.digest.postcheck import check_text  # noqa: E402
 from src.digest.render import render as render_working_copy  # noqa: E402
 from src.digest.pack import DEFAULT_WINDOW_DAYS, window_start  # noqa: E402
 
@@ -269,7 +277,7 @@ def fetch_article_text(article_ids: list[str]) -> dict[str, str | None]:
 
 
 # Quote statuses that carry excerpts to show in context; an unmatched quote has none
-CONTEXT_STATUSES = (NOT_NAMING, OTHER_ARTICLE)
+CONTEXT_STATUSES = (NOT_NAMING, NOT_NAMING_SECTION, OTHER_ARTICLE)
 
 
 def yaml_field(text: str, key: str) -> str | None:
@@ -292,20 +300,25 @@ def yaml_field(text: str, key: str) -> str | None:
 
 def render_contexts(result, fetch: Callable[[list[str]], dict[str, str | None]]) -> str:
     """The context block for every quote in ``CONTEXT_STATUSES``: an excerpt that does not name
-    its brand, or a match only in an article the paragraph does not link."""
+    its brand, one not stored under its view-4 section's brand naming it, or a match only in an
+    article the paragraph does not link. A quote in a brand section is searched for the section's
+    brand (the question its finding asks is whether the quote is about that brand); any other for
+    the brand its excerpt is stored under."""
     flagged = [(q, m) for q in result.quotes if q.status in CONTEXT_STATUSES for m in q.matches]
     lines = [
         "",
-        "Context for each quote whose excerpt does not name its brand or that matched only an "
-        "article the paragraph does not link (from the stored article text):",
+        "Context for each quote whose excerpt does not name its brand (in a brand section, the "
+        "section's brand) or that matched only an article the paragraph does not link (from the "
+        "stored article text):",
     ]
     if not flagged:
         return "\n".join(lines + ["  (none)"])
     texts = fetch(sorted({m.article_id for _, m in flagged}))
     for quote, match in flagged:
+        brand = quote.section or match.brand
         content = texts.get(match.article_id)
-        context = excerpt_context(content, match.excerpt, match.brand) if content else None
-        lines.append(render_context(quote, match, context))
+        context = excerpt_context(content, match.excerpt, brand) if content else None
+        lines.append(render_context(quote, match, context, brand))
     return "\n".join(lines)
 
 
@@ -344,33 +357,24 @@ def check(
     trend_days = _trend_days(trend_raw)
     version = yaml_field(text, "digest_prompt_version") if post else fields.get("digest_prompt_version")
     view4 = version is not None and load_prompt(version).view == 4
+    if view4 and trend_days is None:
+        raise DigestInputError(f"{draft} records no digest_trend_days, which its brand row and sections are read from")
     if view4 and not post and draft_body(text).lstrip().startswith("{"):
         raise DigestInputError(
             f"{draft} is a raw view-4 draft (the reply JSON); run digest_issue.py render --draft {draft} --out <working copy>"
         )
-    chart_findings = check_charts(text, pack, trend_days, post)
-    if view4:
-        if trend_days is None:
-            raise DigestInputError(f"{draft} records no digest_trend_days, which its brand row is drawn from")
-        refs_findings = digest_refs.verify(text, pack, trend_days)
-        prose = digest_refs.excise(excise(text))
-    else:
-        # Not view 4: nothing between such markers was written by code, so nothing is excised
-        refs_findings = digest_refs.markers(text)
-        prose = excise(text)
-    placeholder_findings = digest_refs.placeholders(text) if post else []
-    result = check_draft(prose, pack)
+    checked = check_text(text, pack, trend_days, view4, post)
+    result = checked.result
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
-    print(render_chart_findings(chart_findings))
-    if view4 or refs_findings:
-        print("\n".join([f"Citations: {len(refs_findings)} finding(s)"] + [f"  REFS {f}" for f in refs_findings]))
+    print(render_chart_findings(checked.charts))
+    if view4 or checked.refs:
+        print("\n".join([f"Citations: {len(checked.refs)} finding(s)"] + [f"  REFS {f}" for f in checked.refs]))
     if post:
-        print("\n".join([f"Placeholders: {len(placeholder_findings)} finding(s)"] + [f"  PLACEHOLDER {f}" for f in placeholder_findings]))
+        print("\n".join([f"Placeholders: {len(checked.placeholders)} finding(s)"] + [f"  PLACEHOLDER {f}" for f in checked.placeholders]))
     if context:
         print(render_contexts(result, fetch or fetch_article_text))
-    clean = result.clean and not chart_findings and not refs_findings and not placeholder_findings
-    return EXIT_OK if clean else EXIT_FINDINGS
+    return EXIT_OK if checked.clean else EXIT_FINDINGS
 
 
 def _trend_days(value: Any) -> int | None:

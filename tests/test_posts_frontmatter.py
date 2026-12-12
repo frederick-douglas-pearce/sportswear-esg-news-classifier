@@ -601,11 +601,78 @@ def _digest_chart_problems(posts, packs_dir):
         days = str(fields.get("digest_trend_days", ""))
         try:
             findings = check_charts(
-                text.replace("\r\n", "\n"), pack, int(days) if days.isdigit() else None, post=True
+                text.replace("\r\n", "\n"), pack, int(days) if days.isdigit() else None, post=True,
+                view4=_digest_view(fields) == 4,
             )
         except (DigestInputError, KeyError, TypeError, ValueError, AttributeError) as e:
             findings = ["charts not checked: %s" % e]
         problems.extend("post %s: %s" % (stem, f) for f in findings)
+    return problems
+
+
+def _digest_view(fields):
+    """The prompt view a digest post's ``digest_prompt_version`` reads, or None when the version
+    does not load (the frontmatter contract reports an unregistered version)."""
+    from src.digest.changes import DigestInputError
+    from src.digest.draft import load_prompt
+
+    try:
+        return load_prompt(str(fields.get("digest_prompt_version", ""))).view
+    except (DigestInputError, KeyError, TypeError, ValueError, OSError):
+        return None
+
+
+def _digest_check_problems(posts, packs_dir):
+    """Return each digest post's claim-check findings against its committed pack (#361, D067).
+
+    Runs ``src.digest.postcheck.check_text`` in post mode, the order ``digest_issue.py check``
+    runs, and reports its citation (``REFS``) findings and the claim check's: links not in the
+    pack, quote findings (nested quotes included), unparsed text, Jekyll syntax and, on a view-4
+    post, the brand sections (structure, tag lines, uncited text after a paragraph's last
+    citation, citations of articles not labeled for the section's brand, inline links, fake
+    citations, backticks). Chart findings and render placeholders have their own tests below. A
+    post whose version does not load is left to the frontmatter contract, and a post naming no
+    verified pack to ``_digest_series_problems``. A post that cannot be checked (no usable
+    ``digest_trend_days`` on view 4, a pack the check refuses) is reported, not passed.
+    """
+    from src.digest.changes import DigestInputError
+    from src.digest.claims import FINDING_STATUSES
+    from src.digest.postcheck import check_text
+
+    _, verified, _ = _committed_pack_problems(packs_dir)
+    problems = []
+    for stem, text in posts:
+        body = _split_frontmatter(text)
+        if body is None:
+            continue
+        fields = _parse_frontmatter(body)
+        if not (isinstance(fields.get("tags"), list) and "digest" in fields["tags"]):
+            continue
+        view = _digest_view(fields)
+        info = verified.get(str(fields.get("digest_pack_sha256", "")))
+        if view is None or info is None:
+            continue
+        pack = json.loads(pathlib.Path(packs_dir).joinpath(info["file"]).read_text(encoding="utf-8"))
+        days = str(fields.get("digest_trend_days", ""))
+        if view == 4 and not days.isdigit():
+            problems.append("post %s: not checked: digest_trend_days %r is not a number of days" % (stem, days))
+            continue
+        try:
+            checked = check_text(text, pack, int(days) if days.isdigit() else None, view == 4, post=True)
+        except (DigestInputError, KeyError, TypeError, ValueError, AttributeError) as e:
+            problems.append("post %s: not checked: %s" % (stem, e))
+            continue
+        result = checked.result
+        found = ["REFS %s" % f for f in checked.refs]
+        found += ["LINK not in the pack: %s" % u for u in result.unknown_links]
+        found += [
+            "QUOTE (para %d) %s: %s" % (q.paragraph, "nested" if q.nested and q.status not in FINDING_STATUSES else q.status, q.text)
+            for q in result.findings
+        ]
+        found += ["UNPARSED (para %d) %s: %s" % (u.paragraph, u.reason, u.text) for u in result.unparsed]
+        found += ["SYNTAX (line %d) %s %s" % (j.line, j.construct, j.token) for j in result.jekyll_syntax]
+        found += ["SECTION %s" % f for f in result.sections]
+        problems.extend("post %s: %s" % (stem, f) for f in found)
     return problems
 
 
@@ -675,6 +742,16 @@ class LiveSeriesTests(unittest.TestCase):
             [],
             "a post still carries a render-step comment; write the title and the owner's note, "
             "then delete the comment:\n  - %s" % "\n  - ".join(problems),
+        )
+
+    def test_digest_posts_pass_the_claim_check(self) -> None:
+        posts = [(p.stem, p.read_text(encoding="utf-8")) for p in _live_posts()]
+        problems = _digest_check_problems(posts, _PACKS_DIR)
+        self.assertEqual(
+            problems,
+            [],
+            "a digest post fails the claim check against its committed pack (D056, D065, D067); "
+            "run scripts/digest_issue.py check (and refs --write for REFS):\n  - %s" % "\n  - ".join(problems),
         )
 
     def test_digest_charts_equal_what_their_packs_generate(self) -> None:
@@ -1371,6 +1448,98 @@ class DigestChartBatteryTests(_ComplaintAssertions, unittest.TestCase):
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post("Body.\n")
         self.assertEqual(_digest_chart_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+
+class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
+    """The committed-post claim check complains about a post whose citations, brand sections or
+    quotes fail against its committed pack, and about citation markup on an earlier view.
+
+    LiveSeriesTests' claim-check test passes vacuously until the first digest ships; these cases
+    are the evidence it works (#361, D067).
+    """
+
+    def setUp(self) -> None:
+        from src.digest import refs
+        from src.digest.pack import render_pack
+        from tests.digest_v4_fixture import DAYS, v4_pack
+        from tests.test_digest_sections import post
+
+        self.refs, self.days = refs, DAYS
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.packs = pathlib.Path(tmp.name)
+        self.pack = v4_pack()
+        (self.packs / (self.pack["window"]["end"] + ".json")).write_text(render_pack(self.pack), encoding="utf-8")
+        self.body = post(self.pack).split("\n---\n", 1)[1]
+
+    def _post(self, body, version="v0.3.1", days=None):
+        head = (
+            _GOOD_DIGEST.replace("a" * 64, self.pack["content_sha256"], 1)
+            .replace("digest_prompt_version: v0.1.0", "digest_prompt_version: %s" % version, 1)
+            .replace("digest_trend_days: 90", "digest_trend_days: %s" % (self.days if days is None else days), 1)
+            .replace("Body.\n", "")
+        )
+        return ("2026-12-08-sustainability-review", head + body)
+
+    def _check(self, body, **kw):
+        return _digest_check_problems([self._post(body, **kw)], self.packs)
+
+    def test_a_matching_post_passes(self) -> None:
+        self.assertEqual(self._check(self.body), [])
+
+    def test_a_renumbered_token(self) -> None:
+        old = self.refs.token(["a4"], {"a4": 3})
+        self.assertIn(old, self.body)
+        body = self.body.replace(old, self.refs.token(["a4"], {"a4": 7}))
+        self._assert_complains(self._check(body), "citation numbers are not in order of first citation")
+
+    def test_an_edited_sources_line(self) -> None:
+        body = self.body.replace("Times of India", "Times of Indiana", 1)
+        self._assert_complains(self._check(body), "the refs block does not match")
+
+    def test_a_broken_section_structure(self) -> None:
+        body = self.body.replace("## Sources\n", "## Sources\n\n## Sources\n", 1)
+        self._assert_complains(self._check(body), "'## Sources' heading appears 2 times")
+
+    def test_a_token_on_an_earlier_view(self) -> None:
+        self._assert_complains(self._check(self.body, version="v0.2.3"), "citation markup (digest-ref) in a file that is not view 4")
+
+    def test_an_earlier_view_with_no_markup_passes(self) -> None:
+        self.assertEqual(self._check("Plain prose.\n", version="v0.2.3"), [])
+
+    def test_no_usable_trend_days(self) -> None:
+        self._assert_complains(self._check(self.body, days="ninety"), "is not a number of days")
+
+    def test_a_trend_table_the_pack_lacks(self) -> None:
+        self._assert_complains(self._check(self.body, days=182), "not checked: ")
+
+    def test_an_uncited_sentence_added_after_a_citation(self) -> None:
+        old = self.refs.token(["a4"], {"a4": 3})
+        body = self.body.replace("Nike funded community courts." + old, "Nike funded community courts." + old + " Nike also sued.", 1)
+        self._assert_complains(self._check(body), "SECTION para", "text in the Nike section cites no article: 'Nike also sued.'")
+
+    def test_an_edited_tag_line(self) -> None:
+        body = self.body.replace("_Social · positive_", "_Digital · neutral_", 1)
+        self._assert_complains(self._check(body), "the Nike tag line differs from the pack's labels")
+
+    def test_a_quote_finding(self) -> None:
+        old = self.refs.token(["a4"], {"a4": 3})
+        body = self.body.replace(
+            "Nike funded community courts." + old, 'Nike said "it built a hundred courts in a year" there.' + old, 1)
+        self._assert_complains(self._check(body), "QUOTE (para", "unmatched: it built a hundred courts in a year")
+
+    def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
+        stem, text = self._post(self.body)
+        self.assertEqual(_digest_check_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+    def test_the_chart_check_reads_placement_on_a_view_4_post(self) -> None:
+        import re
+
+        block = re.search(r"<!-- digest-chart: brand:Nike -->\n.*?<!-- /digest-chart -->\n\n", self.body, re.DOTALL).group(0)
+        heading = self.refs.brand_heading("Nike")
+        body = self.body.replace(block, "", 1).replace(heading, block + heading, 1)
+        problems = _digest_chart_problems([self._post(body)], self.packs)
+        self._assert_complains(problems, "chart brand:Nike is in the Adidas section")
 
 
 class PlaceholderBatteryTests(unittest.TestCase):

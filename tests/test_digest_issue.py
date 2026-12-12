@@ -167,12 +167,12 @@ def raw_draft(tmp_path):
     pack_path = tmp_path / "pack.json"
     pack_path.write_text(render_pack(_pack_with_article()), encoding="utf-8")
 
-    def make(body, version=None):
+    def make(body, version="v0.2.3"):
+        # A view-3 version: the pack predates schema 1.2, which view 4 (production, #361) refuses
         out = tmp_path / "draft.raw.md"
         out.unlink(missing_ok=True)
         code = draft_digest.main(
-            ["--pack", str(pack_path), "--max-cost", "5", "-o", str(out)]
-            + (["--version", version] if version else []),
+            ["--pack", str(pack_path), "--max-cost", "5", "-o", str(out), "--version", version],
             client_factory=lambda: _client(_response(body)), now=NOW, credentials=lambda: True,
         )
         assert code == 0

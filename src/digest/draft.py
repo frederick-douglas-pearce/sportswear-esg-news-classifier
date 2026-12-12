@@ -28,6 +28,7 @@ from typing import Any
 
 from src.digest.changes import (
     DigestInputError,
+    check_predecessor,
     prompt_view,
     prompt_view_v2,
     prompt_view_v3,
@@ -137,8 +138,13 @@ def build_request(
     previous: dict[str, Any] | None,
     trend_days: int,
 ) -> dict[str, Any]:
-    """The Messages API request for one draft: the prompt over the values its view supplies."""
+    """The Messages API request for one draft: the prompt over the values its view supplies. A
+    previous pack is checked as the current one's predecessor in every view, whether or not the
+    view reads it (#361, D067: view 4 reads none), so a draft, a dry run and a regeneration all
+    refuse an out-of-order previous pack."""
     values = VIEWS[prompt.view](prompt, pack, previous, trend_days)
+    if previous is not None:
+        check_predecessor(previous, pack)
     if set(values) != set(prompt.user_variables):
         raise DigestInputError(
             f"digest prompt {prompt.version} declares user variables {sorted(prompt.user_variables)}, "
@@ -198,7 +204,8 @@ def _view_4_values(
     prompt: DigestPrompt, pack: dict[str, Any], previous: dict[str, Any] | None, trend_days: int
 ) -> dict[str, str]:
     """View 4: the window's articles by citation key and brand, no pipeline count (D065). The
-    previous pack is not read; a draft still records it for the series check (D055)."""
+    previous pack is not read; a draft still records it for the series check (D055), and
+    ``build_request`` checks it as the predecessor."""
     return {
         "window_start": pack["window"]["start"],
         "window_end": pack["window"]["end"],
