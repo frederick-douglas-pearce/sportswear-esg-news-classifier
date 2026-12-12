@@ -58,9 +58,12 @@ On any other file it reports a refs or nav marker and any citation token (`REFS`
 On a view-4 file it also reads the brand sections (`SECTION`, #361, D067): their structure, each
 tag line against the pack's labels, a paragraph with text after its last citation token, a token
 citing an article not labeled for the section's brand, a quote whose excerpt is not stored under
-the section's brand naming it, an indented code line, and above the methods footer an inline
-link, citation-like text that is not a token and a backtick; and each brand chart must sit in its
-brand's section (`CHART`). A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
+the section's brand naming it, an indented code line, and in the body an inline link,
+citation-like text that is not a token and a backtick; and each brand chart must sit in its
+brand's section (`CHART`). From `## Sources` to the end, a view-4 file must be exactly what the
+render step writes (`LAYOUT`, #335, D068): the Sources block, the weekly heading and chart, and
+the methods footer byte for byte with one newline after it and nothing else; the block contents
+are `REFS` and `CHART`'s. A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
 quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words. The
 order of these checks is `src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
@@ -356,20 +359,23 @@ def check(
     trend_raw = yaml_field(text, "digest_trend_days") if post else fields.get("digest_trend_days")
     trend_days = _trend_days(trend_raw)
     version = yaml_field(text, "digest_prompt_version") if post else fields.get("digest_prompt_version")
-    view4 = version is not None and load_prompt(version).view == 4
+    prompt = load_prompt(version) if version is not None else None
+    view4 = prompt is not None and prompt.view == 4
     if view4 and trend_days is None:
         raise DigestInputError(f"{draft} records no digest_trend_days, which its brand row and sections are read from")
     if view4 and not post and draft_body(text).lstrip().startswith("{"):
         raise DigestInputError(
             f"{draft} is a raw view-4 draft (the reply JSON); run digest_issue.py render --draft {draft} --out <working copy>"
         )
-    checked = check_text(text, pack, trend_days, view4, post)
+    checked = check_text(text, pack, trend_days, prompt=prompt, post=post)
     result = checked.result
     print(f"Pack: {display_path(pack_path)} ({pack['content_sha256'][:12]})")
     print(render_report(result))
     print(render_chart_findings(checked.charts))
     if view4 or checked.refs:
         print("\n".join([f"Citations: {len(checked.refs)} finding(s)"] + [f"  REFS {f}" for f in checked.refs]))
+    if view4:
+        print("\n".join([f"Layout: {len(checked.layout)} finding(s)"] + [f"  LAYOUT {f}" for f in checked.layout]))
     if post:
         print("\n".join([f"Placeholders: {len(checked.placeholders)} finding(s)"] + [f"  PLACEHOLDER {f}" for f in checked.placeholders]))
     if context:

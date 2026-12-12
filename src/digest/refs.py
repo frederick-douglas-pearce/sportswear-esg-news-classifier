@@ -31,7 +31,9 @@ Liquid (D058).
 ``sections`` reads the brand sections a view-4 post holds, between ``## What the news said`` and
 ``## Sources``, split only at generated brand headings, and reports structure this reader and
 kramdown could read differently (#361, D067); it is the one reader of the sections, and
-``section_at`` names the section a line is in for the claim check and the chart check.
+``section_at`` names the section a line is in for the claim check and the chart check. ``bounds``
+is its lookup of the two bounding headings, shared with the check of the code-written tail after
+``## Sources`` (#335, D068).
 
 ``placeholders`` finds the render step's two comments a post must not keep: the working headline
 and the owner-note scaffold.
@@ -332,6 +334,28 @@ def blank(line: str) -> bool:
     return not line.strip(" \t\v\f\r")
 
 
+def _prose_lines(text: str) -> tuple[list[str], list[int], int, list[bool]]:
+    """The text's lines, their start offsets, the frontmatter's line count, and for each line
+    whether it is prose: after the frontmatter and not starting inside a comment, chart block or
+    refs/nav block."""
+    lines = text.split("\n")
+    starts = _line_starts(text)
+    skip = not_prose(text)
+    first = _frontmatter_lines(lines)
+    return lines, starts, first, [i >= first and not _inside(starts[i], skip) for i in range(len(lines))]
+
+
+def bounds(text: str) -> tuple[list[int], list[int]]:
+    """The 0-based lines of the prose ``## What the news said`` and ``## Sources`` headings (each
+    whole line), in file order. A view-4 file holds each once; ``sections`` reports any other count.
+    The one lookup of the headings that bound the brand sections and start the code-written tail
+    (#335, D068)."""
+    lines, _starts, _first, prose = _prose_lines(text)
+    news = [i for i, line in enumerate(lines) if prose[i] and line == NEWS_HEADING]
+    sources = [i for i, line in enumerate(lines) if prose[i] and line == SOURCES_HEADING]
+    return news, sources
+
+
 def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Section], list[str]]:
     """The brand sections of a view-4 file and findings on their structure (#361, D067).
 
@@ -346,20 +370,15 @@ def sections(text: str, pack: dict[str, Any], trend_days: int) -> tuple[list[Sec
     heading without a blank line on each side (``blank``, kramdown's rule), a brand heading for a
     brand not in the window, an exact generated brand heading outside the region, and a window
     brand's heading missing, repeated or out of alphabetical order. A heading that only resembles
-    a generated one outside the region is not read yet (#335). Line endings are read as ``\\n``
+    a generated one outside the region is not read yet (#373). Line endings are read as ``\\n``
     alone; the caller normalizes carriage returns."""
-    lines = text.split("\n")
-    starts = _line_starts(text)
-    skip = not_prose(text)
-    first = _frontmatter_lines(lines)
-    prose = [i >= first and not _inside(starts[i], skip) for i in range(len(lines))]
+    lines, starts, first, prose = _prose_lines(text)
     findings: list[str] = []
 
     def lone(i: int) -> bool:
         return (i == 0 or blank(lines[i - 1])) and (i + 1 >= len(lines) or blank(lines[i + 1]))
 
-    news = [i for i, line in enumerate(lines) if prose[i] and line == NEWS_HEADING]
-    sources = [i for i, line in enumerate(lines) if prose[i] and line == SOURCES_HEADING]
+    news, sources = bounds(text)
     for heading, found_at in ((NEWS_HEADING, news), (SOURCES_HEADING, sources)):
         if len(found_at) != 1:
             findings.append(f"the {heading!r} heading appears {len(found_at)} times; the brand sections need it once")

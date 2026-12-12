@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-12: A view-4 digest file's tail is checked (#335, D068)
+
+- **`LAYOUT`**: from the `## Sources` line to the end of the file, a view-4 working copy or post must be exactly what the render step writes (`render.tail_text`): `## Sources`, the refs block, `## The last <n> weeks`, the weekly chart block and the methods footer (`draft.methods_footer`), byte for byte with one newline after the footer and nothing else. Block contents stay with `REFS` and `CHART`; every other differing line is reported (`postcheck.layout`), by `digest_issue.py check` and by the committed-post check in `tests/test_posts_frontmatter.py`.
+- **No footer cut on view 4**: the claim check blanks the tail and no longer stops reading at a methods footer, so a footer-like block above `## Sources` is reported as unparsed rather than hiding the brand sections below it. Views 1-3 keep the cut at the last footer.
+- **`check_text(text, pack, trend_days, *, prompt, post)`** takes the loaded digest prompt in place of `view4`; `refs.bounds` is the one lookup of the bounding headings, shared by `refs.sections` and the tail check.
+- The review-round deferrals from #361 move to #373, which does not block #314.
+
 ### 2026-12-11: Digest prompt v0.3.1 is production (#361, D067)
 
 - The owner promoted **v0.3.1** on the brand-section claim check's run over its five drafts: every draft resolves its numbered references, and what it still flags (quotes, and one uncited segment in a working copy made before `render` refused one) is fixed in the post PR (D066 §2). v0.2.3 is superseded.

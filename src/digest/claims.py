@@ -35,10 +35,11 @@ On a view-4 file the caller also passes the tag lines code writes and the brand 
 reader of the sections, #361, D067): each section's tag line equals the pack's, every later
 paragraph ends with a citation token, a token cites only articles labeled for the section's brand,
 a quote there passes only on an excerpt stored under that brand that names it, and a line indented
-as a code block is reported. In a view-4 body above the methods footer, inline links,
-citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``), backticks and three tildes in
-a row are reported;
-what follows the last footer is not read (its check is #335's). Coverage reads the text after a
+as a code block is reported. In a view-4 body, inline links, citation-like text that is not a
+token (``[^1]``, ``[3]``, ``[a4]``), backticks and three tildes in a row are reported. On a view-4
+file nothing is cut at a methods footer: the caller blanks the code-written tail from ``## Sources``
+on, which it compares with what code writes (``postcheck``, #335, D068), and any methods footer
+left in the text is reported as unparsed. Coverage reads the text after a
 paragraph's last token: a sentence inserted before a later token counts as that token's (a
 sentence rule would flag the multi-sentence segments the model cites with one token), so the
 owner's read covers it. In every view a quote that holds a quotation of its own (an opening-shape
@@ -294,10 +295,11 @@ def _body(text: str) -> tuple[int, str]:
     return 1, text
 
 
-def _reader_body(text: str) -> tuple[int, str]:
-    """``strip_frontmatter_and_footer``'s body and the 1-based file line its first line is."""
+def _reader_body(text: str, cut_footer: bool = True) -> tuple[int, str]:
+    """``strip_frontmatter_and_footer``'s body and the 1-based file line its first line is. With
+    ``cut_footer`` false (a view-4 file, whose tail the caller has blanked) nothing is cut."""
     start, text = _body(text)
-    footers = list(_FOOTER.finditer(text))
+    footers = list(_FOOTER.finditer(text)) if cut_footer else []
     if footers:
         text = text[: footers[-1].start()]
     # A comment becomes the line breaks it held, so every later line keeps its file line (#361)
@@ -463,10 +465,11 @@ def check_draft(
       "the paragraph names");
     - a line indented as a code block is reported.
 
-    In a view-4 file's body above the methods footer an inline Markdown link (the Sources list
-    holds the only article links, D065 section 5), citation-like text that is not a token
-    (``[^1]``, ``[3]``, ``[a4]``), a backtick and three tildes in a row (a fence at any indent or
-    after any container marker; code shows a token as text) are reported. Outside the brand sections (the owner's note) the other rules hold."""
+    In a view-4 file's body an inline Markdown link (the Sources list holds the only article
+    links, D065 section 5), citation-like text that is not a token (``[^1]``, ``[3]``, ``[a4]``),
+    a backtick and three tildes in a row (a fence at any indent or after any container marker;
+    code shows a token as text) are reported. A view-4 body is not cut at a methods footer: the
+    caller blanks the code-written tail (``postcheck``), and a footer left above it is unparsed. Outside the brand sections (the owner's note) the other rules hold."""
     if (tag_lines is None) != (sections is None):
         raise ValueError("check_draft takes tag_lines and sections together (view 4) or neither")
     articles, known = _index(pack)
@@ -477,11 +480,12 @@ def check_draft(
     }
     view4 = tag_lines is not None
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
-    start, body = _reader_body(text)
-    # Only the last footer is code's; an earlier one is the model imitating it
-    result.unparsed += [
-        Unparsed(0, "---  *Methods.*", "a methods footer before the last one") for _ in _FOOTER.finditer(body)
-    ]
+    # Only the last footer is code's; an earlier one is the model imitating it. On view 4 the
+    # caller blanks code's tail, footer included, so nothing is cut and every footer left is one
+    # code did not write there: cutting at it would leave the brand sections unread (D068)
+    start, body = _reader_body(text, cut_footer=not view4)
+    imitation = "a methods footer above the code-written tail" if view4 else "a methods footer before the last one"
+    result.unparsed += [Unparsed(0, "---  *Methods.*", imitation) for _ in _FOOTER.finditer(body)]
     tagged: set[str] = set()
     for number, (first, unit) in enumerate(units_at(body), start=1):
         section = None

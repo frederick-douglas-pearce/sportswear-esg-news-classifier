@@ -4685,3 +4685,37 @@ quotes holding a quotation of their own, and made v0.3.1's promotion #361's.
 9. A previous pack is checked as the current one's predecessor in `draft.build_request` for every
    view: view 4 reads none, and promoting it had dropped the check from the default draft, dry run
    and regeneration paths.
+
+## D068: A View-4 Digest File's Tail Is Exactly the Generated One (#335)
+
+**Date:** 2026-12-11. **Status:** accepted (architect review of #335's plan, approve with changes;
+the owner approved the revised plan at the plan gate on 2026-12-12 and moved the review-round
+deferrals to #373).
+
+**Context.** #361 (D067) runs the whole digest check on committed posts but leaves the methods
+footer unread and reads prose after `## Sources` under the owner-note rules (PR #371 review, FC3
+and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
+
+**Decision.**
+1. `postcheck.check_text` takes the loaded prompt (keyword-only `prompt`, None when the file
+   records no version) in place of `view4`; the view is read from it, and callers load it.
+2. One writer of the expected tail, `render.tail_text(pack, trend_days, prompt)`: `## Sources`,
+   the empty refs pair, the weekly heading, the empty weekly pair, `draft.methods_footer`.
+   `render` writes its tail from it, and the check compares a view-4 file's tail against it with
+   each well-formed block's interior collapsed (blocks found by `refs.parse_blocks` and
+   `charts.parse_markers`); block contents stay with `refs.verify` and `check_charts`. Every
+   differing line is a `LAYOUT` finding (its own class, not `REFS`). The `## Sources` line comes
+   from `refs.sections`' own boundary lookup, factored out, not a second scan.
+3. On view 4 the claim check never cuts at a methods footer: `check_text` blanks from the unique
+   `## Sources` line to end of file, exact tail or not, and any footer-like block above it is
+   reported as unparsed. Blanking only an exact footer would make an imitation earlier in the
+   file the cut point and leave the brand sections unread (architect B1). Views 1–3 keep the cut
+   at the last footer.
+4. Exact equality, trailing newline included: Prettier 3.9.10 leaves the five v0.3.1 working
+   copies byte-identical, footer included (probe, 2026-12-11). The footer has no manual escape
+   hatch; a `methods_footer` change (e.g. under #369) fails committed posts in CI until they are
+   re-rendered, which is intended.
+5. The architect recommends moving #335's review-round deferrals (a lookalike brand heading
+   outside the sections, one blank-line rule in the block parsers, comment spans across the
+   frontmatter, an indented code block in the owner's note) to a new non-blocking issue; this
+   change closes the after-`## Sources` half of the last one. The owner moved them to #373.

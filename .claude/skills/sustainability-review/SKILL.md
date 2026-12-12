@@ -179,8 +179,13 @@ input file, a database error under `--context`): show the owner the message. The
   the brand sections, a missing or out-of-order brand heading, a comment sharing a line with text
   there, a tag line that differs from the pack's labels, a paragraph with text after its last
   citation token, a citation of an article not labeled for the section's brand, an indented code
-  line, and above the methods footer an inline link, citation-like text that is not a token, a
-  backtick and three tildes in a row (a code fence). A brand chart outside its brand's section is a `CHART` finding. Only a paragraph's tail
+  line, and in the body an inline link, citation-like text that is not a token, a
+  backtick and three tildes in a row (a code fence). A brand chart outside its brand's section is a `CHART` finding.
+- **the code-written tail** (`LAYOUT`, view 4 only, #335, D068): from `## Sources` to the end the
+  file must be exactly what `render` writes: the Sources block, `## The last <n> weeks`, the weekly
+  chart, then the methods footer byte for byte with one newline after it and nothing else. Every
+  differing line is reported; block contents are `REFS` and `CHART`'s. Nobody edits the tail: a
+  footer change is a change to `draft.methods_footer` and a re-render. Only a paragraph's tail
   is read for citations: a sentence added before a later token counts as cited, and the owner's
   step-8 read of the post PR covers it.
 
@@ -316,7 +321,8 @@ close (D067 §8).
    `og-card.png`. Regenerate the brief rather than editing it: every count in the panels is a pack field.
 5. Humanizer pass as its own commit; set `humanizer_pass`. On a view-4 post, tell it to leave
    every `<sup class="digest-ref">` token, `<h3 id="digest-brand-…">` heading, marker pair and the
-   blocks between markers exactly as they are. Then, on a view-4 post: write the title from the
+   blocks between markers exactly as they are, and everything from `## Sources` to the end of the
+   file (the methods footer included: `check` reports any change to it as `LAYOUT`). Then, on a view-4 post: write the title from the
    `<!-- HEADLINE: … -->` comment and the owner's note from the `<!-- OWNER NOTE … -->` scaffold (a
    positive item's token pasted after the sentence that cites it), and delete both comments (`check`
    on a post reports either as `PLACEHOLDER`, exit 1, and the test suite fails on either). Then number the citations and write
@@ -337,7 +343,8 @@ close (D067 §8).
    The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
    missing chart or one that differs from the pack, `REFS` for citations `refs --write` would
-   change, `SECTION` for brand-section text after a paragraph's last citation or broken sections, and
+   change, `SECTION` for brand-section text after a paragraph's last citation or broken sections,
+   `LAYOUT` for anything after `## Sources` that is not the code-written tail, and
    `PLACEHOLDER` for a render-step comment left in.
 8. The owner checks every claim against the pack, the card's figures included, and sets
    `claims_verified` to that date. The charts' figures are checked by code; the owner still reads

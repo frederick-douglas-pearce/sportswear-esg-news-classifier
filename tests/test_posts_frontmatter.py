@@ -610,16 +610,22 @@ def _digest_chart_problems(posts, packs_dir):
     return problems
 
 
-def _digest_view(fields):
-    """The prompt view a digest post's ``digest_prompt_version`` reads, or None when the version
+def _digest_prompt(fields):
+    """The digest prompt a digest post's ``digest_prompt_version`` names, or None when the version
     does not load (the frontmatter contract reports an unregistered version)."""
     from src.digest.changes import DigestInputError
     from src.digest.draft import load_prompt
 
     try:
-        return load_prompt(str(fields.get("digest_prompt_version", ""))).view
+        return load_prompt(str(fields.get("digest_prompt_version", "")))
     except (DigestInputError, KeyError, TypeError, ValueError, OSError):
         return None
+
+
+def _digest_view(fields):
+    """The prompt view a digest post's ``digest_prompt_version`` reads, or None (``_digest_prompt``)."""
+    prompt = _digest_prompt(fields)
+    return None if prompt is None else prompt.view
 
 
 def _digest_check_problems(posts, packs_dir):
@@ -630,7 +636,8 @@ def _digest_check_problems(posts, packs_dir):
     pack, quote findings (nested quotes included), unparsed text, Jekyll syntax and, on a view-4
     post, the brand sections (structure, tag lines, uncited text after a paragraph's last
     citation, citations of articles not labeled for the section's brand, inline links, fake
-    citations, backticks). Chart findings and render placeholders have their own tests below. A
+    citations, backticks) and the code-written tail from ``## Sources`` on, methods footer
+    included (``LAYOUT``, #335, D068). Chart findings and render placeholders have their own tests below. A
     post whose version does not load is left to the frontmatter contract, and a post naming no
     verified pack to ``_digest_series_problems``. A post that cannot be checked (no usable
     ``digest_trend_days`` on view 4, a pack the check refuses) is reported, not passed.
@@ -648,7 +655,8 @@ def _digest_check_problems(posts, packs_dir):
         fields = _parse_frontmatter(body)
         if not (isinstance(fields.get("tags"), list) and "digest" in fields["tags"]):
             continue
-        view = _digest_view(fields)
+        prompt = _digest_prompt(fields)
+        view = None if prompt is None else prompt.view
         info = verified.get(str(fields.get("digest_pack_sha256", "")))
         if view is None or info is None:
             continue
@@ -658,7 +666,7 @@ def _digest_check_problems(posts, packs_dir):
             problems.append("post %s: not checked: digest_trend_days %r is not a number of days" % (stem, days))
             continue
         try:
-            checked = check_text(text, pack, int(days) if days.isdigit() else None, view == 4, post=True)
+            checked = check_text(text, pack, int(days) if days.isdigit() else None, prompt=prompt, post=True)
         except (DigestInputError, KeyError, TypeError, ValueError, AttributeError) as e:
             problems.append("post %s: not checked: %s" % (stem, e))
             continue
@@ -672,6 +680,7 @@ def _digest_check_problems(posts, packs_dir):
         found += ["UNPARSED (para %d) %s: %s" % (u.paragraph, u.reason, u.text) for u in result.unparsed]
         found += ["SYNTAX (line %d) %s %s" % (j.line, j.construct, j.token) for j in result.jekyll_syntax]
         found += ["SECTION %s" % f for f in result.sections]
+        found += ["LAYOUT %s" % f for f in checked.layout]
         problems.extend("post %s: %s" % (stem, f) for f in found)
     return problems
 
@@ -1472,7 +1481,9 @@ class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
         (self.packs / (self.pack["window"]["end"] + ".json")).write_text(render_pack(self.pack), encoding="utf-8")
         self.body = post(self.pack).split("\n---\n", 1)[1]
 
-    def _post(self, body, version="v0.3.1", days=None):
+    def _post(self, body, version="v0.3.0", days=None):
+        # v0.3.0: the version the fixture body was rendered with (test_digest_render.PROMPT), which
+        # its methods footer names
         head = (
             _GOOD_DIGEST.replace("a" * 64, self.pack["content_sha256"], 1)
             .replace("digest_prompt_version: v0.1.0", "digest_prompt_version: %s" % version, 1)
@@ -1531,6 +1542,17 @@ class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post(self.body)
         self.assertEqual(_digest_check_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+    def test_an_edited_methods_footer(self) -> None:
+        short = self.pack["content_sha256"][:12]
+        self.assertIn("`%s`" % short, self.body)
+        body = self.body.replace("`%s`" % short, "`000000000000`", 1)
+        self._assert_complains(self._check(body), "LAYOUT line", "the methods footer differs from the one code writes")
+
+    def test_text_after_the_methods_footer(self) -> None:
+        self._assert_complains(
+            self._check(self.body + "[x]: https://example.com/x\n"), "LAYOUT line", "text '[x]: https://example.com/x' after the methods footer"
+        )
 
     def test_the_chart_check_reads_placement_on_a_view_4_post(self) -> None:
         import re
