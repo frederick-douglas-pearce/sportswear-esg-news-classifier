@@ -44,9 +44,9 @@ from datetime import date
 from dataclasses import dataclass
 from typing import Any
 
-from src.digest.card import CATEGORIES, _count, _day, _short, _window
 from src.digest.changes import DigestInputError, check_pack, pack_min_n
 from src.digest.pack import BUCKETS, CONFLICTING
+from src.digest.pack import CATEGORIES as PACK_CATEGORIES
 from src.digest.refs import alphabetical, section_at, sections
 from src.digest.refs import slug as _slug
 
@@ -77,6 +77,17 @@ SENTIMENT_ORDER = ("negative", "neutral", "positive", CONFLICTING)
 SENTIMENT_WORDS = {"negative": "negative", "neutral": "neutral", "positive": "positive", CONFLICTING: "mixed"}
 if set(SENTIMENT_ORDER) != set(BUCKETS):
     raise ImportError("src.digest.charts.SENTIMENT_ORDER does not match src.digest.pack.BUCKETS")
+# Pack category keys in display order, with the label a reader sees. Moved here from
+# `src/digest/card.py` with the date and count helpers below (#365, D069): the card depends on this
+# module, never the reverse
+CATEGORIES = (
+    ("environmental", "Environmental"),
+    ("social", "Social"),
+    ("governance", "Governance"),
+    ("digital_transformation", "Digital"),
+)
+if {key for key, _ in CATEGORIES} != {key for key, _, _ in PACK_CATEGORIES}:
+    raise ImportError("src.digest.charts.CATEGORIES does not match src.digest.pack.CATEGORIES")
 CATEGORY_LABELS = dict(CATEGORIES)
 
 SQ, STEP, RING = 12, 20, 3  # mark size, mark pitch, ring offset
@@ -86,6 +97,36 @@ FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG top
 TOO_FEW = "too few to call a trend"  # a category row with fewer items than the pack's min_n
 GLYPH_EM = 0.62  # a conservative average glyph width, in ems, for spacing labels in an unknown font
 LABEL_MARGIN = 4  # least space between two labels on one line
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _day(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError) as e:
+        raise DigestInputError(f"pack window date {value!r} is not YYYY-MM-DD") from e
+
+
+def _short(d: date) -> str:
+    return f"{_MONTHS[d.month - 1]} {d.day}"
+
+
+def _long(d: date) -> str:
+    return f"{_short(d)}, {d.year}"
+
+
+def _window(start: date, end: date) -> str:
+    """``Nov 20 – Dec 3, 2026``; the start's year too when the window crosses one."""
+    head = _long(start) if start.year != end.year else _short(start)
+    return f"{head} – {_long(end)}"
+
+
+def _count(value: Any, field: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise DigestInputError(f"pack field {field} is {value!r}, not a count")
+    return value
 
 
 def text_width(body: str, size: int) -> float:
@@ -212,7 +253,8 @@ def expected_ids(pack: dict[str, Any], trend_days: int) -> list[str]:
 # ---------------------------------------------------------------- the charts
 
 
-def _funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int]]:
+def funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int]]:
+    """The window's dates and the funnel's three counts, in ``FUNNEL_LABELS``' order."""
     try:
         window = _dict(pack["window"], "window")
         start, end = _day(window["start"]), _day(window["end"])
@@ -229,7 +271,7 @@ def _funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, in
 def funnel_caption(pack: dict[str, Any]) -> str:
     """The funnel's three counts in words: the chart's caption and the methods footer's funnel
     (one wording, D065)."""
-    start, end, (collected, judged, labeled) = _funnel_values(pack)
+    start, end, (collected, judged, labeled) = funnel_values(pack)
     of_those = "none" if judged == 0 else str(labeled)
     return (
         f"From {_window(start, end)}, {_plural(collected, 'article')} mentioned a brand we track; {judged} "
@@ -241,7 +283,7 @@ def funnel_caption(pack: dict[str, Any]) -> str:
 
 def funnel_svg(pack: dict[str, Any]) -> str:
     """The window's funnel: a label above each of three bars, counted before near-duplicate removal."""
-    start, end, values = _funnel_values(pack)
+    start, end, values = funnel_values(pack)
     dates = _window(start, end)
     top = max(values)
     bar_max, row_h, first = WIDTH - PAD - 56, 46.0, 30.0
@@ -409,6 +451,17 @@ def _ring(x: float, y: float, cls: str) -> str:
     )
 
 
+def _window_count(rows: list[_Row]) -> int:
+    return sum(r.in_window for r in rows)
+
+
+def brand_window_items(pack: dict[str, Any], trend_days: int) -> dict[str, int]:
+    """Each window brand's ESG items in this issue: the count its chart caption states ("<M> of them
+    in this issue"), read the way the caption reads it. The OG card's right panel (#365, D069)."""
+    table = chart_table(pack, trend_days)
+    return {brand: _window_count(_brand_rows(items, brand)) for brand, items in table["brand_items"].items()}
+
+
 def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
     """One brand's ESG items over the trend window, a row of marks per category."""
     table = chart_table(pack, trend_days)
@@ -443,7 +496,7 @@ def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
             parts.extend(_mark(lx, ly - 10, key, "dc-legend"))
         parts.append(_text(lx + SQ + 6 + (RING if key == "ring" else 0), ly, word, size=MIN_FONT))
     total = sum(len(r.items) for r in rows)
-    now = sum(r.in_window for r in rows)
+    now = _window_count(rows)
     caption = (
         f"{brand}: {_plural(total, 'ESG item')} over the last {trend_days} days, {now} of them in this "
         "issue, one mark per article and topic: a red square negative, a hollow square neutral, a "

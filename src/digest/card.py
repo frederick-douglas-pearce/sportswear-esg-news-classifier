@@ -1,119 +1,97 @@
-"""The digest issue's OG-card brief, filled from its data pack (#343, D060).
+"""The digest issue's OG-card brief, filled from its data pack (#343, D060; redesigned #365, D069).
 
-`card_brief` fills `tooling/og-card.digest.toml` with the pack's counts, each one pack field, so the
-card cannot show a count the post does not:
+`card_brief` fills `tooling/og-card.digest.toml`. Every count in the panel rows is a figure the post
+states, in its words; the left sublabel's day count is derived from the window dates the post
+states, and the overflow row's count of further brands from the post's brand row:
 
-- Left panel, the window's funnel (digest prompt rules 5 and 7): `funnel.collected`,
-  `esg_share.judged_articles` ("judged articles"), "`esg_share.labeled_judged_articles` of
-  `esg_share.judged_articles`" (counts, never a percent; a null share is stated as none judged)
-  and `dedup.after`, the issue's n.
-- Right panel, the trend window's category rows from `trend_levels` (rule 6): a category's
-  deduplicated brand items ("labeled items") only where they reach the pack's `min_n`, the gate
-  the post's trends section uses. A row below it is left blank; when no row reaches it, the panel
-  says so.
+- Left panel, `This issue`: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`,
+  `charts.funnel_values`: `funnel.collected`, `esg_share.judged_articles`,
+  `esg_share.labeled_judged_articles`, counted before near-duplicate removal), then `dedup.after`,
+  which the view-4 methods footer states as the ESG articles that remain after near-duplicate
+  stories were removed (`DEDUP_LABEL`).
+- Right panel, `Brands in this issue`: each window brand (`refs.window_brands`, in the post's
+  `refs.alphabetical` order) with its ESG items in this issue, the count its brand chart caption
+  states ("<M> of them in this issue", `charts.brand_window_items`). An item is one per article and
+  topic, so the brand rows can sum past the left panel's last row; the panel's sublabel says so.
+  The count is read through the same `charts._brand_rows` and `charts._window_count` the caption
+  uses.
+  More than `MAX_BRAND_ROWS` brands: the five with the most window items, listed in the same order,
+  then a row naming how many more.
 
-The subhead's "about 50 sportswear and outdoor brands" is the template's fixed description of the
-series (the prompt's own wording), not a pack field. The trend table must be the post's
-(`digest_trend_days`): a pack can hold several.
+The panels have equal row counts (the renderer aligns them by index), the shorter padded with blank
+rows. The subhead's "about 50 sportswear and outdoor brands" is the template's fixed description of
+the series, not a pack field.
+
+Coupling (D069): the funnel labels, funnel counts and per-brand window items come from
+`src.digest.charts`, so they change with the charts; `DEDUP_LABEL` is this module's own wording and
+follows `draft.methods_footer`'s view-4 sentence. This module depends on `charts`, never the reverse.
 
 Deterministic: the same pack, arguments and template give the same bytes (no date or locale is
-read). A prompt version that changes rule 7's share wording or the trend gate updates this module
-too.
+read).
 """
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 from typing import Any
 
-from src.digest.changes import DigestInputError, check_pack, select_trend_days, trend_levels
-from src.digest.pack import CATEGORIES as PACK_CATEGORIES
+from src.digest.changes import DigestInputError, check_pack, select_trend_days
+from src.digest.charts import (
+    FUNNEL_LABELS,
+    _count,
+    _day,
+    _long,
+    _window,
+    brand_window_items,
+    chart_table,
+    funnel_values,
+)
+from src.digest.refs import alphabetical
 
 TEMPLATE = Path(__file__).resolve().parent.parent.parent / "tooling" / "og-card.digest.toml"
 
-# Pack category keys in card order, with the label the card shows
-CATEGORIES = (
-    ("environmental", "Environmental"),
-    ("social", "Social"),
-    ("governance", "Governance"),
-    ("digital_transformation", "Digital"),
-)
-if {key for key, _ in CATEGORIES} != {key for key, _, _ in PACK_CATEGORIES}:
-    raise ImportError("src.digest.card.CATEGORIES does not match src.digest.pack.CATEGORIES")
-
-# `trend_levels` takes the per-brand share gate as an argument; it gates only `brand_esg_share`,
-# which the card does not read, so any positive value gives the card the same rows
-UNREAD_SHARE_MIN_LABELED = 1
-
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+# The left panel's last row: `dedup.after`, as the view-4 methods footer states it
+DEDUP_LABEL = "ESG, after removing duplicates"
+MAX_BRAND_ROWS = 6  # brand rows shown before the panel lists the most-covered five and a count
+NO_BRANDS = "No brand with ESG items"
+MIN_ROWS = len(FUNNEL_LABELS) + 1  # the left panel's rows
 
 
-def _day(value: str) -> date:
+def _items(n: int) -> str:
+    return f"{n} ESG item" if n == 1 else f"{n} ESG items"
+
+
+def funnel_rows(pack: dict[str, Any]) -> list[list[str]]:
+    """The left panel: the funnel chart's labels and counts, then ``dedup.after``."""
+    _, _, values = funnel_values(pack)
     try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError) as e:
-        raise DigestInputError(f"pack window date {value!r} is not YYYY-MM-DD") from e
+        after = _count(pack["dedup"]["after"], "dedup.after")
+    except (KeyError, TypeError) as e:
+        raise DigestInputError("pack has no dedup.after") from e
+    return [[label, str(value)] for label, value in zip(FUNNEL_LABELS, values)] + [[DEDUP_LABEL, str(after)]]
 
 
-def _short(d: date) -> str:
-    return f"{_MONTHS[d.month - 1]} {d.day}"
+def brand_rows(pack: dict[str, Any], trend_days: int) -> list[list[str]]:
+    """The right panel: each window brand and its ESG items in this issue, in the post's order."""
+    counts = brand_window_items(pack, trend_days)
+    order = alphabetical(counts)
+    if not order:
+        return [[NO_BRANDS, ""]]
+    if len(order) <= MAX_BRAND_ROWS:
+        return [[brand, _items(counts[brand])] for brand in order]
+    rank = {brand: i for i, brand in enumerate(order)}
+    kept = set(sorted(order, key=lambda b: (-counts[b], rank[b]))[: MAX_BRAND_ROWS - 1])
+    shown = [[brand, _items(counts[brand])] for brand in order if brand in kept]
+    return shown + [[f"and {len(order) - len(kept)} more brands", ""]]
 
 
-def _long(d: date) -> str:
-    return f"{_short(d)}, {d.year}"
-
-
-def _window(start: date, end: date) -> str:
-    """``Nov 20 – Dec 3, 2026``; the start's year too when the window crosses one."""
-    head = _long(start) if start.year != end.year else _short(start)
-    return f"{head} – {_long(end)}"
+def _pad(rows: list[list[str]], n: int) -> list[list[str]]:
+    return rows + [["", ""] for _ in range(n - len(rows))]
 
 
 def _toml_string(value: str) -> str:
     """The body of a TOML basic string (the template supplies the quotes)."""
     return value.replace("\\", "\\\\").replace('"', '\\"')
-
-
-def _count(value: Any, field: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise DigestInputError(f"pack field {field} is {value!r}, not a count")
-    return value
-
-
-def funnel_rows(pack: dict[str, Any]) -> dict[str, str]:
-    """The left panel's four values, each one pack field."""
-    try:
-        collected = _count(pack["funnel"]["collected"], "funnel.collected")
-        share = pack["esg_share"]
-        judged = _count(share["judged_articles"], "esg_share.judged_articles")
-        labeled_judged = _count(share["labeled_judged_articles"], "esg_share.labeled_judged_articles")
-        null_share = share["share"] is None
-        after = _count(pack["dedup"]["after"], "dedup.after")
-    except KeyError as e:
-        raise DigestInputError(f"pack has no {e.args[0]}") from e
-    return {
-        "collected": str(collected),
-        "judged": str(judged),
-        "with_esg": "none judged" if null_share else f"{labeled_judged} of {judged}",
-        "labeled": str(after),
-    }
-
-
-def trend_rows(pack: dict[str, Any], trend_days: int) -> tuple[list[list[str]], int]:
-    """The right panel's rows and the pack's ``min_n``."""
-    levels = trend_levels(None, pack, trend_days, UNREAD_SHARE_MIN_LABELED)
-    shown = {row["category"]: row["brand_items_deduplicated"] for row in levels["industry_by_category"]}
-    unknown = sorted(set(shown) - {key for key, _ in CATEGORIES})
-    if unknown:
-        # A category the card has no row for would be dropped, and "no category reached" be false
-        raise DigestInputError(f"pack trend table has categories the card does not know: {unknown}")
-    min_n = levels["min_n"]
-    if not any(key in shown for key, _ in CATEGORIES):
-        return [[f"No category reached n ≥ {min_n}", ""], ["", ""], ["", ""], ["", ""]], min_n
-    return [
-        [label, f"{shown[key]} labeled items" if key in shown else ""] for key, label in CATEGORIES
-    ], min_n
 
 
 def _rows_toml(rows: list[list[str]]) -> str:
@@ -122,33 +100,35 @@ def _rows_toml(rows: list[list[str]]) -> str:
 
 
 def card_brief(pack: dict[str, Any], trend_days: int | None, template: str | None = None) -> str:
-    """The filled digest brief for ``pack``, using its ``trend_days`` table (the post's)."""
-    check_pack(pack)
+    """The filled digest brief for ``pack``, reading window brands from its ``trend_days`` table."""
+    check_pack(pack)  # the hash, before any field is read
     days = select_trend_days(pack, trend_days)
+    chart_table(pack, days)  # refuses a pack without brand_items (schema 1.0)
     try:
         window = pack["window"]
         start, end = _day(window["start"]), _day(window["end"])
-        window_days = _count(window["days"], "window.days")
+        recorded = _count(window["days"], "window.days")
     except KeyError as e:
         raise DigestInputError(f"pack window has no {e.args[0]}") from e
-    rows, min_n = trend_rows(pack, days)
-    values = {
-        "end": _long(end),
-        "window": _window(start, end),
-        "window_days": str(window_days),
-        "trend_days": str(days),
-        "min_n": str(min_n),
-        **funnel_rows(pack),
-    }
+    # The sublabel states the day count of the dates the post states, never a field that could differ
+    window_days = (end - start).days + 1
+    if window_days != recorded:
+        raise DigestInputError(
+            f"pack window.days is {recorded}, but {window['start']} to {window['end']} is {window_days} days"
+        )
+    left, right = funnel_rows(pack), brand_rows(pack, days)
+    n = max(MIN_ROWS, len(right))
+    values = {"end": _long(end), "window": _window(start, end), "window_days": str(window_days)}
     text = TEMPLATE.read_text(encoding="utf-8") if template is None else template
     for key, value in values.items():
         text = text.replace("{" + key + "}", _toml_string(value))
-    text = text.replace("{trend_rows}", _rows_toml(rows))
+    text = text.replace("{funnel_rows}", _rows_toml(_pad(left, n)))
+    text = text.replace("{brand_rows}", _rows_toml(_pad(right, n)))
     # A brief records where it came from; the template's own header is about the template
     header = (
         f"# OG-card brief generated from digest pack {pack['content_sha256']} "
-        f"({days}-day trend table) by scripts/digest_issue.py card (#343).\n"
-        "# Regenerate rather than edit: every count in the panels is a pack field.\n\n"
+        f"({days}-day trend table) by scripts/digest_issue.py card (#343, #365).\n"
+        "# Regenerate rather than edit: every count in the panels is a figure the post states or derives from one.\n\n"
     )
     body = text[text.index("[card]"):]
     if "{" in body:
