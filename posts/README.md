@@ -175,15 +175,16 @@ specimen, both panels with the same number of rows, under the title `Sportswear 
 and the series mark `Sportswear Sustainability Review`:
 
 - **A digest issue's card** (#343, D060; redesigned for the reader-facing format, #365, D069)
-  shows figures the post states, in its words. Left, `This issue`: the funnel chart's three labels
-  and counts (`funnel.collected`, `esg_share.judged_articles`,
+  shows in its panel rows only figures the post states, in its words. Left, `This issue`: the
+  funnel chart's three labels and counts (`funnel.collected`, `esg_share.judged_articles`,
   `esg_share.labeled_judged_articles`, counted before near-duplicate removal), then "ESG, after
-  removing duplicates" (`dedup.after`, as the methods footer states it). Right, `Brands in this
-issue`: each window brand, in the post's order, with its ESG items in this issue (one per
-  article and topic, so the rows can sum past the left panel's last row), the count its brand
-  chart caption states. More than six brands show the five with the most items and "and <k> more
-  brands"; an issue with none says "No brand with ESG items". The shorter panel is padded with
-  blank rows. The brief is generated, never hand-filled:
+  removing duplicates" (`dedup.after`, as the methods footer states it); its sublabel's day count
+  is derived from the window dates the post states. The right panel, `Brands in this issue`,
+  lists each window brand, in the post's order, with its ESG items in this issue (one per article
+  and topic, so the rows can sum past the left panel's last row), the count its brand chart
+  caption states. More than six brands show the five with the most items and "and <k> more
+  brands", a count derived from the post's brand row; an issue with none says "No brand with ESG
+  items". The shorter panel is padded with blank rows. The brief is generated, never hand-filled:
 
   ```
   uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/<end>.json \
@@ -191,7 +192,9 @@ issue`: each window brand, in the post's order, with its ESG items in this issue
   ```
 
   It fills `tooling/og-card.digest.toml` (`src/digest/card.py`) and refuses a pack whose hash does
-  not match, a schema 1.0 pack (no `brand_items`), an existing `--out` without `--force`, and a
+  not match, a pack whose named trend table lacks the chart sections (`brand_items`, `weekly`;
+  every schema 1.0 pack), a `--trend-days` the pack does not hold, a window whose `days` differs
+  from its dates, a malformed count, date or item, an existing `--out` without `--force`, and a
   pack holding several trend tables without `--trend-days`. **The card's figures are claims**, checked with the rest of the post
   under `claims_verified`; `digest_issue.py check` reads the post's markdown, not the card, and
   checking a committed brief against its pack is #349. The subhead's "about 50 sportswear and

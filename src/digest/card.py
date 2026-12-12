@@ -1,7 +1,8 @@
 """The digest issue's OG-card brief, filled from its data pack (#343, D060; redesigned #365, D069).
 
-`card_brief` fills `tooling/og-card.digest.toml` with figures the post states, in the post's words,
-so the card cannot show a count the post does not:
+`card_brief` fills `tooling/og-card.digest.toml`. Every count in the panel rows is a figure the post
+states, in its words; the left sublabel's day count is derived from the window dates the post
+states, and the overflow row's count of further brands from the post's brand row:
 
 - Left panel, `This issue`: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`,
   `charts.funnel_values`: `funnel.collected`, `esg_share.judged_articles`,
@@ -12,6 +13,8 @@ so the card cannot show a count the post does not:
   `refs.alphabetical` order) with its ESG items in this issue, the count its brand chart caption
   states ("<M> of them in this issue", `charts.brand_window_items`). An item is one per article and
   topic, so the brand rows can sum past the left panel's last row; the panel's sublabel says so.
+  The count is read through the same `charts._brand_rows` and `charts._window_count` the caption
+  uses.
   More than `MAX_BRAND_ROWS` brands: the five with the most window items, listed in the same order,
   then a row naming how many more.
 
@@ -104,9 +107,15 @@ def card_brief(pack: dict[str, Any], trend_days: int | None, template: str | Non
     try:
         window = pack["window"]
         start, end = _day(window["start"]), _day(window["end"])
-        window_days = _count(window["days"], "window.days")
+        recorded = _count(window["days"], "window.days")
     except KeyError as e:
         raise DigestInputError(f"pack window has no {e.args[0]}") from e
+    # The sublabel states the day count of the dates the post states, never a field that could differ
+    window_days = (end - start).days + 1
+    if window_days != recorded:
+        raise DigestInputError(
+            f"pack window.days is {recorded}, but {window['start']} to {window['end']} is {window_days} days"
+        )
     left, right = funnel_rows(pack), brand_rows(pack, days)
     n = max(MIN_ROWS, len(right))
     values = {"end": _long(end), "window": _window(start, end), "window_days": str(window_days)}
@@ -119,7 +128,7 @@ def card_brief(pack: dict[str, Any], trend_days: int | None, template: str | Non
     header = (
         f"# OG-card brief generated from digest pack {pack['content_sha256']} "
         f"({days}-day trend table) by scripts/digest_issue.py card (#343, #365).\n"
-        "# Regenerate rather than edit: every count in the panels is a figure the post states.\n\n"
+        "# Regenerate rather than edit: every count in the panels is a figure the post states or derives from one.\n\n"
     )
     body = text[text.index("[card]"):]
     if "{" in body:

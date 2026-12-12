@@ -4267,8 +4267,9 @@ scope ruling found the listing pages, and the owner put the `$` rule in this cha
 ## D060: The Series OG Card States Pack Figures as the Post States Them (#343)
 
 **Date:** 2026-12-05. **Status:** accepted (owner approved the plan, fork A); implemented with #343.
-*(Revised by D069: §2, §3, §4's "labeled items" and the Coupling note follow the reader-facing
-format; §6's #349 criteria are revised on that issue.)*
+*(Revised by D069: §2, §3, §4's "labeled items" and share-gate constant, the architect review's
+`n ≥ min_n` sublabel, and the Coupling note follow the reader-facing format; §6's #349 criteria are
+revised on that issue.)*
 
 **Context.** Every post needs an OG card rendered from a TOML brief by `tooling/render-og-card.py`,
 and the series' specimen frame was not settled (#310). A figure on a card is a claim the post's
@@ -4753,15 +4754,17 @@ and FC4; #335's 2026-12-11 scope amendment). D065 makes the footer code-written.
 prompt v0.3.x (view 4, D062/D065) the post is organized by brand and no longer states those rows,
 so the card would state numbers the post does not. The owner chose to redesign the card (#365).
 
-**Proposal (fork A).**
+**Decision (fork A).**
 1. Left panel, `This issue`: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`,
    `charts.funnel_values`), then `dedup.after`, which the methods footer states, labeled with the
    footer's before/after distinction. The sublabel's day count is derived from the window dates the
-   post states.
+   post states (the card refuses a pack whose `window.days` differs from them).
 2. Right panel: each window brand (`refs.window_brands`, in `refs.alphabetical` order, as the post's
    brand row) with its ESG items in this issue, the figure its brand chart caption states ("<M> of
-   them in this issue"), from one `charts.py` helper the caption also uses. More than six brands: the
-   five with the most window items, listed alphabetically, then "and <k> more brands".
+   them in this issue"), read through the same `charts._brand_rows` and `charts._window_count` the
+   caption uses (`charts.brand_window_items`). More than six brands: the five with the most window
+   items, listed alphabetically, then "and <k> more brands", a count derived from the post's brand
+   row.
 3. Rejected: the window's weeks (after near-duplicate removal, beside a funnel counted before it,
    which the charts never set side by side); one funnel panel (the renderer draws exactly two panels;
    a chassis change D060 §1 kept).
@@ -4770,7 +4773,8 @@ so the card would state numbers the post does not. The owner chose to redesign t
 5. #349's row comparison stays; its "other trend table" criterion no longer holds (window items are
    the same in every table, D063) and becomes "a brief from another pack".
 
-**Revises** D060 §2, §3, §4 ("labeled items") and its Coupling note, and closes D065 §10's pointer
+**Revises** D060 §2, §3, §4 ("labeled items" and the share-gate constant), the `n ≥ min_n`
+sublabel its architect review adopted, and its Coupling note, and closes D065 §10's pointer
 to #365. **Coupling.** The card reads the funnel labels, funnel values and per-brand window items
 from `charts.py`, so they change with the charts; row 4's wording is the card's own and follows the
 view-4 methods footer.

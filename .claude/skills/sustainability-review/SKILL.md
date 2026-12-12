@@ -322,7 +322,7 @@ close (D067 §8).
    the post's `digest_trend_days`, then render it and look at it (Inkscape on `PATH`):
    `uv run python scripts/digest_issue.py card --pack data/digest_packs/drafts/END.json --trend-days <digest_trend_days> --out posts/images/<slug>/og-card.toml`,
    then `uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml`. Commit the brief and
-   `og-card.png`. Regenerate the brief rather than editing it: every count in the panels is a figure the post states, from the pack.
+   `og-card.png`. Regenerate the brief rather than editing it: every count in the panels is a figure the post states, or derives from one, from the pack.
 5. Humanizer pass as its own commit; set `humanizer_pass`. On a view-4 post, tell it to leave
    every `<sup class="digest-ref">` token, `<h3 id="digest-brand-…">` heading, marker pair and the
    blocks between markers exactly as they are, and everything from `## Sources` to the end of the

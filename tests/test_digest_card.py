@@ -136,7 +136,9 @@ class TestBrandPanel:
         ]
 
     def test_each_count_is_the_one_its_brand_chart_caption_states(self):
-        # Read off the rendered caption, not through the helper both use: an independent check
+        # Read off the rendered caption, not through charts.brand_window_items; both still share
+        # _brand_rows and _window_count, whose absolute counts the literal rows above and
+        # tests/test_digest_charts.py's caption literals pin
         pack = chart_pack(brand_items={"Adidas": ADIDAS, "Under Armour": UNDER_ARMOUR, "Nike": window_items(2) + [
             _item("n9", "2026-10-01", "governance", "negative")]})
         for brand, value in rows(brief(pack), 1):
@@ -157,6 +159,15 @@ class TestBrandPanel:
         assert [brand for brand, _ in rows(parsed, 1)] == [f"Brand {c}" for c in "ABCDEF"]
         assert rows(parsed, 0)[4:] == [["", ""], ["", ""]]
 
+    def test_the_overflow_tie_break_is_the_posts_casefold_order_not_insertion_or_codepoint(self):
+        # One slot left for three 1-item brands, each order picking a different one: insertion order
+        # "Zamberlan" (inserted first), codepoint order "Mammut" ("M" < "Z" < "l"), and the post's
+        # casefold order "lululemon"
+        counts = {"Zamberlan": 1, "Mammut": 1, "lululemon": 1, "Ecco": 5, "Brooks": 4, "Asics": 3, "Columbia": 2}
+        items = {brand: window_items(n, brand[:2]) for brand, n in counts.items()}
+        parsed = brief(chart_pack(brand_items=items))
+        assert [brand for brand, _ in rows(parsed, 1)] == ["Asics", "Brooks", "Columbia", "Ecco", "lululemon", "and 2 more brands"]
+
     def test_more_than_six_brands_list_the_five_with_most_items_then_a_count(self):
         counts = {"Arc": 1, "Brooks": 3, "Columbia": 2, "Deckers": 1, "Ecco": 5, "Fila": 2, "Gap": 1, "Hoka": 1}
         items = {brand: window_items(n, brand[:2]) for brand, n in counts.items()}
@@ -173,8 +184,12 @@ class TestBrandPanel:
         assert len(rows(parsed, 0)) == 6
 
     def test_no_window_brand_says_so_without_contradicting_the_funnel(self):
-        parsed = brief(chart_pack(brand_items={}))
-        assert rows(parsed, 1) == [[card_module.NO_BRANDS, ""], ["", ""], ["", ""], ["", ""]]
+        # A window with no labeled article: no brand items, and the funnel's ESG rows are zero
+        pack = chart_pack(brand_items={}, labeled=0)
+        pack["dedup"]["after"] = 0
+        parsed = brief(rehash(pack))
+        assert rows(parsed, 1) == [["No brand with ESG items", ""], ["", ""], ["", ""], ["", ""]]
+        assert rows(parsed, 0)[2:] == [["About ESG topics", "0"], [DEDUP_LABEL, "0"]]
 
     def test_an_item_that_is_not_valid_is_refused(self):
         bad = [dict(UNDER_ARMOUR[0], sentiment="glowing")]
@@ -216,7 +231,7 @@ class TestBrief:
         assert card_brief(pack, DAYS).splitlines()[:3] == [
             f"# OG-card brief generated from digest pack {pack['content_sha256']} "
             "(91-day trend table) by scripts/digest_issue.py card (#343, #365).",
-            "# Regenerate rather than edit: every count in the panels is a figure the post states.",
+            "# Regenerate rather than edit: every count in the panels is a figure the post states or derives from one.",
             "",
         ]
 
@@ -245,6 +260,15 @@ class TestBrief:
         pack["trends"] = "not a table"
         with pytest.raises(DigestInputError, match="content_sha256"):
             card_brief(pack, DAYS)
+
+    def test_the_day_count_is_the_window_dates_not_a_differing_field(self):
+        week = chart_pack(start="2026-11-30", end="2026-12-06")
+        week["window"]["days"] = 7
+        assert brief(rehash(week))["panel"][0]["sublabel"] == "7 days"
+        pack = chart_pack()
+        pack["window"]["days"] = 13
+        with pytest.raises(DigestInputError, match="window.days is 13, but 2026-11-23 to 2026-12-06 is 14 days"):
+            card_brief(rehash(pack), DAYS)
 
     def test_a_window_date_that_is_not_a_date_is_refused(self):
         pack = chart_pack()

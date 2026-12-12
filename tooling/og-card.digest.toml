@@ -7,10 +7,14 @@
 #     uv run tooling/render-og-card.py posts/images/<slug>/og-card.toml
 # Do not render this file: its placeholders are not TOML values.
 #
-# Every count on the card is a figure the post states, in its words: the left panel is the funnel
-# chart's three counts and the methods footer's count after near-duplicate removal, the right panel
-# each window brand with its ESG items in this issue, as its brand chart's caption states them.
-# `src/digest/card.py` fills both panels' rows (the labels come from `src/digest/charts.py`). The
+# Every count in the panel rows is a figure the post states, in its words: the left panel is the
+# funnel chart's three counts and the methods footer's count after near-duplicate removal, the right
+# panel each window brand with its ESG items in this issue, as its brand chart's caption states them.
+# The left sublabel's day count is derived from the window dates the post states, and the overflow
+# row's count of further brands from the post's brand row. `src/digest/card.py` fills both panels'
+# rows; the funnel labels and counts and each brand's window items come from
+# `src/digest/charts.py`, and the after-duplicates row's label is the card's own and follows the
+# methods footer. The
 # subhead's "about 50 sportswear and outdoor brands" is this template's fixed description of the
 # series, not a pack field. The card's figures are claims, checked with the rest of the post under
 # `claims_verified`.
