@@ -201,6 +201,20 @@ class TestOneReader:
         text = edit(post(), NIKE_PARA, "Nike was charged with fraud.\n\xa0\n" + NIKE_PARA)
         assert not has(section_findings(text), "cites no article")
 
+    def test_a_post_with_lone_carriage_returns_reads_as_the_same_post(self):
+        # Class B survivor: every reader must see the same lines, so a post written with lone
+        # carriage returns is exactly as clean as one written with newlines
+        result = checked(post().replace("\n", "\r"))
+        assert result.clean, (result.result.sections, result.charts, result.refs)
+
+    def test_the_claim_check_reads_a_lone_carriage_return_itself(self):
+        # Class B survivor: claims normalizes on its own, not only behind postcheck
+        from src.digest.claims import jekyll_syntax, strip_frontmatter_and_footer
+
+        text = "---\ra: 1\r---\rText {{ x }}\r"
+        assert strip_frontmatter_and_footer(text) == "Text {{ x }}\n"
+        assert [(hit.line, hit.token) for hit in jekyll_syntax(text)] == [(4, "{{")]
+
     def test_comments_keep_their_lines(self):
         from src.digest.claims import strip_frontmatter_and_footer
 
