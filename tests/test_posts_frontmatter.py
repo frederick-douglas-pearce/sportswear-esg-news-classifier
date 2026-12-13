@@ -633,7 +633,8 @@ def _digest_check_problems(posts, packs_dir):
 
     Runs ``src.digest.postcheck.check_text`` in post mode, the order ``digest_issue.py check``
     runs, and reports its citation (``REFS``) findings and the claim check's: links not in the
-    pack, quote findings (nested quotes included), unparsed text, Jekyll syntax and, on a view-4
+    pack, quote findings (nested quotes and dropped quotation marks included), article text copied
+    without quotation marks (``COPY``, #370, D070), unparsed text, Jekyll syntax and, on a view-4
     post, the brand sections (structure, tag lines, uncited text after a paragraph's last
     citation, citations of articles not labeled for the section's brand, inline links, fake
     citations, backticks) and the code-written tail from ``## Sources`` on, methods footer
@@ -643,7 +644,7 @@ def _digest_check_problems(posts, packs_dir):
     ``digest_trend_days`` on view 4, a pack the check refuses) is reported, not passed.
     """
     from src.digest.changes import DigestInputError
-    from src.digest.claims import FINDING_STATUSES
+    from src.digest.claims import FINDING_STATUSES, copy_label
     from src.digest.postcheck import check_text
 
     _, verified, _ = _committed_pack_problems(packs_dir)
@@ -673,10 +674,17 @@ def _digest_check_problems(posts, packs_dir):
         result = checked.result
         found = ["REFS %s" % f for f in checked.refs]
         found += ["LINK not in the pack: %s" % u for u in result.unknown_links]
+        # One line per reason, so a quote failing two ways shows both (#370)
         found += [
-            "QUOTE (para %d) %s: %s" % (q.paragraph, "nested" if q.nested and q.status not in FINDING_STATUSES else q.status, q.text)
+            "QUOTE (para %d) %s: %s" % (q.paragraph, reason, q.text)
             for q in result.findings
+            for reason in (
+                ([q.status] if q.status in FINDING_STATUSES else [])
+                + (["nested"] if q.nested else [])
+                + (["drops quotation marks"] if q.dropped_marks else [])
+            )
         ]
+        found += [copy_label(c) for c in result.copies]
         found += ["UNPARSED (para %d) %s: %s" % (u.paragraph, u.reason, u.text) for u in result.unparsed]
         found += ["SYNTAX (line %d) %s %s" % (j.line, j.construct, j.token) for j in result.jekyll_syntax]
         found += ["SECTION %s" % f for f in result.sections]
@@ -1542,6 +1550,69 @@ class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
     def test_a_post_on_no_committed_pack_is_left_to_the_series_check(self) -> None:
         stem, text = self._post(self.body)
         self.assertEqual(_digest_check_problems([(stem, text.replace(self.pack["content_sha256"], "c" * 64))], self.packs), [])
+
+    def test_article_text_copied_without_quotation_marks(self) -> None:
+        # #370, D070: an excerpt's wording (art-1, a1) as the section's own prose
+        body = self.body.replace(
+            "Adidas also appeared in a story about recycled materials.",
+            "Jurors found Adidas America responsible for a hostile work environment.",
+            1,
+        )
+        self.assertNotEqual(body, self.body)
+        self._assert_complains(
+            self._check(body),
+            "COPY (para",
+            "10 words from a1 excerpt <https://example.com/story-1?a=1&b=2>: "
+            "\"Jurors found Adidas America responsible for a hostile work environment\"",
+        )
+
+    def test_a_quote_that_drops_its_excerpts_quotation_marks(self) -> None:
+        import copy
+
+        from src.digest.pack import render_pack
+        from tests.test_digest_changes import rehash
+        from tests.test_digest_sections import post
+
+        pack = copy.deepcopy(self.pack)
+        pack["articles"][0]["brands"]["Adidas"]["social"]["excerpts"][0] = (
+            'Jurors found "Adidas America responsible" for a hostile work environment.'
+        )
+        pack = rehash(pack)
+        for path in self.packs.glob("*.json"):
+            path.unlink()
+        (self.packs / (pack["window"]["end"] + ".json")).write_text(render_pack(pack), encoding="utf-8")
+        self.pack, self.body = pack, post(pack).split("\n---\n", 1)[1]
+        self._assert_complains(
+            self._check(self.body),
+            "QUOTE (para",
+            "drops quotation marks: Jurors found Adidas America responsible for a hostile work environment.",
+        )
+
+    def test_a_quote_failing_two_ways_lists_both(self) -> None:
+        import copy
+
+        from src.digest.pack import render_pack
+        from tests.test_digest_changes import rehash
+        from tests.test_digest_sections import post
+
+        # The quote's only matching excerpt holds inner marks and does not name Adidas
+        pack = copy.deepcopy(self.pack)
+        pack["articles"][0]["brands"]["Adidas"]["social"]["excerpts"][0] = (
+            'Jurors found "the company responsible" for a hostile work environment.'
+        )
+        pack = rehash(pack)
+        for path in self.packs.glob("*.json"):
+            path.unlink()
+        (self.packs / (pack["window"]["end"] + ".json")).write_text(render_pack(pack), encoding="utf-8")
+        self.pack = pack
+        body = post(pack).split("\n---\n", 1)[1].replace(
+            '"Jurors found Adidas America responsible for a hostile work environment."',
+            '"Jurors found the company responsible for a hostile work environment."',
+            1,
+        )
+        problems = self._check(body)
+        self._assert_complains(problems, "excerpt_does_not_name_section_brand: Jurors found the company")
+        self._assert_complains(problems, "drops quotation marks: Jurors found the company")
 
     def test_an_edited_methods_footer(self) -> None:
         short = self.pack["content_sha256"][:12]

@@ -152,8 +152,18 @@ input file, a database error under `--context`): show the owner the message. The
   links (`unmatched`); that match only an article the paragraph does not link
   (`not_in_linked_article`); or where no matching excerpt names, under its stored brand, a brand
   the paragraph also names (`excerpt_does_not_name_brand`), in a view-4 brand section the
-  section's brand (`excerpt_does_not_name_section_brand`); and a quote that holds a quotation of its
-  own, in every view: cut it to the speaker's words;
+  section's brand (`excerpt_does_not_name_section_brand`); a quote that holds a quotation of its
+  own, in every view: cut it to the speaker's words; and a quote that dropped quotation marks its
+  excerpt holds (#370, D070): quote the speaker's words only;
+- **copied article text** (`COPY`, every view, #370, D070): a run of 8 or more words of prose,
+  outside quotation marks (as the check pairs them), that a window article's title, description,
+  lede or excerpt (or a positive item's title) holds verbatim, listed per sentence with each
+  source's citation key, field and URL. Link text is prose and joins the words around it. Article
+  text is its publishers' (`posts/README.md`), so put each to the owner: rewrite it in other words,
+  or drop it, or, only for a run with an `excerpt` among its sources, put it in quotation marks and
+  re-run `check`, whose `QUOTE` status then decides whether the quote stands (the prompt quotes
+  excerpts only; a title, description or lede is never quoted). There is no "keep". Record the
+  owner's ruling on each in your report;
 - **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
   not account for (straight double quotes that do not read as alternating opening and closing
   marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
@@ -219,7 +229,9 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   made itself ("all four categories", "the only row"), dropped qualifiers, any quotation in
   straight single quotes ('like this') or opened with a curly apostrophe (6a checks neither;
   under v0.2.x only, a title in the form rule 9's fallback template asks for, matching the input's
-  title verbatim, is not a finding; from v0.3.0 on a title in quotation marks is), any figure whose
+  title verbatim, is not a finding of yours, though 6a reports it as `COPY` when it runs to 8 or
+  more words, and the owner rewrites or drops it (D070 §6); from v0.3.0 on a title in quotation
+  marks is), any figure whose
   sign or parentheses differ from the input,
   and quotes credited to a speaker the input does not name (the slip classes the back-issue checks
   found, D054 §6).
@@ -245,24 +257,22 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   keep that subject, e.g. "the sportswear company").
   A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
   in the pipeline-label sentence is in neither list (D057 §2).
-- (c) every sentence holding a run of 12 or more words copied verbatim from any input text
-  (title, description, lede or excerpt, whatever its `names_brand`) without quotation marks:
-  article text is its publishers' (`posts/README.md`), so each is rewritten or quoted, as the
-  owner rules (#370 makes this a code check).
+- Do not list unquoted runs of 8 or more words that a window article's title, description, lede
+  or excerpt (or a positive item's title) holds verbatim: 6a's `COPY` reports them (#370). List
+  (b) is for shorter reuse.
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.
 
-Show its findings to the owner, and put each sentence from lists (a), (b) and (c) to the owner (the
+Show its findings to the owner, and put each sentence from lists (a) and (b) to the owner (the
 check cannot see paraphrases; `check --context` shows a flagged quote's passage only, so for these
 the owner decides from the source article):
 - (a) a brand-credited sentence stays only after the owner confirms which company the passage is
   about (6c step 2, D056 §1); otherwise the owner rewrites it with the excerpt's own subject, or
   drops it;
 - (b) a sentence reusing the excerpt's wording is rewritten in other words, kept, or dropped, as
-  the owner rules;
-- (c) a sentence copying an article's words without quotation marks is rewritten in other words,
-  put in quotation marks where rule 3 allows a quote, or dropped, as the owner rules.
+  the owner rules; a sentence that also holds a 6a `COPY` run cannot be kept (`COPY`'s ruling
+  governs it).
 Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
@@ -303,8 +313,9 @@ that replaced it**: the check cannot see paraphrases; the owner's confirmation i
 ## Step 7: Stop, and print the post-PR checklist
 
 Report: the pack path and `content_sha256`, the raw draft and working copy paths, the predecessor
-(or none), each step's exit code, the claim-check outcome, the owner's per-quote rulings and the owner's
-rulings on the paraphrases 6b listed. In
+(or none), each step's exit code, the claim-check outcome, the owner's per-quote rulings, the
+owner's ruling on each `COPY` finding (rewritten, quoted or dropped) and the owner's rulings on the
+paraphrases 6b listed. In
 back-issue mode stop here.
 
 For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it).
@@ -344,12 +355,14 @@ close (D067 §8).
    the pack generates.
 7. **Re-run the quote check on the post** after the humanizer commit and the charts, and get exit 0:
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/END.json`.
-   The humanizer pass and later edits can bring a failing quote back. It refuses (exit 2) when
+   The humanizer pass and later edits, the owner's note among them, can bring a failing quote
+   back, or an article's wording without quotation marks. It refuses (exit 2) when
    the post's `digest_pack_sha256` is missing or is not that pack's hash, and reports `CHART` for a
    missing chart or one that differs from the pack, `REFS` for citations `refs --write` would
    change, `SECTION` for brand-section text after a paragraph's last citation or broken sections,
-   `LAYOUT` for anything after `## Sources` that is not the code-written tail, and
-   `PLACEHOLDER` for a render-step comment left in.
+   `LAYOUT` for anything after `## Sources` that is not the code-written tail, `COPY` for article
+   text copied without quotation marks (rewrite or drop it; there is no keep), `QUOTE` for a quote
+   that dropped its excerpt's quotation marks, and `PLACEHOLDER` for a render-step comment left in.
 8. The owner checks every claim against the pack, the card's figures included, and sets
    `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
    their captions.

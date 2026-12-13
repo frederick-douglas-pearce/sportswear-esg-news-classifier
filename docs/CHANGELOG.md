@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-12: The digest check reports article text copied without quotation marks (#370, D070)
+
+- **`COPY`**: in every view, `digest_issue.py check` and the committed-post check in `tests/test_posts_frontmatter.py` report a run of 8 or more words of prose (`claims.COPY_MIN_WORDS`, the owner's threshold) that a window article's title, description, lede or excerpt, or a positive item's title, holds verbatim, with each source's citation key, field and URL. `check` lists each run under its sentence; the committed-post check lists each run. Runs from several sources that overlap are one finding.
+- **What is read**: the unit as a reader sees it: an inline link's brackets and target are blanked, so its text joins the words around it. Quote spans as `_quotes` returns them, citation tokens and generated headings are cut as boundaries, so no run joins across them. Single-quoted text is prose. A view-4 tag line equal to code's, chart blocks, the Sources list, the brand row, HTML comments and the code-written tail are not read.
+- **Dropped quotation marks**: a quote whose matched excerpt passage holds a quotation mark the quote left out (`claims.drops_marks`) is a `QUOTE` finding, unless an excerpt it matched holds the passage without one (another excerpt, or the same excerpt elsewhere) or the quote is already reported as nested. The committed-post check lists each reason a quote fails on its own line.
+- **One word rule**: `claims.tokens` is defined through `token_spans`, which gives each word's core span; its output is unchanged, pinned against the previous rule in the tests.
+- **Skill**: the claim-check reader's list (c) is retired; the owner rules on each `COPY` finding (rewrite or drop; a run from an excerpt may be quoted, and the re-run quote check decides), and the ruling is recorded.
+- **Coupling**: lowering the threshold, changing `tokens` or `_NESTED`, or adding a source kind re-checks committed posts (#375).
+
 ### 2026-12-12: The digest OG card follows the reader-facing format (#365, D069)
 
 - **Left panel, `This issue`**: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`, `charts.funnel_values`), then `dedup.after` as "ESG, after removing duplicates", the count the view-4 methods footer states. Plain counts; the v0.2.x "x of y" and "none judged" wording is gone.

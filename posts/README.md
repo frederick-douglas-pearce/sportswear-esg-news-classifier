@@ -29,7 +29,8 @@ neither license covers them.
 2. Move the finished post into `posts/` on a feature branch, with its OG card (below).
 3. Run the humanizer pass as its own commit, and set `humanizer_pass`. For a digest, then re-run
    `uv run python scripts/digest_issue.py check --draft posts/<post>.md --pack data/digest_packs/<end>.json`
-   and get exit 0: the pass can bring back a quote whose excerpt does not name its brand.
+   and get exit 0: the pass can bring back a quote whose excerpt does not name its brand, or an
+   article's wording without quotation marks (`COPY`).
 4. Check every claim against its source, and set `claims_verified` to that date.
 5. Open a PR. The guards below run on it.
 6. Squash-merge. `pages-sync` publishes from `main`.
@@ -318,7 +319,21 @@ Line endings are read as `\n`, a lone carriage return included, and only `\n` br
 Each brand chart must sit in its brand's section (`CHART`). In every view a quote that holds a
 quotation of its own (an opening or doubled single quote, or an inner double quote: an excerpt's
 own quotation, or an attribution that carries one) is reported, for the owner to cut it to the
-speaker's words; a quote whose inner marks were dropped is #370's.
+speaker's words, and so is a quote that dropped quotation marks its excerpt holds (#370, D070).
+In every view, article text copied without quotation marks is reported (`COPY`, #370, D070): a run
+of 8 or more words of prose (`claims.COPY_MIN_WORDS`, the owner's threshold) that a window
+article's title, description, lede or excerpt, or a positive item's title, holds verbatim. `check`
+lists each run under its sentence (a location aid: an abbreviation's period can start one), with
+each source's citation key, field and URL; the committed-post check lists each run. Text in the
+quotation marks the check pairs (curly always, straight when they pair; otherwise the paragraph is
+also `UNPARSED`), citation tokens, generated headings, a tag line equal to code's, chart blocks,
+the Sources list, the brand row, HTML comments and the code-written tail are not read. Link text
+is prose and joins the words around it (the link's target is not read); single-quoted text is
+prose. The owner rewrites each run in other words or drops it; only a run with an excerpt among
+its sources may instead be quoted, and the re-run quote check decides whether that quote stands.
+Article text is its publishers', and an unquoted copy would ship as this post's CC BY 4.0 prose.
+Lowering the threshold, changing the word rule (`claims.tokens`) or adding a source kind re-checks
+committed posts (#375).
 `tests/test_posts_frontmatter.py` runs the same check (`src/digest/postcheck.py`'s `check_text`)
 on committed digest posts against their committed packs, citations, quotes, brand sections and
 the code-written tail alike, and their charts' placement. The markup renders as written under the site's kramdown

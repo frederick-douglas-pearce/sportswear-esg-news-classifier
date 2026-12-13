@@ -47,8 +47,23 @@ sentence rule would flag the multi-sentence segments the model cites with one to
 owner's read covers it. In every view a quote that holds a quotation of its own (an opening-shape
 or doubled single quote, or an inner double-quote-like mark, as an excerpt's own quotation or an
 attribution that carries one) is a finding, for the owner to cut down to the speaker's words; a
-closing-shape single quote alone is read as an apostrophe, and a quote whose inner marks were
-dropped is #370's.
+closing-shape single quote alone is read as an apostrophe. A quote whose inner marks were dropped
+is a finding too (#370, D070 section 7): every excerpt it matched, among the matches its status
+was decided on, holds one of ``_NESTED``'s marks inside a matched segment, between that segment's
+first and last words' cores (text an ellipsis elided is not read), at every placement of the
+quote in that excerpt (``drops_marks``), and the quote is not already nested.
+
+In every view, article text copied without quotation marks is a finding (``COPY``, #370, D070): a
+run of at least ``COPY_MIN_WORDS`` words of a unit's prose that a source text holds verbatim, the
+sources being every window article's title, description, lede and excerpts and each positive
+item's title (``copy_sources``). The unit is read as a reader sees it: an inline link's brackets
+and target are blanked, so its text joins the words around it. Citation tokens, generated
+headings and the quote spans ``_quotes`` returns (curly always, straight only when they pair) are
+cut out as boundaries, so no run joins across them; everything else is prose, link text,
+single-quoted text and straight-quoted text in a unit whose pairing failed included. A view-4
+section's tag line is not read when it equals code's. Runs are found per stretch between cuts and
+listed under the sentence holding their first word; runs from several sources that overlap are one
+finding. The sentence and run shown leave the blanked link markup out.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
@@ -184,11 +199,33 @@ def normalize(text: str) -> str:
     return _strip_edges(" ".join(text.split()))
 
 
+_WORD = re.compile(r"\S+")
+
+
+def token_spans(text: str) -> list[tuple[str, int, int]]:
+    """Each word of ``tokens(text)`` with its core span in ``text``: the characters left once edge
+    punctuation is stripped, so ``text[start:end]`` is the word as written. A word is a run of
+    non-whitespace, translated (``_TRANSLATE``, one character to one) and casefolded, without edge
+    punctuation (``_strip_edges``; ``$``, ``%`` and ``#`` and what starts a figure kept). Edge
+    characters are never letters, so casefolding cannot move them: the counts stripped from the
+    casefolded word are counts in the original (#370, D070)."""
+    out = []
+    for match in _WORD.finditer(text):
+        word = match.group(0).translate(_TRANSLATE).casefold()
+        right = word.rstrip(_EDGE)
+        core = _strip_edges(right)
+        if core:
+            left = len(right) - len(core)
+            out.append((core, match.start() + left, match.end() - (len(word) - len(right))))
+    return out
+
+
 def tokens(text: str) -> list[str]:
     """Words as quotes are compared: ``normalize``d, split on whitespace, each word without edge
     punctuation (``$``, ``%`` and ``#`` kept). A quote matches whole words, so "000 job cuts" does
-    not match "12,000 job cuts" and "$5 billion" does not match "$2.5 billion"."""
-    return [w for w in (_strip_edges(word) for word in normalize(text).split()) if w]
+    not match "12,000 job cuts" and "$5 billion" does not match "$2.5 billion". Defined through
+    ``token_spans``, so the quote check and the copy check share one word rule (#370, D070)."""
+    return [word for word, _start, _end in token_spans(text)]
 
 
 def _find_run(haystack: list[str], needle: list[str], start: int) -> int:
@@ -200,15 +237,55 @@ def _find_run(haystack: list[str], needle: list[str], start: int) -> int:
     return -1
 
 
+def segment_positions(segments: list[list[str]], words: list[str]) -> list[tuple[int, int]] | None:
+    """Where each segment's words first occur in ``words`` (an excerpt's ``tokens``), in order and
+    not overlapping, as (first index, index after the last); None when one does not."""
+    at, found = 0, []
+    for segment in segments:
+        i = _find_run(words, segment, at)
+        if i < 0:
+            return None
+        found.append((i, i + len(segment)))
+        at = i + len(segment)
+    return found
+
+
 def segments_match(segments: list[list[str]], excerpt: str) -> bool:
     """Whether every segment's words occur in ``excerpt`` as whole words, in order, not overlapping."""
-    words, at = tokens(excerpt), 0
-    for segment in segments:
-        found = _find_run(words, segment, at)
-        if found < 0:
-            return False
-        at = found + len(segment)
-    return True
+    return segment_positions(segments, tokens(excerpt)) is not None
+
+
+def drops_marks(segments: list[list[str]], excerpt: str) -> bool:
+    """Whether the excerpt passage the quote matched holds a quotation mark the quote left out
+    (#370, D070 section 7): the segments match ``excerpt`` (``segments_match``), and at **every**
+    in-order, non-overlapping placement of them some segment's passage, from its first word's core
+    to its last word's core (edge punctuation outside those two cores excluded, text an ellipsis
+    elided not read), holds one of ``_NESTED``'s marks. An excerpt that also holds the passage
+    without a mark, at any placement, clears the quote, as another matching excerpt would."""
+    spans = token_spans(excerpt)
+    words = [word for word, _s, _e in spans]
+    if segment_positions(segments, words) is None:
+        return False
+
+    memo: dict[tuple[int, int], bool] = {}
+
+    def clean_from(k: int, at: int) -> bool:
+        # Whether segments[k:] can be placed at or after word ``at`` with every passage mark-free.
+        # Each (k, at) is answered once: without the memo the search is exponential in the number
+        # of segments on a repetitive excerpt
+        if k == len(segments):
+            return True
+        if (k, at) not in memo:
+            found = False
+            i = _find_run(words, segments[k], at)
+            while i >= 0 and not found:
+                j = i + len(segments[k])
+                found = not _NESTED.search(excerpt[spans[i][1] : spans[j - 1][2]]) and clean_from(k + 1, j)
+                i = _find_run(words, segments[k], i + 1)
+            memo[(k, at)] = found
+        return memo[(k, at)]
+
+    return not clean_from(0, 0)
 
 
 def names_brand(excerpt: str, brand: str) -> str | None:
@@ -226,6 +303,7 @@ class ExcerptMatch:
     excerpt: str
     excerpt_names: str | None  # the span naming ``brand`` in the excerpt
     prose_names: str | None  # the span naming ``brand`` in the paragraph
+    inner_marks: bool = False  # the matched excerpt passage holds a quotation mark (drops_marks)
 
     @property
     def passes(self) -> bool:
@@ -241,10 +319,32 @@ class QuoteResult:
     matches: tuple[ExcerptMatch, ...] = ()
     section: str | None = None  # the brand section the quote sits in (view 4), else None
     nested: bool = False  # the quote holds a quotation of its own (_NESTED)
+    # Every matching excerpt's passage holds a quotation mark the quote left out (#370, D070 s.7)
+    dropped_marks: bool = False
 
     @property
     def is_finding(self) -> bool:
-        return self.status in FINDING_STATUSES or self.nested
+        return self.status in FINDING_STATUSES or self.nested or self.dropped_marks
+
+
+@dataclass(frozen=True)
+class CopySource:
+    article_id: str
+    url: str
+    key: str | None  # the article's citation key (refs.citation_keys)
+    field: str  # title, description, lede or excerpt
+
+
+@dataclass(frozen=True)
+class CopiedRun:
+    """An unquoted run of prose words found verbatim in a source text (#370, D070)."""
+
+    paragraph: int  # 1-based unit index, as QuoteResult's
+    section: str | None  # the brand section (view 4), else None
+    sentence: str  # the sentence holding the run's first word, without citation tokens
+    words: int  # the run's length in prose words
+    text: str  # the run as written in the prose
+    sources: tuple[tuple[CopySource, int], ...]  # each source and the words of the run it holds
 
 
 @dataclass(frozen=True)
@@ -270,6 +370,8 @@ class DraftCheck:
     jekyll_syntax: list[JekyllSyntax] = field(default_factory=list)
     # View 4 only (#361, D067): brand-section findings, each "para <n>: <what>" or a structure line
     sections: list[str] = field(default_factory=list)
+    # Article text copied without quotation marks (#370, D070), in every view
+    copies: list[CopiedRun] = field(default_factory=list)
 
     @property
     def findings(self) -> list[QuoteResult]:
@@ -279,7 +381,7 @@ class DraftCheck:
     def clean(self) -> bool:
         return (
             not self.unknown_links and not self.findings and not self.unparsed and not self.jekyll_syntax
-            and not self.sections
+            and not self.sections and not self.copies
         )
 
 
@@ -369,9 +471,173 @@ def _matches(
                             excerpt=excerpt,
                             excerpt_names=names_brand(excerpt, brand),
                             prose_names=brand_span(prose, brand),
+                            inner_marks=drops_marks(segments, excerpt),
                         )
                     )
     return found
+
+
+# ---------------------------------------------------------------- unquoted copies (#370, D070)
+
+# The shortest run of prose words, outside quotation marks, reported as copied from a source text.
+# The owner's threshold (D070 section 1): runs of 6-7 words in the drafts were names of events and
+# awards, 8 or more copied phrasing. Raising it is safe for published posts; lowering it is not.
+COPY_MIN_WORDS = 8
+
+# Where a sentence ends: closing punctuation, any closing quote or bracket, any citation tokens
+# (a view-4 sentence ends ".<sup ...>...</sup> "), then whitespace or the end of the unit
+_SENTENCE_END = re.compile(r"[.!?][\"'”’)\]]*(?:" + refs.TOKEN.pattern + r")*(?:\s+|$)")
+
+
+@dataclass(frozen=True)
+class CopyIndex:
+    sources: tuple[tuple[CopySource, tuple[str, ...]], ...]  # each source and its tokens
+    grams: dict[tuple[str, ...], list[tuple[int, int]]]  # an n-gram to (source, word) positions
+    n: int
+
+
+def copy_sources(pack: dict[str, Any], n: int = COPY_MIN_WORDS) -> CopyIndex:
+    """The texts a digest may not copy without quotation marks (D070 section 2), indexed by their
+    ``n``-word runs: every window article's title, description, lede and every excerpt under every
+    brand, and each positive item's title (a positive item that is a window article is not read
+    twice). A text repeated within one article and field is read once."""
+    keys = refs.keys_by_article(pack)
+    texts: list[tuple[CopySource, str]] = []
+    seen_ids: set[Any] = set()
+    for article in pack.get("articles") or []:
+        seen_ids.add(article.get("id"))
+        ident, url = article.get("id", ""), article.get("url", "")
+        texts += [
+            (CopySource(ident, url, keys.get(ident), f), article[f])
+            for f in ("title", "description", "lede")
+            if article.get(f)
+        ]
+        texts += [
+            (CopySource(ident, url, keys.get(ident), "excerpt"), excerpt)
+            for categories in (article.get("brands") or {}).values()
+            for entry in categories.values()
+            for excerpt in entry.get("excerpts") or []
+        ]
+    for item in (pack.get("positive_items") or {}).get("items") or []:
+        if item.get("article_id") in seen_ids or not item.get("title"):
+            continue
+        seen_ids.add(item.get("article_id"))
+        source = CopySource(item.get("article_id", ""), item["url"], keys.get(item.get("article_id")), "title")
+        texts.append((source, item["title"]))
+    sources: list[tuple[CopySource, tuple[str, ...]]] = []
+    grams: dict[tuple[str, ...], list[tuple[int, int]]] = {}
+    for source, text in dict.fromkeys(texts):
+        words = tuple(tokens(text))
+        index = len(sources)
+        sources.append((source, words))
+        for i in range(len(words) - n + 1):
+            grams.setdefault(words[i : i + n], []).append((index, i))
+    return CopyIndex(tuple(sources), grams, n)
+
+
+def _pieces(unit: str, cuts: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The stretches of ``unit`` between the cut spans: a run never joins across a cut."""
+    out, at = [], 0
+    for start, end in sorted(cuts):
+        if start > at:
+            out.append((at, start))
+        at = max(at, end)
+    if at < len(unit):
+        out.append((at, len(unit)))
+    return out
+
+
+def _shown(unit: str, start: int, end: int, hidden: list[tuple[int, int]]) -> str:
+    """``unit[start:end]`` as a finding shows it, single spaces: each stretch of ``hidden``
+    characters (blanked link markup) is left out, so "[text](url)," reads "text,", except that it
+    becomes one space where the characters either side of it are both letters or digits, so two
+    links that touch ("[a new](u)[recycling](u)") read as the separate words detection saw."""
+    text = unit[start:end]
+    keep = [True] * len(text)
+    for a, b in hidden:
+        for i in range(max(a, start), min(b, end)):
+            keep[i - start] = False
+    out, i = [], 0
+    while i < len(text):
+        if keep[i]:
+            out.append(text[i])
+            i += 1
+            continue
+        j = i
+        while j < len(text) and not keep[j]:
+            j += 1
+        if i > 0 and j < len(text) and text[i - 1].isalnum() and text[j].isalnum():
+            out.append(" ")
+        i = j
+    return " ".join("".join(out).split())
+
+
+def _sentences(unit: str, hidden: list[tuple[int, int]] = ()) -> list[tuple[int, str]]:
+    """Each sentence of ``unit`` as (start offset, text shown: no citation tokens or ``hidden``
+    spans, single spaces). A location aid only (D070 section 5): an abbreviation's period ("U.S. ",
+    "Inc. ") also ends a listed sentence. Detection does not read sentences."""
+    starts = [0] + [m.end() for m in _SENTENCE_END.finditer(unit) if m.end() < len(unit)]
+    bounds = list(zip(starts, starts[1:] + [len(unit)]))
+    return [(a, " ".join(refs.TOKEN.sub("", _shown(unit, a, b, list(hidden))).split())) for a, b in bounds]
+
+
+def _copied_runs(
+    unit: str,
+    cuts: list[tuple[int, int]],
+    index: CopyIndex,
+    paragraph: int,
+    section: str | None,
+    hidden: list[tuple[int, int]] = (),
+) -> list[CopiedRun]:
+    """The runs of at least ``index.n`` words of ``unit``, outside ``cuts``, that a source holds
+    verbatim (D070 sections 4 and 5): each found in its piece, extended to the longest run in that
+    source, runs that overlap in the prose merged into one with each source and its length, and
+    listed under the sentence holding the run's first word (``_sentences``: where to look, not
+    part of what is found)."""
+    found: list[tuple[int, int, int, int]] = []  # (prose start word, end word, source, length)
+    words: list[tuple[str, int, int]] = []
+    for a, b in _pieces(unit, cuts):
+        piece = [(w, a + s, a + e) for w, s, e in token_spans(unit[a:b])]
+        base = len(words)
+        words += piece
+        plain = [w for w, _s, _e in piece]
+        for i in range(len(plain) - index.n + 1):
+            for source, j in index.grams.get(tuple(plain[i : i + index.n]), ()):
+                if i and j and plain[i - 1] == index.sources[source][1][j - 1]:
+                    continue  # not the start of the run; found from an earlier word
+                text = index.sources[source][1]
+                k = index.n
+                while i + k < len(plain) and j + k < len(text) and plain[i + k] == text[j + k]:
+                    k += 1
+                found.append((base + i, base + i + k, source, k))
+    if not found:
+        return []
+    groups: list[list[tuple[int, int, int, int]]] = []
+    for hit in sorted(found):
+        if groups and hit[0] < max(h[1] for h in groups[-1]):
+            groups[-1].append(hit)
+        else:
+            groups.append([hit])
+    sentences = _sentences(unit, hidden)
+    runs = []
+    for group in groups:
+        first, last = min(h[0] for h in group), max(h[1] for h in group)
+        start, end = words[first][1], words[last - 1][2]
+        lengths: dict[int, int] = {}
+        for _a, _b, source, k in group:
+            lengths[source] = max(lengths.get(source, 0), k)
+        sentence = next(text for at, text in reversed(sentences) if at <= start)
+        runs.append(
+            CopiedRun(
+                paragraph,
+                section,
+                sentence,
+                last - first,
+                _shown(unit, start, end, list(hidden)),
+                tuple((index.sources[s][0], k) for s, k in sorted(lengths.items())),
+            )
+        )
+    return runs
 
 
 def _straight_kind(unit: str, i: int) -> str | None:
@@ -482,6 +748,7 @@ def check_draft(
         refs.NEWS_HEADING, refs.SOURCES_HEADING
     }
     view4 = tag_lines is not None
+    copy_index = copy_sources(pack)
     result = DraftCheck(jekyll_syntax=jekyll_syntax(text))
     # Only the last footer is code's; an earlier one is the model imitating it. On view 4 the
     # caller blanks code's tail, footer included, so nothing is cut and every footer left is one
@@ -492,6 +759,7 @@ def check_draft(
     tagged: set[str] = set()
     for number, (first, unit) in enumerate(units_at(body), start=1):
         section = None
+        tag_line = False  # the unit is the tag line code writes (not read for copies)
         if view4:
             lines = unit.split("\n")
             own_at = [i for i, line in enumerate(lines) if line not in structural]
@@ -507,7 +775,8 @@ def check_draft(
                     result.sections.append(f"para {number}: an indented line in the {section} section (a code block)")
                 if section not in tagged:
                     tagged.add(section)
-                    if own.strip() != tag_lines.get(section):
+                    tag_line = own.strip() == tag_lines.get(section)
+                    if not tag_line:
                         result.sections.append(f"para {number}: the {section} tag line differs from the pack's labels")
                 else:
                     tokens_here = list(refs.TOKEN.finditer(own))
@@ -561,13 +830,18 @@ def check_draft(
                 continue
             nested = bool(_NESTED.search(quoted))
             here = [m for a in linked for m in _matches(segments, a, prose)]
+            # The quote dropped its excerpt's quotation marks only if every excerpt it matched, in
+            # the set its status is decided on, holds one, and it is not already reported as nested
             if here:
                 if section is not None:
                     passes = any(m.brand == section and m.excerpt_names is not None for m in here)
                     status = OK if passes else NOT_NAMING_SECTION
                 else:
                     status = OK if any(m.passes for m in here) else NOT_NAMING
-                result.quotes.append(QuoteResult(quoted, words, number, status, tuple(here), section, nested))
+                dropped = not nested and all(m.inner_marks for m in here)
+                result.quotes.append(
+                    QuoteResult(quoted, words, number, status, tuple(here), section, nested, dropped)
+                )
                 continue
             elsewhere = [
                 m for a in articles.values() if a not in linked for m in _matches(segments, a, prose)
@@ -578,7 +852,20 @@ def check_draft(
                 status = SHORT
             else:
                 status = UNMATCHED
-            result.quotes.append(QuoteResult(quoted, words, number, status, tuple(elsewhere), section, nested))
+            dropped = bool(elsewhere) and not nested and all(m.inner_marks for m in elsewhere)
+            result.quotes.append(
+                QuoteResult(quoted, words, number, status, tuple(elsewhere), section, nested, dropped)
+            )
+        # Article text copied without quotation marks (#370, D070): the unit as a reader sees it,
+        # each inline link's brackets and target blanked so its text joins the words around it
+        # (D070 section 4, amended), with citation tokens, generated headings and the quote spans
+        # _quotes returned cut out as boundaries; a view-4 tag line equal to code's is not prose
+        if not tag_line:
+            markup = [(m.start(), m.start() + 1) for m in links] + [(m.start(1) - 2, m.end()) for m in links]
+            cuts = [(m.start(), m.end()) for m in cite_tokens]
+            cuts += [(m.start(), m.end()) for m in headings.finditer(unit)]
+            cuts += [(s, e) for s, e, _ in spans]
+            result.copies += _copied_runs(_mask(unit, markup), cuts, copy_index, number, section, markup)
         # Link-like residue on the paragraph with only verified-form link targets blanked, so a
         # URL, tag or entity inside a quote or link text is still seen; always run.
         result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)
@@ -597,6 +884,33 @@ _STATUS_TEXT = {
 }
 
 
+DROPPED_MARKS_TEXT = "drops quotation marks its excerpt holds; quote the speaker's words only"
+
+
+def copy_label(run: CopiedRun) -> str:
+    """One copied run as a finding names it: where, how long, and each source's citation key (or
+    article id), field and URL (views 1-3 show no keys, so the URL is what names the article)."""
+    where = f"para {run.paragraph}" + (f", {run.section} section" if run.section else "")
+    sources = ", ".join(
+        f"{s.key or s.article_id[:8]} {s.field} <{s.url}>" + (f" ({k} words)" if k != run.words else "")
+        for s, k in run.sources
+    )
+    return f"COPY ({where}) {run.words} words from {sources}: \"{run.text}\""
+
+
+def copy_lines(copies: list[CopiedRun]) -> list[str]:
+    """The report's COPY findings, per sentence: the sentence, then each run copied in it."""
+    lines: list[str] = []
+    last = None
+    for run in copies:
+        if (run.paragraph, run.sentence) != last:
+            last = (run.paragraph, run.sentence)
+            shown = run.sentence if len(run.sentence) <= 200 else run.sentence[:197] + "..."
+            lines.append(f"  COPY sentence (para {run.paragraph}): {shown}")
+        lines.append(f"    {copy_label(run)}")
+    return lines
+
+
 def render_report(check: DraftCheck) -> str:
     """The report: findings first, then the owner's table of every quote."""
     lines = []
@@ -604,7 +918,7 @@ def render_report(check: DraftCheck) -> str:
     lines.append(
         f"Findings: {len(check.unknown_links)} unknown link(s), {len(findings)} quote finding(s), "
         f"{len(check.unparsed)} unparsed, {len(check.jekyll_syntax)} Jekyll syntax, "
-        f"{len(check.sections)} section"
+        f"{len(check.sections)} section, {len(check.copies)} copied"
     )
     for url in check.unknown_links:
         lines.append(f"  LINK not in the pack: {url}")
@@ -616,8 +930,11 @@ def render_report(check: DraftCheck) -> str:
             lines.append(
                 f"  QUOTE ({where}) holds a quotation of its own; cut it to the speaker's words: \"{quote.text}\""
             )
+        if quote.dropped_marks:
+            lines.append(f"  QUOTE ({where}) {DROPPED_MARKS_TEXT}: \"{quote.text}\"")
     for item in check.sections:
         lines.append(f"  SECTION {item}")
+    lines += copy_lines(check.copies)
     for item in check.unparsed:
         lines.append(f"  UNPARSED (para {item.paragraph}) {item.reason}: {item.text}")
     for hit in check.jekyll_syntax:

@@ -504,3 +504,86 @@ class TestCheckCommand:
         path, pack_path = _files(tmp_path, edit(post(pack), NIKE_PARA, NIKE_PARA + "\n\n### Aside"), pack)
         assert digest_issue.main(["check", "--draft", str(path), "--pack", str(pack_path)]) == 1
         assert re.search(r"SECTION line \d+: a heading or rule inside the brand sections", capsys.readouterr().out)
+
+
+class TestCopiesInCodeWrittenText:
+    """#370, D070: what code writes into a view-4 file is never read for copied article text, and
+    the brand sections' prose is. Each case puts a code-written block's own text into an article's
+    lede, so only the exclusion keeps it from being reported; ``claims._copied_runs`` on the block
+    itself shows the lede and the block do share runs."""
+
+    @staticmethod
+    def _pack_holding(text):
+        from tests.test_digest_changes import rehash
+
+        pack = copy.deepcopy(v4_pack())
+        pack["articles"][1]["lede"] = text
+        return rehash(pack)
+
+    @staticmethod
+    def _shares_runs(block, pack):
+        from src.digest import claims
+
+        return claims._copied_runs(block, [], claims.copy_sources(pack), 0, None)
+
+    @staticmethod
+    def _block(text, region, pack=None):
+        from src.digest.draft import methods_footer
+
+        if region == "charts":
+            return "\n".join(re.findall(r"<!-- digest-chart: [^>]* -->\n(.*?)<!-- /digest-chart -->", text, re.DOTALL))
+        if region == "footer":
+            return methods_footer(pack or v4_pack(), PROMPT, DAYS)
+        marker = {"sources": "digest-refs", "brand row": "digest-nav"}[region]
+        return re.search(rf"<!-- {marker} -->\n(.*?)<!-- /{marker} -->", text, re.DOTALL).group(1)
+
+    @pytest.mark.parametrize("region", ["charts", "sources", "brand row", "footer"])
+    def test_a_code_written_block_is_not_read(self, region):
+        block = self._block(post(), region)
+        pack = self._pack_holding(block)
+        text = post(pack)
+        result = checked(text, pack)
+        # The block as this file holds it (the footer names the pack's hash) shares runs with the lede
+        assert self._shares_runs(self._block(text, region, pack), pack)
+        assert result.result.copies == [], result.result.copies
+        assert result.clean, (result.result.sections, result.charts, result.refs, result.layout)
+
+    def test_a_tag_line_equal_to_codes_is_not_read_and_the_same_text_as_prose_is(self):
+        tag = tag_lines(v4_pack(), DAYS)["Adidas"]
+        assert len(claims_tokens(tag)) >= 8
+        pack = self._pack_holding(tag)
+        assert checked(post(pack), pack).result.copies == []
+        text = edit(post(pack), "\nAdidas also appeared", "\n" + tag + " Adidas also appeared")
+        (run,) = checked(text, pack).result.copies
+        assert run.section == "Adidas" and run.sources[0][0].field == "lede"
+
+    def test_a_first_unit_that_differs_from_the_tag_line_is_read(self):
+        # Only a tag line equal to code's is skipped, not whatever unit comes first in a section
+        tag = tag_lines(v4_pack(), DAYS)["Adidas"]
+        text = edit(post(), "\n" + tag + "\n", "\nJurors found Adidas America responsible for a hostile work environment.\n")
+        result = checked(text).result
+        assert has(result.sections, "the Adidas tag line differs from the pack's labels")
+        (run,) = result.copies
+        assert (run.section, run.words, run.sources[0][0].field) == ("Adidas", 10, "excerpt")
+
+    def test_the_render_steps_comments_are_not_read(self):
+        # The working copy's HEADLINE and OWNER NOTE comments (the scaffold lists positive items'
+        # titles) are the render step's, not prose
+        text = working_copy()
+        comments = "\n".join(re.findall(r"<!-- (?:HEADLINE|OWNER NOTE)(.*?)-->", text, re.DOTALL))
+        pack = self._pack_holding(comments)
+        text = working_copy(pack)
+        assert self._shares_runs("\n".join(re.findall(r"<!-- (?:HEADLINE|OWNER NOTE)(.*?)-->", text, re.DOTALL)), pack)
+        assert checked(text, pack).result.copies == []
+
+    def test_a_brand_paragraph_copying_an_excerpt_is_reported(self):
+        text = edit(post(), "Adidas also appeared in a story about recycled materials.",
+                    "Jurors found Adidas America responsible for a hostile work environment.")
+        (run,) = checked(text).result.copies
+        assert (run.section, run.words, run.sources[0][0].key, run.sources[0][0].field) == ("Adidas", 10, "a1", "excerpt")
+
+
+def claims_tokens(text):
+    from src.digest.claims import tokens
+
+    return tokens(text)
