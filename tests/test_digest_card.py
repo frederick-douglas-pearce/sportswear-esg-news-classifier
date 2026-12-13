@@ -183,6 +183,11 @@ class TestBrandPanel:
         ]
         assert len(rows(parsed, 0)) == 6
 
+    @pytest.mark.parametrize("n,words", [(0, "0 ESG items"), (1, "1 ESG item"), (2, "2 ESG items")])
+    def test_only_one_item_is_singular(self, n, words):
+        # A built pack never gives a window brand 0 items; the wording rule is pinned on its own
+        assert card_module._items(n) == words
+
     def test_no_window_brand_says_so_without_contradicting_the_funnel(self):
         # A window with no labeled article: no brand items, and the funnel's ESG rows are zero
         pack = chart_pack(brand_items={}, labeled=0)

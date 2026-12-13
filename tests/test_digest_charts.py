@@ -886,3 +886,26 @@ def test_the_charts_categories_are_the_packs():
 
     assert {key for key, _ in charts.CATEGORIES} == {key for key, _, _ in PACK_CATEGORIES}
     assert charts.CATEGORY_LABELS["digital_transformation"] == "Digital"
+
+
+def test_charts_refuses_to_import_when_its_categories_drift_from_the_packs():
+    # The import-time check itself, not only the invariant above: run in a fresh interpreter so the
+    # patched pack categories cannot leak into this process's modules
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import src.digest.pack as pack\n"
+        "pack.CATEGORIES = pack.CATEGORIES[:-1]\n"
+        "try:\n"
+        "    import src.digest.charts\n"
+        "except ImportError as e:\n"
+        "    print('refused:', e)\n"
+        "else:\n"
+        "    print('imported')\n"
+    )
+    root = Path(__file__).resolve().parent.parent
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("refused: src.digest.charts.CATEGORIES does not match"), done.stdout
