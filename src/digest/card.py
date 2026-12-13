@@ -1,8 +1,9 @@
 """The digest issue's OG-card brief, filled from its data pack (#343, D060; redesigned #365, D069).
 
-`card_brief` fills `tooling/og-card.digest.toml`. Every count in the panel rows is a figure the post
-states, in its words; the left sublabel's day count is derived from the window dates the post
-states, and the overflow row's count of further brands from the post's brand row:
+`card_brief` fills `tooling/og-card.digest.toml`. Every count in the panel rows but the overflow
+row's is a figure the post states, in its words; the left sublabel's day count is derived from the
+window dates the post states, and the overflow row's count of further brands from the post's brand
+row:
 
 - Left panel, `This issue`: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`,
   `charts.funnel_values`: `funnel.collected`, `esg_share.judged_articles`,

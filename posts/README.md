@@ -175,7 +175,7 @@ specimen, both panels with the same number of rows, under the title `Sportswear 
 and the series mark `Sportswear Sustainability Review`:
 
 - **A digest issue's card** (#343, D060; redesigned for the reader-facing format, #365, D069)
-  shows in its panel rows only figures the post states, in its words. Left, `This issue`: the
+  shows in its panel rows figures the post states, in its words, except the overflow row's count, which is derived (below). Left, `This issue`: the
   funnel chart's three labels and counts (`funnel.collected`, `esg_share.judged_articles`,
   `esg_share.labeled_judged_articles`, counted before near-duplicate removal), then "ESG, after
   removing duplicates" (`dedup.after`, as the methods footer states it); its sublabel's day count
