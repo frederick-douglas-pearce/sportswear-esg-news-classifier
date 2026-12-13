@@ -557,6 +557,25 @@ class TestCopiesInCodeWrittenText:
         (run,) = checked(text, pack).result.copies
         assert run.section == "Adidas" and run.sources[0][0].field == "lede"
 
+    def test_a_first_unit_that_differs_from_the_tag_line_is_read(self):
+        # Only a tag line equal to code's is skipped, not whatever unit comes first in a section
+        tag = tag_lines(v4_pack(), DAYS)["Adidas"]
+        text = edit(post(), "\n" + tag + "\n", "\nJurors found Adidas America responsible for a hostile work environment.\n")
+        result = checked(text).result
+        assert has(result.sections, "the Adidas tag line differs from the pack's labels")
+        (run,) = result.copies
+        assert (run.section, run.words, run.sources[0][0].field) == ("Adidas", 10, "excerpt")
+
+    def test_the_render_steps_comments_are_not_read(self):
+        # The working copy's HEADLINE and OWNER NOTE comments (the scaffold lists positive items'
+        # titles) are the render step's, not prose
+        text = working_copy()
+        comments = "\n".join(re.findall(r"<!-- (?:HEADLINE|OWNER NOTE)(.*?)-->", text, re.DOTALL))
+        pack = self._pack_holding(comments)
+        text = working_copy(pack)
+        assert self._shares_runs("\n".join(re.findall(r"<!-- (?:HEADLINE|OWNER NOTE)(.*?)-->", text, re.DOTALL)), pack)
+        assert checked(text, pack).result.copies == []
+
     def test_a_brand_paragraph_copying_an_excerpt_is_reported(self):
         text = edit(post(), "Adidas also appeared in a story about recycled materials.",
                     "Jurors found Adidas America responsible for a hostile work environment.")

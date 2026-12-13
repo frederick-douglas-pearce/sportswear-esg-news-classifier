@@ -66,9 +66,10 @@ the methods footer byte for byte with one newline after it and nothing else; the
 are `REFS` and `CHART`'s. A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
 quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words, and so
 is a quote that dropped quotation marks its excerpt holds (#370, D070). In every view, a run of 8 or
-more words of prose, outside quotation marks, that a window article's title, description, lede or
-excerpt (or a positive item's title) holds verbatim is reported per sentence with its article and
-field (`COPY`, #370, D070), for the owner to rewrite, quote or drop. The order of these checks is
+more words of prose, outside quotation marks (as the check pairs them; link text joins the words
+around it), that a window article's title, description, lede or excerpt (or a positive item's
+title) holds verbatim is reported per sentence with each source's citation key, field and URL
+(`COPY`, #370, D070), for the owner to rewrite, quote (an excerpt only) or drop. The order of these checks is
 `src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).

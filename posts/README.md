@@ -322,12 +322,16 @@ own quotation, or an attribution that carries one) is reported, for the owner to
 speaker's words, and so is a quote that dropped quotation marks its excerpt holds (#370, D070).
 In every view, article text copied without quotation marks is reported (`COPY`, #370, D070): a run
 of 8 or more words of prose (`claims.COPY_MIN_WORDS`, the owner's threshold) that a window
-article's title, description, lede or excerpt, or a positive item's title, holds verbatim, listed
-per sentence with the article's citation key and the field. Quoted text, citation tokens, link
-targets, generated headings, a tag line equal to code's, chart blocks, the Sources list, the brand
-row and the code-written tail are not read; link text and single-quoted text are prose. The owner
-rewrites each run in other words, quotes it where the prompt's quote rule allows, or drops it:
-article text is its publishers', and an unquoted copy would ship as this post's CC BY 4.0 prose.
+article's title, description, lede or excerpt, or a positive item's title, holds verbatim. `check`
+lists each run under its sentence (a location aid: an abbreviation's period can start one), with
+each source's citation key, field and URL; the committed-post check lists each run. Text in the
+quotation marks the check pairs (curly always, straight when they pair; otherwise the paragraph is
+also `UNPARSED`), citation tokens, generated headings, a tag line equal to code's, chart blocks,
+the Sources list, the brand row, HTML comments and the code-written tail are not read. Link text
+is prose and joins the words around it (the link's target is not read); single-quoted text is
+prose. The owner rewrites each run in other words or drops it; only a run with an excerpt among
+its sources may instead be quoted, and the re-run quote check decides whether that quote stands.
+Article text is its publishers', and an unquoted copy would ship as this post's CC BY 4.0 prose.
 Lowering the threshold, changing the word rule (`claims.tokens`) or adding a source kind re-checks
 committed posts (#375).
 `tests/test_posts_frontmatter.py` runs the same check (`src/digest/postcheck.py`'s `check_text`)

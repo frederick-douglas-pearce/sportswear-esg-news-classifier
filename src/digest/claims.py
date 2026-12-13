@@ -48,16 +48,19 @@ owner's read covers it. In every view a quote that holds a quotation of its own 
 or doubled single quote, or an inner double-quote-like mark, as an excerpt's own quotation or an
 attribution that carries one) is a finding, for the owner to cut down to the speaker's words; a
 closing-shape single quote alone is read as an apostrophe. A quote whose inner marks were dropped
-is a finding too (#370, D070 section 7): every excerpt it matched, in the set its status was
-decided on, holds a mark of the same set between the first and last matched words' cores
-(``drops_marks``), and the quote is not already nested.
+is a finding too (#370, D070 section 7): every excerpt it matched, among the matches its status
+was decided on, holds one of ``_NESTED``'s marks inside a matched segment, between that segment's
+first and last words' cores (text an ellipsis elided is not read), at every placement of the
+quote in that excerpt (``drops_marks``), and the quote is not already nested.
 
 In every view, article text copied without quotation marks is a finding (``COPY``, #370, D070): a
 run of at least ``COPY_MIN_WORDS`` words of a unit's prose that a source text holds verbatim, the
 sources being every window article's title, description, lede and excerpts and each positive
-item's title (``copy_sources``). Link targets, citation tokens, generated headings and the quote
-spans ``_quotes`` returns are cut out as boundaries, so no run joins across them; everything else
-is prose, link text and single-quoted text included. A view-4 section's tag line is not read when
+item's title (``copy_sources``). The unit is read as a reader sees it: an inline link's brackets
+and target are blanked, so its text joins the words around it. Citation tokens, generated
+headings and the quote spans ``_quotes`` returns (curly always, straight only when they pair) are
+cut out as boundaries, so no run joins across them; everything else is prose, link text,
+single-quoted text and straight-quoted text in a unit whose pairing failed included. A view-4 section's tag line is not read when
 it equals code's. Runs are found per stretch between cuts and listed under the sentence holding
 their first word; runs from several sources that overlap are one finding.
 
@@ -253,15 +256,29 @@ def segments_match(segments: list[list[str]], excerpt: str) -> bool:
 
 def drops_marks(segments: list[list[str]], excerpt: str) -> bool:
     """Whether the excerpt passage the quote matched holds a quotation mark the quote left out
-    (#370, D070 section 7): for each segment, at the positions ``segment_positions`` finds, the
-    excerpt from its first word's core to its last word's core (edge punctuation outside those two
-    cores excluded, text an ellipsis elided not read) holds a mark of ``_NESTED``'s set. False when
-    the segments do not match."""
+    (#370, D070 section 7): the segments match ``excerpt`` (``segments_match``), and at **every**
+    in-order, non-overlapping placement of them some segment's passage, from its first word's core
+    to its last word's core (edge punctuation outside those two cores excluded, text an ellipsis
+    elided not read), holds one of ``_NESTED``'s marks. An excerpt that also holds the passage
+    without a mark, at any placement, clears the quote, as another matching excerpt would."""
     spans = token_spans(excerpt)
-    found = segment_positions(segments, [word for word, _s, _e in spans])
-    if found is None:
+    words = [word for word, _s, _e in spans]
+    if segment_positions(segments, words) is None:
         return False
-    return any(_NESTED.search(excerpt[spans[i][1] : spans[j - 1][2]]) for i, j in found)
+
+    def clean_from(k: int, at: int) -> bool:
+        # Whether segments[k:] can be placed at or after word ``at`` with every passage mark-free
+        if k == len(segments):
+            return True
+        i = _find_run(words, segments[k], at)
+        while i >= 0:
+            j = i + len(segments[k])
+            if not _NESTED.search(excerpt[spans[i][1] : spans[j - 1][2]]) and clean_from(k + 1, j):
+                return True
+            i = _find_run(words, segments[k], i + 1)
+        return False
+
+    return not clean_from(0, 0)
 
 
 def names_brand(excerpt: str, brand: str) -> str | None:
@@ -524,7 +541,9 @@ def _pieces(unit: str, cuts: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 
 def _sentences(unit: str) -> list[tuple[int, str]]:
-    """Each sentence of ``unit`` as (start offset, text shown: no citation tokens, single spaces)."""
+    """Each sentence of ``unit`` as (start offset, text shown: no citation tokens, single spaces).
+    A location aid only (D070 section 5): an abbreviation's period ("U.S. ", "Inc. ") also ends a
+    listed sentence. Detection does not read sentences."""
     starts = [0] + [m.end() for m in _SENTENCE_END.finditer(unit) if m.end() < len(unit)]
     bounds = list(zip(starts, starts[1:] + [len(unit)]))
     return [(a, " ".join(refs.TOKEN.sub("", unit[a:b]).split())) for a, b in bounds]
@@ -536,7 +555,8 @@ def _copied_runs(
     """The runs of at least ``index.n`` words of ``unit``, outside ``cuts``, that a source holds
     verbatim (D070 sections 4 and 5): each found in its piece, extended to the longest run in that
     source, runs that overlap in the prose merged into one with each source and its length, and
-    listed under the sentence holding the run's first word."""
+    listed under the sentence holding the run's first word (``_sentences``: where to look, not
+    part of what is found)."""
     found: list[tuple[int, int, int, int]] = []  # (prose start word, end word, source, length)
     words: list[tuple[str, int, int]] = []
     for a, b in _pieces(unit, cuts):
@@ -799,12 +819,16 @@ def check_draft(
             result.quotes.append(
                 QuoteResult(quoted, words, number, status, tuple(elsewhere), section, nested, dropped)
             )
-        # Article text copied without quotation marks (#370, D070): the unit with link targets,
-        # citation tokens, generated headings and the quote spans _quotes returned cut out as
-        # boundaries; a view-4 tag line equal to code's is not prose
+        # Article text copied without quotation marks (#370, D070): the unit as a reader sees it,
+        # each inline link's brackets and target blanked so its text joins the words around it
+        # (D070 section 4, amended), with citation tokens, generated headings and the quote spans
+        # _quotes returned cut out as boundaries; a view-4 tag line equal to code's is not prose
         if not tag_line:
-            cuts = url_spans + [(s, e) for s, e, _ in spans]
-            result.copies += _copied_runs(unit, cuts, copy_index, number, section)
+            seen = _mask(unit, [(m.start(), m.start() + 1) for m in links] + [(m.start(1) - 2, m.end()) for m in links])
+            cuts = [(m.start(), m.end()) for m in cite_tokens]
+            cuts += [(m.start(), m.end()) for m in headings.finditer(unit)]
+            cuts += [(s, e) for s, e, _ in spans]
+            result.copies += _copied_runs(seen, cuts, copy_index, number, section)
         # Link-like residue on the paragraph with only verified-form link targets blanked, so a
         # URL, tag or entity inside a quote or link text is still seen; always run.
         result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)
@@ -827,10 +851,11 @@ DROPPED_MARKS_TEXT = "drops quotation marks its excerpt holds; quote the speaker
 
 
 def copy_label(run: CopiedRun) -> str:
-    """One copied run as a finding names it: where, how long, from which article and field."""
+    """One copied run as a finding names it: where, how long, and each source's citation key (or
+    article id), field and URL (views 1-3 show no keys, so the URL is what names the article)."""
     where = f"para {run.paragraph}" + (f", {run.section} section" if run.section else "")
     sources = ", ".join(
-        f"{s.key or s.article_id[:8]} {s.field}" + (f" ({k} words)" if k != run.words else "")
+        f"{s.key or s.article_id[:8]} {s.field} <{s.url}>" + (f" ({k} words)" if k != run.words else "")
         for s, k in run.sources
     )
     return f"COPY ({where}) {run.words} words from {sources}: \"{run.text}\""

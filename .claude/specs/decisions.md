@@ -4795,9 +4795,8 @@ put §7 in scope at the plan gate; implemented with #370).
 **Context.** Digest drafts copy article wording without quotation marks, and nothing checks it:
 `src/digest/claims.py` checks quoted spans only, and the skill's 6b reader listed 12-word runs by
 reading. Article text is its publishers' (`posts/README.md`); an unquoted copy ships as the post's
-own CC BY 4.0 prose. A plan-time probe over the five v0.3.1 working copies found runs at every
-length up to 29 words; runs of 6–7 words were names of events and awards, runs of 8 or more copied
-phrasing.
+own CC BY 4.0 prose. A plan-time probe over the v0.3.1 working copies found long unquoted runs;
+runs of 6–7 words were names of events and awards, runs of 8 or more copied phrasing.
 
 **Decision.**
 1. `digest_issue.py check` (and the committed-post check, which lists the class) reports every
@@ -4821,11 +4820,27 @@ phrasing.
 6. Every view is checked; link text in views 1–3 is prose.
 7. A quote whose matched excerpt span holds a quotation mark (`_NESTED`'s set)
    inside it, not at its outer edges, is reported as dropping its excerpt's quotation marks, unless
-   another matching excerpt in the set its status was decided on holds the passage without one, or
-   the prose quote is already reported as nested (D067 §5 assigned this here).
+   another matching excerpt in the set its status was decided on holds the passage without one (or
+   the same excerpt holds it without one at another placement), or the prose quote is already
+   reported as nested (D067 §5 assigned this here).
 8. The owner's options on a `COPY` finding are to rewrite it, quote it where the prompt's quote rule
    allows, or drop it; there is no "keep". The skill's 6b list (c) is retired.
 
 **Coupling.** A change to `tokens`, `_NESTED`, the source set or a lower N re-checks published
 posts in CI; the repair policy for a published post is #375's. A prompt version that adds an input
 text field (#369) adds a source kind.
+
+**Amendments (2026-12-13, owner, on the architect's scope ruling at #370's code review round 1).**
+- §4: an inline link's brackets and target are blanked, not cut, so link text joins the prose
+  around it (a reader sees no target; cutting there missed a copy split by a link). Citation
+  tokens, generated headings and quote spans remain cuts.
+- §5: the listed sentence is an approximate location: an abbreviation's period ("U.S. ", "Inc. ")
+  can start one. Detection is per stretch between cuts and is unaffected. An abbreviation rule was
+  deferred: it is brittle and changes only where a run is listed.
+- §6 (unchanged): under v0.2.x a rule-9 fallback title of 8 or more words, and a title used as
+  link text, are `COPY`. The prompt asks for them; that is accepted while v0.2.x is superseded. A
+  views 1–3 exemption in code was rejected.
+- §8: "quote it" is open only to a run with an `excerpt` among its sources, and the re-run quote
+  check decides whether the quote stands; the prompts quote excerpts only, so a run from a title,
+  description or lede is rewritten or dropped. The report carries no "quotable" marker: the quote
+  check is the one authority. The skill records the owner's ruling on each finding.

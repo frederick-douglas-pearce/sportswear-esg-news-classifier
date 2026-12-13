@@ -651,6 +651,12 @@ class TestTokenSpans:
         for text in texts:
             assert tokens(text) == _frozen_tokens(text), text
 
+    def test_spans_hold_when_casefolding_changes_a_words_length(self):
+        # "Straße" casefolds to six letters, "İ" to two: the spans are still the words as written
+        text = "“Straße,” İstanbul’s ﬁnal."
+        assert [text[s:e] for _w, s, e in token_spans(text)] == ["Straße", "İstanbul’s", "ﬁnal"]
+        assert [w for w, _s, _e in token_spans(text)] == tokens(text)
+
     def test_each_span_is_the_word_as_written_without_edge_punctuation(self):
         text = "about $2.5 billion, in “Pace”. ‘Move’ (-3%)"
         assert [text[s:e] for _w, s, e in token_spans(text)] == ["about", "$2.5", "billion", "in", "Pace", "Move", "-3%"]
@@ -725,10 +731,18 @@ class TestUnquotedCopies:
         assert _copies('It said the new plant will "soon" recycle old running shoes.') == []
         assert len(_copies("It said the new plant will recycle old running shoes.")) == 1
 
-    def test_words_either_side_of_a_citation_token_or_link_target_do_not_join(self):
+    def test_words_either_side_of_a_citation_token_do_not_join(self):
         token = '<sup class="digest-ref"><a href="#digest-ref-a1">1</a></sup>'
         assert _copies(f"It said the new plant will{token} recycle old running shoes.") == []
-        assert _copies(f"It said [the new plant will]({COPY_URL}) recycle old running shoes.") == []
+        assert _copies(f"It said the new plant will{token} soon go.") == []
+
+    def test_link_text_joins_the_words_around_it(self):
+        # D070 section 4 (amended at #370's round 1): a reader sees no link target, so the run is
+        # "Nike said the new plant will recycle old running shoes into fresh material", 13 words
+        (run,) = _copies(f"Nike said [the new plant will recycle]({COPY_URL}) old running shoes into fresh material.")
+        assert run.words == 13
+        assert run.text == "Nike said the new plant will recycle old running shoes into fresh material"
+        assert run.sentence == "Nike said the new plant will recycle old running shoes into fresh material."
 
     def test_link_text_is_prose(self):
         (run,) = _copies(f"See [Nike opens a new recycling plant in Oregon this week]({COPY_URL}).")
@@ -791,13 +805,44 @@ class TestUnquotedCopies:
         report = render_report(result)
         assert "0 section, 1 copied" in report
         assert "  COPY sentence (para 1): Reports say the new plant will recycle old running shoes, it seems." in report
-        assert '    COPY (para 1) 8 words from a1 description: "the new plant will recycle old running shoes"' in report
+        assert (
+            f'    COPY (para 1) 8 words from a1 description <{COPY_URL}>: "the new plant will recycle old running shoes"'
+            in report
+        )
 
     def test_a_shorter_run_in_one_source_says_its_length(self):
         pack = _copy_pack(brands={"Nike": {"social": _entry("old running shoes into fresh material for the next season's line")}})
         result = check_draft(_draft(
             "It said the new plant will recycle old running shoes into fresh material for the next season's line."), pack)
-        assert "17 words from a1 description (12 words), a1 excerpt (11 words)" in render_report(result)
+        assert (
+            f"17 words from a1 description <{COPY_URL}> (12 words), a1 excerpt <{COPY_URL}> (11 words)"
+            in render_report(result)
+        )
+
+    def test_a_long_sentence_is_shortened_in_the_report(self):
+        sentence = "It said the new plant will recycle old running shoes, " + "and more " * 40 + "today."
+        assert len(sentence) > 200
+        lines = render_report(check_draft(_draft(sentence), _copy_pack())).splitlines()
+        (line,) = [l for l in lines if l.startswith("  COPY sentence (para 1): ")]
+        shown = line[len("  COPY sentence (para 1): "):]
+        assert len(shown) == 200 and shown == sentence[:197] + "..."
+        exact = "Reports say the new plant will recycle old running shoes" + " x" * 71 + "!."
+        assert len(exact) == 200
+        lines = render_report(check_draft(_draft(exact), _copy_pack())).splitlines()
+        assert f"  COPY sentence (para 1): {exact}" in lines
+
+    def test_copies_use_the_quote_checks_word_rule(self):
+        # A curly apostrophe and an en dash in the source, a straight apostrophe and a hyphen in the
+        # prose: the same words under ``tokens``
+        pack = _copy_pack(description="Nike’s new plant will recycle old running shoes – fresh material")
+        (run,) = _copies("It said Nike's new plant will recycle old running shoes - fresh material.", pack)
+        assert run.words == 10 and run.sources[0][0].field == "description"
+
+    def test_the_label_names_each_sources_url(self):
+        (run,) = _copies("Reports say the new plant will recycle old running shoes, it seems.")
+        assert claims.copy_label(run) == (
+            f'COPY (para 1) 8 words from a1 description <{COPY_URL}>: "the new plant will recycle old running shoes"'
+        )
 
 
 SPEAKER_URL = "https://example.com/adidas-appeal"
@@ -853,6 +898,19 @@ class TestDroppedMarks:
         pack = _speaker_pack("Unrelated text in the linked article here.", other=[self.MARKED])
         _result, quote = _speaker_quote("“The spokesperson said Adidas will appeal the verdict on Monday”", pack)
         assert quote.status == OTHER_ARTICLE and quote.dropped_marks
+
+    def test_an_excerpt_holding_the_passage_clean_elsewhere_clears_it(self):
+        pack = _speaker_pack('Adidas lawyers said "we will appeal" the ruling, and later: we will appeal the ruling quickly.')
+        _result, quote = _speaker_quote("“we will appeal the ruling”", pack)
+        assert quote.status == OK and not quote.dropped_marks
+        assert claims.drops_marks([tokens("we will appeal the ruling")], 'She said "we will appeal" the ruling.')
+
+    def test_a_nested_quote_matched_in_an_unlinked_article_is_nested_only(self):
+        pack = _speaker_pack(
+            "Unrelated text in the linked article here.", other=["Adidas called it the ‘Move to Zero’ plan for the brand."]
+        )
+        _result, quote = _speaker_quote("“Adidas called it the ‘Move to Zero’ plan”", pack)
+        assert quote.status == OTHER_ARTICLE and quote.nested and not quote.dropped_marks
 
     def test_an_unmatched_quote_drops_nothing(self):
         _result, quote = _speaker_quote("“Adidas will never appeal any verdict at all”", _speaker_pack(self.MARKED))

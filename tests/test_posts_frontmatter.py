@@ -674,14 +674,15 @@ def _digest_check_problems(posts, packs_dir):
         result = checked.result
         found = ["REFS %s" % f for f in checked.refs]
         found += ["LINK not in the pack: %s" % u for u in result.unknown_links]
+        # One line per reason, so a quote failing two ways shows both (#370)
         found += [
-            "QUOTE (para %d) %s: %s"
-            % (
-                q.paragraph,
-                q.status if q.status in FINDING_STATUSES else "nested" if q.nested else "drops quotation marks",
-                q.text,
-            )
+            "QUOTE (para %d) %s: %s" % (q.paragraph, reason, q.text)
             for q in result.findings
+            for reason in (
+                ([q.status] if q.status in FINDING_STATUSES else [])
+                + (["nested"] if q.nested else [])
+                + (["drops quotation marks"] if q.dropped_marks else [])
+            )
         ]
         found += [copy_label(c) for c in result.copies]
         found += ["UNPARSED (para %d) %s: %s" % (u.paragraph, u.reason, u.text) for u in result.unparsed]
@@ -1559,7 +1560,10 @@ class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
         )
         self.assertNotEqual(body, self.body)
         self._assert_complains(
-            self._check(body), "COPY (para", "10 words from a1 excerpt: \"Jurors found Adidas America responsible for a hostile work environment\""
+            self._check(body),
+            "COPY (para",
+            "10 words from a1 excerpt <https://example.com/story-1?a=1&b=2>: "
+            "\"Jurors found Adidas America responsible for a hostile work environment\"",
         )
 
     def test_a_quote_that_drops_its_excerpts_quotation_marks(self) -> None:
@@ -1583,6 +1587,32 @@ class DigestCheckBatteryTests(_ComplaintAssertions, unittest.TestCase):
             "QUOTE (para",
             "drops quotation marks: Jurors found Adidas America responsible for a hostile work environment.",
         )
+
+    def test_a_quote_failing_two_ways_lists_both(self) -> None:
+        import copy
+
+        from src.digest.pack import render_pack
+        from tests.test_digest_changes import rehash
+        from tests.test_digest_sections import post
+
+        # The quote's only matching excerpt holds inner marks and does not name Adidas
+        pack = copy.deepcopy(self.pack)
+        pack["articles"][0]["brands"]["Adidas"]["social"]["excerpts"][0] = (
+            'Jurors found "the company responsible" for a hostile work environment.'
+        )
+        pack = rehash(pack)
+        for path in self.packs.glob("*.json"):
+            path.unlink()
+        (self.packs / (pack["window"]["end"] + ".json")).write_text(render_pack(pack), encoding="utf-8")
+        self.pack = pack
+        body = post(pack).split("\n---\n", 1)[1].replace(
+            '"Jurors found Adidas America responsible for a hostile work environment."',
+            '"Jurors found the company responsible for a hostile work environment."',
+            1,
+        )
+        problems = self._check(body)
+        self._assert_complains(problems, "excerpt_does_not_name_section_brand: Jurors found the company")
+        self._assert_complains(problems, "drops quotation marks: Jurors found the company")
 
     def test_an_edited_methods_footer(self) -> None:
         short = self.pack["content_sha256"][:12]
