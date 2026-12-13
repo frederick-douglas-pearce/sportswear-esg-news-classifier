@@ -307,25 +307,37 @@ class TestBrandContext:
         labels = [t.text for t in by_class(svg, "dc-legend-label")]
         return caption(figure), legend, labels, svg
 
+    @staticmethod
+    def _mixed_swatches(legend):
+        # The mixed swatch's outline: the legend's one rect with no fill, a 2-unit stroke and no rx
+        # (neutral's swatch and the ring's have rx)
+        return [el for el in legend if el.tag == "rect" and el.get("fill") == "none"
+                and el.get("stroke-width") == "2" and el.get("rx") is None]
+
     @pytest.mark.parametrize("brand_items, brand", [
         ({"Adidas": ADIDAS, "Under Armour": UNDER_ARMOUR}, "Under Armour"),
         ({"Adidas": [i for i in ADIDAS if i["sentiment"] != "conflicting"]}, "Adidas"),
     ])
     def test_a_chart_with_no_mixed_item_has_no_mixed_key(self, brand_items, brand):
-        text, legend, labels, _ = self._legend(chart_pack(brand_items=brand_items), brand)
+        text, legend, labels, svg = self._legend(chart_pack(brand_items=brand_items), brand)
         assert labels == ["negative", "neutral", "positive", "in this issue"]
-        assert not [el for el in legend if el.get("class") == "dc-half"]
-        assert not any(el.tag == "polygon" for el in legend)
+        assert self._mixed_swatches(legend) == []
+        assert by_class(svg, "dc-half") == []  # no data mark is mixed, so any half fill is the legend's
         assert "mixed" not in text and "half-filled" not in text
         assert "a blue circle positive; a ring marks this issue's items." in text
 
-    def test_a_chart_with_a_mixed_item_keeps_the_mixed_key(self):
-        text, legend, labels, svg = self._legend(chart_pack(), "Adidas")
+    @pytest.mark.parametrize("brand_items", [
+        {"Adidas": ADIDAS},  # the mixed item in the first row, outside the window
+        # the only mixed item in a later row (Governance), in the window
+        {"Adidas": [i for i in ADIDAS if i["sentiment"] != "conflicting"]
+                   + [_item("a12", "2026-12-02", "governance", "conflicting", True)]},
+    ])
+    def test_a_chart_with_a_mixed_item_keeps_the_mixed_key(self, brand_items):
+        text, legend, labels, svg = self._legend(chart_pack(brand_items=brand_items), "Adidas")
         assert labels == ["negative", "neutral", "positive", "mixed", "in this issue"]
         elements = list(svg.iter())
-        outlined = [el for el in legend if el.tag == "rect" and el.get("fill") == "none"
-                    and el.get("stroke-width") == "2" and el.get("rx") is None]
-        assert len(outlined) == 1  # the mixed swatch's outline (neutral's has rx)
+        outlined = self._mixed_swatches(legend)
+        assert len(outlined) == 1
         half = elements[elements.index(outlined[0]) + 1]
         assert half.get("class") == "dc-half" and half.get("fill") == charts.POSITIVE
         assert "a blue circle positive, a half-filled square mixed; a ring marks this issue's items." in text
