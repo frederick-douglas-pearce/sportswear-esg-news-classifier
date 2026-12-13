@@ -305,14 +305,14 @@ class TestBrandContext:
         figure, svg = parse(charts.brand_context_svg(pack, DAYS, brand))
         legend = by_class(svg, "dc-legend")
         labels = [t.text for t in by_class(svg, "dc-legend-label")]
-        return caption(figure), legend, labels
+        return caption(figure), legend, labels, svg
 
     @pytest.mark.parametrize("brand_items, brand", [
         ({"Adidas": ADIDAS, "Under Armour": UNDER_ARMOUR}, "Under Armour"),
         ({"Adidas": [i for i in ADIDAS if i["sentiment"] != "conflicting"]}, "Adidas"),
     ])
     def test_a_chart_with_no_mixed_item_has_no_mixed_key(self, brand_items, brand):
-        text, legend, labels = self._legend(chart_pack(brand_items=brand_items), brand)
+        text, legend, labels, _ = self._legend(chart_pack(brand_items=brand_items), brand)
         assert labels == ["negative", "neutral", "positive", "in this issue"]
         assert not [el for el in legend if el.get("class") == "dc-half"]
         assert not any(el.tag == "polygon" for el in legend)
@@ -320,10 +320,8 @@ class TestBrandContext:
         assert "a blue circle positive; a ring marks this issue's items." in text
 
     def test_a_chart_with_a_mixed_item_keeps_the_mixed_key(self):
-        pack = chart_pack()
-        text, legend, labels = self._legend(pack, "Adidas")
+        text, legend, labels, svg = self._legend(chart_pack(), "Adidas")
         assert labels == ["negative", "neutral", "positive", "mixed", "in this issue"]
-        _, svg = parse(charts.brand_context_svg(pack, DAYS, "Adidas"))
         elements = list(svg.iter())
         outlined = [el for el in legend if el.tag == "rect" and el.get("fill") == "none"
                     and el.get("stroke-width") == "2" and el.get("rx") is None]
