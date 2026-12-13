@@ -277,9 +277,10 @@ different risk: it summarizes news, much of it negative, about named companies.
   body, generated from the pack by `src/digest/charts.py`, with no publisher change. Before it: the
   site has Chart.js, ECharts and Plotly enabled via post frontmatter, so trend charts could be data
   in the markdown, and inline images would need a publisher extension.
-- **OG card:** one series chassis with a two-panel per-issue specimen (the window's funnel and the
-  trend window's gated category items), generated from the pack (#343, D060; `posts/README.md` →
-  Share cards).
+- **OG card:** one series chassis with a two-panel per-issue specimen, generated from the pack
+  (#343, D060; `posts/README.md` → Share cards). Under the reader-facing format (#365, D069) the
+  panels are the window's funnel as the post states it and the issue's brands with their ESG items
+  in this issue.
 
 ## Build order
 

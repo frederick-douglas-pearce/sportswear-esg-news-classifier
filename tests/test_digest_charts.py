@@ -878,3 +878,34 @@ def test_a_whitespace_change_at_a_blocks_edge_is_caught(expected, edit):
 def test_a_draft_with_a_broken_marker_and_no_trend_days_is_not_passed():
     with pytest.raises(DigestInputError, match="digest_trend_days"):
         charts.check_charts("<!-- digest-chart: funnel -->\nx\n", chart_pack(), None, post=False)
+
+
+def test_the_charts_categories_are_the_packs():
+    # Moved here from src/digest/card.py with #365 (D069): card depends on charts, never the reverse
+    from src.digest.pack import CATEGORIES as PACK_CATEGORIES
+
+    assert {key for key, _ in charts.CATEGORIES} == {key for key, _, _ in PACK_CATEGORIES}
+    assert charts.CATEGORY_LABELS["digital_transformation"] == "Digital"
+
+
+def test_charts_refuses_to_import_when_its_categories_drift_from_the_packs():
+    # The import-time check itself, not only the invariant above: run in a fresh interpreter so the
+    # patched pack categories cannot leak into this process's modules
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import src.digest.pack as pack\n"
+        "pack.CATEGORIES = pack.CATEGORIES[:-1]\n"
+        "try:\n"
+        "    import src.digest.charts\n"
+        "except ImportError as e:\n"
+        "    print('refused:', e)\n"
+        "else:\n"
+        "    print('imported')\n"
+    )
+    root = Path(__file__).resolve().parent.parent
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("refused: src.digest.charts.CATEGORIES does not match"), done.stdout
