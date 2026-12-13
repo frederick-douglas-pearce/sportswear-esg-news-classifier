@@ -548,13 +548,28 @@ def _pieces(unit: str, cuts: list[tuple[int, int]]) -> list[tuple[int, int]]:
 
 
 def _shown(unit: str, start: int, end: int, hidden: list[tuple[int, int]]) -> str:
-    """``unit[start:end]`` as a finding shows it: the ``hidden`` spans (blanked link markup) left
-    out rather than shown as spaces, so "[text](url)," reads "text,"; single spaces."""
-    keep = [True] * (end - start)
+    """``unit[start:end]`` as a finding shows it, single spaces: each stretch of ``hidden``
+    characters (blanked link markup) is left out, so "[text](url)," reads "text,", except that it
+    becomes one space where the characters either side of it are both letters or digits, so two
+    links that touch ("[a new](u)[recycling](u)") read as the separate words detection saw."""
+    text = unit[start:end]
+    keep = [True] * len(text)
     for a, b in hidden:
         for i in range(max(a, start), min(b, end)):
             keep[i - start] = False
-    return " ".join("".join(c for c, k in zip(unit[start:end], keep) if k).split())
+    out, i = [], 0
+    while i < len(text):
+        if keep[i]:
+            out.append(text[i])
+            i += 1
+            continue
+        j = i
+        while j < len(text) and not keep[j]:
+            j += 1
+        if i > 0 and j < len(text) and text[i - 1].isalnum() and text[j].isalnum():
+            out.append(" ")
+        i = j
+    return " ".join("".join(out).split())
 
 
 def _sentences(unit: str, hidden: list[tuple[int, int]] = ()) -> list[tuple[int, str]]:

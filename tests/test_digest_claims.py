@@ -937,3 +937,10 @@ class TestRoundTwoFixes:
         segments = [["now"]] * 12 + [tokens("we will appeal")]
         assert claims.drops_marks(segments, excerpt)
         assert not claims.drops_marks(segments, excerpt + " now we will appeal")
+
+    def test_links_that_touch_show_the_separate_words_detection_saw(self):
+        # #377 round 3: markup between two letters shows as a space, not as nothing
+        (run,) = _copies(f"See [Nike opens a new]({COPY_URL})[recycling plant in Oregon this week]({COPY_URL}).")
+        assert run.text == "Nike opens a new recycling plant in Oregon this week"
+        assert run.sentence == "See Nike opens a new recycling plant in Oregon this week."
+        assert run.words == len(run.text.split()) == 10
