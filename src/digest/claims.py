@@ -60,9 +60,10 @@ item's title (``copy_sources``). The unit is read as a reader sees it: an inline
 and target are blanked, so its text joins the words around it. Citation tokens, generated
 headings and the quote spans ``_quotes`` returns (curly always, straight only when they pair) are
 cut out as boundaries, so no run joins across them; everything else is prose, link text,
-single-quoted text and straight-quoted text in a unit whose pairing failed included. A view-4 section's tag line is not read when
-it equals code's. Runs are found per stretch between cuts and listed under the sentence holding
-their first word; runs from several sources that overlap are one finding.
+single-quoted text and straight-quoted text in a unit whose pairing failed included. A view-4
+section's tag line is not read when it equals code's. Runs are found per stretch between cuts and
+listed under the sentence holding their first word; runs from several sources that overlap are one
+finding. The sentence and run shown leave the blanked link markup out.
 
 Text in straight single quotes, or opened with a curly apostrophe, cannot be told from apostrophes
 cheaply and is left to the skill's claim-check reader (D056 amendment 2), and so is a figure in
@@ -266,17 +267,23 @@ def drops_marks(segments: list[list[str]], excerpt: str) -> bool:
     if segment_positions(segments, words) is None:
         return False
 
+    memo: dict[tuple[int, int], bool] = {}
+
     def clean_from(k: int, at: int) -> bool:
-        # Whether segments[k:] can be placed at or after word ``at`` with every passage mark-free
+        # Whether segments[k:] can be placed at or after word ``at`` with every passage mark-free.
+        # Each (k, at) is answered once: without the memo the search is exponential in the number
+        # of segments on a repetitive excerpt
         if k == len(segments):
             return True
-        i = _find_run(words, segments[k], at)
-        while i >= 0:
-            j = i + len(segments[k])
-            if not _NESTED.search(excerpt[spans[i][1] : spans[j - 1][2]]) and clean_from(k + 1, j):
-                return True
-            i = _find_run(words, segments[k], i + 1)
-        return False
+        if (k, at) not in memo:
+            found = False
+            i = _find_run(words, segments[k], at)
+            while i >= 0 and not found:
+                j = i + len(segments[k])
+                found = not _NESTED.search(excerpt[spans[i][1] : spans[j - 1][2]]) and clean_from(k + 1, j)
+                i = _find_run(words, segments[k], i + 1)
+            memo[(k, at)] = found
+        return memo[(k, at)]
 
     return not clean_from(0, 0)
 
@@ -540,17 +547,32 @@ def _pieces(unit: str, cuts: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return out
 
 
-def _sentences(unit: str) -> list[tuple[int, str]]:
-    """Each sentence of ``unit`` as (start offset, text shown: no citation tokens, single spaces).
-    A location aid only (D070 section 5): an abbreviation's period ("U.S. ", "Inc. ") also ends a
-    listed sentence. Detection does not read sentences."""
+def _shown(unit: str, start: int, end: int, hidden: list[tuple[int, int]]) -> str:
+    """``unit[start:end]`` as a finding shows it: the ``hidden`` spans (blanked link markup) left
+    out rather than shown as spaces, so "[text](url)," reads "text,"; single spaces."""
+    keep = [True] * (end - start)
+    for a, b in hidden:
+        for i in range(max(a, start), min(b, end)):
+            keep[i - start] = False
+    return " ".join("".join(c for c, k in zip(unit[start:end], keep) if k).split())
+
+
+def _sentences(unit: str, hidden: list[tuple[int, int]] = ()) -> list[tuple[int, str]]:
+    """Each sentence of ``unit`` as (start offset, text shown: no citation tokens or ``hidden``
+    spans, single spaces). A location aid only (D070 section 5): an abbreviation's period ("U.S. ",
+    "Inc. ") also ends a listed sentence. Detection does not read sentences."""
     starts = [0] + [m.end() for m in _SENTENCE_END.finditer(unit) if m.end() < len(unit)]
     bounds = list(zip(starts, starts[1:] + [len(unit)]))
-    return [(a, " ".join(refs.TOKEN.sub("", unit[a:b]).split())) for a, b in bounds]
+    return [(a, " ".join(refs.TOKEN.sub("", _shown(unit, a, b, list(hidden))).split())) for a, b in bounds]
 
 
 def _copied_runs(
-    unit: str, cuts: list[tuple[int, int]], index: CopyIndex, paragraph: int, section: str | None
+    unit: str,
+    cuts: list[tuple[int, int]],
+    index: CopyIndex,
+    paragraph: int,
+    section: str | None,
+    hidden: list[tuple[int, int]] = (),
 ) -> list[CopiedRun]:
     """The runs of at least ``index.n`` words of ``unit``, outside ``cuts``, that a source holds
     verbatim (D070 sections 4 and 5): each found in its piece, extended to the longest run in that
@@ -581,7 +603,7 @@ def _copied_runs(
             groups[-1].append(hit)
         else:
             groups.append([hit])
-    sentences = _sentences(unit)
+    sentences = _sentences(unit, hidden)
     runs = []
     for group in groups:
         first, last = min(h[0] for h in group), max(h[1] for h in group)
@@ -596,7 +618,7 @@ def _copied_runs(
                 section,
                 sentence,
                 last - first,
-                " ".join(unit[start:end].split()),
+                _shown(unit, start, end, list(hidden)),
                 tuple((index.sources[s][0], k) for s, k in sorted(lengths.items())),
             )
         )
@@ -824,11 +846,11 @@ def check_draft(
         # (D070 section 4, amended), with citation tokens, generated headings and the quote spans
         # _quotes returned cut out as boundaries; a view-4 tag line equal to code's is not prose
         if not tag_line:
-            seen = _mask(unit, [(m.start(), m.start() + 1) for m in links] + [(m.start(1) - 2, m.end()) for m in links])
+            markup = [(m.start(), m.start() + 1) for m in links] + [(m.start(1) - 2, m.end()) for m in links]
             cuts = [(m.start(), m.end()) for m in cite_tokens]
             cuts += [(m.start(), m.end()) for m in headings.finditer(unit)]
             cuts += [(s, e) for s, e, _ in spans]
-            result.copies += _copied_runs(seen, cuts, copy_index, number, section)
+            result.copies += _copied_runs(_mask(unit, markup), cuts, copy_index, number, section, markup)
         # Link-like residue on the paragraph with only verified-form link targets blanked, so a
         # URL, tag or entity inside a quote or link text is still seen; always run.
         result.unparsed += _residue(number, unit, without_urls, _LINK_RESIDUE)

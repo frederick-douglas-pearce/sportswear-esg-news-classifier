@@ -257,8 +257,9 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   keep that subject, e.g. "the sportswear company").
   A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
   in the pipeline-label sentence is in neither list (D057 §2).
-- Do not list runs of 8 or more words copied verbatim from any input text: 6a's `COPY` reports
-  them (#370). List (b) is for shorter reuse.
+- Do not list unquoted runs of 8 or more words that a window article's title, description, lede
+  or excerpt (or a positive item's title) holds verbatim: 6a's `COPY` reports them (#370). List
+  (b) is for shorter reuse.
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.

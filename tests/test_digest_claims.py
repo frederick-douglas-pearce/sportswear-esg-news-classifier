@@ -915,3 +915,25 @@ class TestDroppedMarks:
     def test_an_unmatched_quote_drops_nothing(self):
         _result, quote = _speaker_quote("“Adidas will never appeal any verdict at all”", _speaker_pack(self.MARKED))
         assert quote.status == UNMATCHED and not quote.dropped_marks
+
+
+class TestRoundTwoFixes:
+    """#377 round 2: what a COPY finding shows after a link, and drops_marks' search cost."""
+
+    @pytest.mark.parametrize("after", [",", "."])
+    def test_punctuation_after_a_link_shows_as_written(self, after):
+        (run,) = _copies(f"See [Nike opens a new recycling plant in Oregon this week]({COPY_URL}){after} and more.")
+        assert run.sentence.startswith(f"See Nike opens a new recycling plant in Oregon this week{after}")
+        assert run.text == "Nike opens a new recycling plant in Oregon this week"
+
+    def test_a_run_through_a_link_shows_no_markup(self):
+        (run,) = _copies(f"Nike said [the new plant will recycle]({COPY_URL}). Old running shoes into fresh material.")
+        assert run.text == "Nike said the new plant will recycle. Old running shoes into fresh material"
+
+    def test_many_ellipsis_segments_over_a_repetitive_excerpt_finish(self):
+        # Every placement of "we will appeal" holds marks. Without the memo the search tries
+        # exponentially many placements of the one-word segments before it and does not finish
+        excerpt = ' '.join(['we "will appeal" now'] * 60)
+        segments = [["now"]] * 12 + [tokens("we will appeal")]
+        assert claims.drops_marks(segments, excerpt)
+        assert not claims.drops_marks(segments, excerpt + " now we will appeal")
