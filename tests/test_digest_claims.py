@@ -593,7 +593,7 @@ class TestJekyllSyntax:
 
 import pytest  # noqa: E402
 
-from src.digest import claims  # noqa: E402
+from src.digest import claims, refs  # noqa: E402
 from src.digest.claims import COPY_MIN_WORDS, copy_sources, token_spans  # noqa: E402
 
 COPY_URL = "https://example.com/nike-plant"
@@ -944,3 +944,54 @@ class TestRoundTwoFixes:
         assert run.text == "Nike opens a new recycling plant in Oregon this week"
         assert run.sentence == "See Nike opens a new recycling plant in Oregon this week."
         assert run.words == len(run.text.split()) == 10
+
+
+class TestAcceptanceGuards370:
+    """#370's acceptance gate (Class B): guards for mutations round 1 left alive."""
+
+    HEADING = refs.brand_heading("Nike")
+
+    def test_a_generated_heading_inside_a_unit_is_a_boundary_not_a_space(self):
+        # "the new plant will" + heading + "recycle old running shoes": blanked to spaces, the
+        # heading would let the two halves join into the description's 8-word run
+        body = f"It said the new plant will\n{self.HEADING}\nrecycle old running shoes soon."
+        assert _copies(body) == []
+        assert len(_copies("It said the new plant will\nrecycle old running shoes soon.")) == 1
+
+    def test_a_generated_heading_inside_a_unit_is_not_read_as_words(self):
+        # A source holding the heading's own markup between the words: read as words, the heading
+        # would complete a run of the source; cut, each side is under 8 words
+        pack = _copy_pack(lede=f"the new plant will {self.HEADING} recycle old running shoes")
+        body = f"It said the new plant will\n{self.HEADING}\nrecycle old running shoes soon."
+        assert _copies(body, pack) == []
+
+    def test_a_sources_longest_run_in_a_group_is_its_length(self):
+        # The description holds 12 of the prose's words ("said ... material"), and later its last 9
+        # after another word: both hits fall in one group, and the description's length is the
+        # longer one
+        pack = _copy_pack(description=(
+            "it said the new plant will recycle old running shoes into fresh material "
+            "and also new plant will recycle old running shoes into fresh material"
+        ))
+        (run,) = _copies("Nike said the new plant will recycle old running shoes into fresh material.", pack)
+        lengths = {s.field: k for s, k in run.sources}
+        assert lengths["description"] == 12 == run.words
+        assert " words)" not in claims.copy_label(run)
+
+    def test_a_positive_item_for_a_window_article_adds_no_source(self):
+        # Its title is read from the window article; a differing title on the item is not a source
+        pack = _copy_pack()
+        pack["positive_items"] = {"items": [
+            {"article_id": "c1", "brand": "Nike", "category": "social", "url": COPY_URL,
+             "title": "Nike donated ten thousand pairs of shoes to schools in Portland"},
+        ]}
+        titles = [s for s, _w in copy_sources(pack).sources if s.field == "title"]
+        assert [(s.article_id, s.key) for s in titles] == [("c1", "a1")]
+        assert _copies("In 2025 Nike donated ten thousand pairs of shoes to schools in Portland.", pack) == []
+
+    def test_an_unlinked_excerpt_without_marks_clears_a_quote_matched_only_elsewhere(self):
+        clean = "The spokesperson said Adidas will appeal the verdict on Monday."
+        pack = _speaker_pack("Unrelated text in the linked article here.", other=[TestDroppedMarks.MARKED, clean])
+        _result, quote = _speaker_quote("“The spokesperson said Adidas will appeal the verdict on Monday”", pack)
+        assert quote.status == OTHER_ARTICLE and len(quote.matches) == 2
+        assert not quote.dropped_marks
