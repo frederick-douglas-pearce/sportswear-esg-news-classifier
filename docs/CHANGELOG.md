@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-12: The digest check reports article text copied without quotation marks (#370, D070)
+
+- **`COPY`**: in every view, `digest_issue.py check` and the committed-post check in `tests/test_posts_frontmatter.py` report a run of 8 or more words of prose (`claims.COPY_MIN_WORDS`, the owner's threshold) that a window article's title, description, lede or excerpt, or a positive item's title, holds verbatim, listed per sentence with the article's citation key and field. Runs from several sources that overlap are one finding.
+- **What is read**: quote spans as `_quotes` returns them, citation tokens, link targets and generated headings are cut as boundaries, so no run joins across them. Link text and single-quoted text are prose. A view-4 tag line equal to code's, chart blocks, the Sources list, the brand row and the code-written tail are not read.
+- **Dropped quotation marks**: a quote whose matched excerpt passage holds a quotation mark the quote left out (`claims.drops_marks`) is a `QUOTE` finding, unless another matching excerpt holds the passage without one or the quote is already reported as nested.
+- **One word rule**: `claims.tokens` is defined through `token_spans`, which gives each word's core span; its output is unchanged, pinned against the previous rule in the tests.
+- **Skill**: the claim-check reader's list (c) is retired; the owner rules on each `COPY` finding (rewrite, quote where the prompt allows, or drop).
+- **Coupling**: lowering the threshold, changing `tokens` or `_NESTED`, or adding a source kind re-checks committed posts (#375).
+
 ### 2026-12-12: The digest OG card follows the reader-facing format (#365, D069)
 
 - **Left panel, `This issue`**: the funnel chart's three labels and counts (`charts.FUNNEL_LABELS`, `charts.funnel_values`), then `dedup.after` as "ESG, after removing duplicates", the count the view-4 methods footer states. Plain counts; the v0.2.x "x of y" and "none judged" wording is gone.

@@ -587,3 +587,273 @@ class TestJekyllSyntax:
         report = render_report(result)
         assert "0 unparsed, 1 Jekyll syntax" in report
         assert "SYNTAX (line 5) Liquid output {{: Revenue {{ x }} rose." in report
+
+
+# ---------------------------------------------------------------- #370, D070
+
+import pytest  # noqa: E402
+
+from src.digest import claims  # noqa: E402
+from src.digest.claims import COPY_MIN_WORDS, copy_sources, token_spans  # noqa: E402
+
+COPY_URL = "https://example.com/nike-plant"
+OTHER_URL = "https://example.com/adidas-verdict"
+TITLE = "Nike opens a new recycling plant in Oregon this week"
+DESCRIPTION = "Nike said the new plant will recycle old running shoes into fresh material"
+LEDE = "The company expects the plant to process two million pairs a year starting next spring."
+EXCERPT = "Workers at the plant will earn above the regional average wage for the industry"
+
+
+def _copy_pack(**article_fields):
+    article = {
+        "id": "c1", "url": COPY_URL, "title": TITLE, "source": "s", "description": DESCRIPTION, "lede": LEDE,
+        "brands": {"Nike": {"social": _entry(EXCERPT, sentiment="positive")}},
+    }
+    article.update(article_fields)
+    return {"articles": [article], "positive_items": {"items": []}}
+
+
+def _copies(body, pack=None):
+    return check_draft(_draft(body), pack or _copy_pack()).copies
+
+
+def _frozen_tokens(text):
+    """``tokens`` as it read before #370 defined it through ``token_spans``: the reference the
+    refactor must reproduce."""
+    return [w for w in (claims._strip_edges(word) for word in normalize(text).split()) if w]
+
+
+class TestTokenSpans:
+    EDGE_CASES = [
+        "about $2.5 billion, in “Pace”.",
+        "-3% and -$5 million, .5% — and (5%)",
+        "  “Nike’s  plan” — ok. ",
+        "Straße STRASSE ﬁnal İstanbul ǅemal",
+        "‘Move to Zero’ … and... “x”",
+        "' - -3 #1 '' “” — –",
+        "workers' rights, “the sportswear company”",
+        "",
+    ]
+
+    @pytest.mark.parametrize("text", EDGE_CASES)
+    def test_tokens_reproduces_the_rule_it_replaced(self, text):
+        assert tokens(text) == _frozen_tokens(text)
+
+    def test_tokens_reproduces_the_rule_on_every_fixture_text(self):
+        from tests.digest_v4_fixture import v4_pack
+
+        texts = []
+        for pack in (PACK, _copy_pack(), v4_pack()):
+            for article in pack["articles"]:
+                texts += [article.get(f) or "" for f in ("title", "description", "lede")]
+                texts += [e for cats in article["brands"].values() for entry in cats.values() for e in entry["excerpts"]]
+        assert len(texts) > 20
+        for text in texts:
+            assert tokens(text) == _frozen_tokens(text), text
+
+    def test_each_span_is_the_word_as_written_without_edge_punctuation(self):
+        text = "about $2.5 billion, in “Pace”. ‘Move’ (-3%)"
+        assert [text[s:e] for _w, s, e in token_spans(text)] == ["about", "$2.5", "billion", "in", "Pace", "Move", "-3%"]
+        assert [w for w, _s, _e in token_spans(text)] == tokens(text)
+
+
+class TestUnquotedCopies:
+    def test_the_threshold_is_the_owners(self):
+        assert COPY_MIN_WORDS == 8
+
+    def test_a_run_at_the_threshold_is_reported_and_one_below_it_is_not(self):
+        # "the new plant will recycle old running shoes": 8 words of the description
+        found = _copies("Reports say the new plant will recycle old running shoes, it seems.")
+        assert [(c.words, c.text) for c in found] == [(8, "the new plant will recycle old running shoes")]
+        assert _copies("Reports say the new plant will recycle old running boots, it seems.") == []
+
+    @pytest.mark.parametrize(
+        "field, prose",
+        [
+            ("title", "Last week Nike opens a new recycling plant in Oregon this week again."),
+            ("description", "It said the new plant will recycle old running shoes into fresh material."),
+            ("lede", "Nike expects the plant to process two million pairs a year starting next spring."),
+            ("excerpt", "Workers at the plant will earn above the regional average wage."),
+        ],
+    )
+    def test_each_source_field_is_named(self, field, prose):
+        (run,) = _copies(prose)
+        ((source, length),) = run.sources
+        assert (source.article_id, source.url, source.key, source.field) == ("c1", COPY_URL, "a1", field)
+        assert length == run.words >= COPY_MIN_WORDS
+
+    def test_every_window_article_is_a_source_not_only_the_cited_one(self):
+        pack = _copy_pack()
+        pack["articles"].append({"id": "o1", "url": OTHER_URL, "title": "t", "source": "s", "brands": {}})
+        (run,) = _copies(f"[Elsewhere]({OTHER_URL}) the new plant will recycle old running shoes.", pack)
+        assert run.sources[0][0].article_id == "c1"
+
+    def test_a_pack_with_no_description_or_lede_reads_titles_and_excerpts(self):
+        pack = {"articles": [{"id": "c1", "url": COPY_URL, "title": TITLE, "source": "s",
+                              "brands": {"Nike": {"social": _entry(EXCERPT)}}}]}
+        assert [s.field for s, _w in copy_sources(pack).sources] == ["title", "excerpt"]
+        assert _copies("It said the new plant will recycle old running shoes into fresh material.", pack) == []
+        assert len(_copies("Workers at the plant will earn above the regional average wage.", pack)) == 1
+
+    def test_a_positive_items_title_is_a_source_and_a_window_article_is_read_once(self):
+        pack = _copy_pack()
+        pack["positive_items"] = {"items": [
+            {"article_id": "c1", "brand": "Nike", "category": "social", "title": TITLE, "url": COPY_URL},
+            {"article_id": "old", "brand": "Nike", "category": "social", "url": "https://example.com/old",
+             "title": "Nike donated ten thousand pairs of shoes to schools in Portland"},
+        ]}
+        fields = [(s.article_id, s.field, s.key) for s, _w in copy_sources(pack).sources]
+        assert fields.count(("c1", "title", "a1")) == 1
+        assert ("old", "title", "p1") in fields
+        (run,) = _copies("In 2025 Nike donated ten thousand pairs of shoes to schools in Portland.", pack)
+        assert run.sources[0][0].key == "p1"
+
+    def test_a_text_stored_twice_is_one_source(self):
+        pack = _copy_pack(brands={"Nike": {"social": _entry(EXCERPT)}, "Adidas": {"social": _entry(EXCERPT)}})
+        (run,) = _copies("Workers at the plant will earn above the regional average wage.", pack)
+        assert len(run.sources) == 1
+
+    @pytest.mark.parametrize("quoted", [
+        '"the new plant will recycle old running shoes into fresh material"',
+        "“the new plant will recycle old running shoes into fresh material”",
+    ])
+    def test_a_run_inside_quotation_marks_is_not_reported(self, quoted):
+        assert _copies(f"[Nike]({COPY_URL}) said {quoted}.") == []
+
+    def test_words_either_side_of_a_quote_do_not_join(self):
+        # Masked to spaces, the quote would leave "the new plant will recycle old running shoes"
+        assert _copies('It said the new plant will "soon" recycle old running shoes.') == []
+        assert len(_copies("It said the new plant will recycle old running shoes.")) == 1
+
+    def test_words_either_side_of_a_citation_token_or_link_target_do_not_join(self):
+        token = '<sup class="digest-ref"><a href="#digest-ref-a1">1</a></sup>'
+        assert _copies(f"It said the new plant will{token} recycle old running shoes.") == []
+        assert _copies(f"It said [the new plant will]({COPY_URL}) recycle old running shoes.") == []
+
+    def test_link_text_is_prose(self):
+        (run,) = _copies(f"See [Nike opens a new recycling plant in Oregon this week]({COPY_URL}).")
+        assert run.sources[0][0].field == "title"
+
+    def test_a_curly_quote_is_cut_when_straight_pairing_fails_and_the_rest_is_prose(self):
+        body = 'A stray " mark; it said “the new plant will recycle old running shoes into fresh material”.'
+        result = check_draft(_draft(body), _copy_pack())
+        assert result.unparsed and result.copies == []
+        # A straight pair in a unit whose pairing failed is read as prose (fail closed)
+        body = 'A stray " mark; "the new plant will recycle old running shoes into fresh material".'
+        assert len(check_draft(_draft(body), _copy_pack()).copies) == 1
+
+    def test_each_sentence_is_listed_with_its_own_runs(self):
+        found = _copies(
+            "It said the new plant will recycle old running shoes. "
+            "Workers at the plant will earn above the regional average wage."
+        )
+        assert [c.sentence for c in found] == [
+            "It said the new plant will recycle old running shoes.",
+            "Workers at the plant will earn above the regional average wage.",
+        ]
+
+    def test_a_sentence_ending_in_a_citation_token_ends_there(self):
+        token = '<sup class="digest-ref"><a href="#digest-ref-a1">1</a></sup>'
+        found = _copies(
+            f"It said the new plant will recycle old running shoes.{token} "
+            f"Workers at the plant will earn above the regional average wage.{token}"
+        )
+        assert [c.sentence for c in found] == [
+            "It said the new plant will recycle old running shoes.",
+            "Workers at the plant will earn above the regional average wage.",
+        ]
+
+    def test_a_run_across_a_sentence_end_is_found_once_under_its_first_words_sentence(self):
+        # "expects the plant to process two million pairs a year starting next spring": 13 words
+        (run,) = _copies("It expects the plant to process two million pairs. A year starting next spring is the aim.")
+        assert run.words == 13
+        assert run.sentence == "It expects the plant to process two million pairs."
+
+    def test_runs_from_two_sources_that_overlap_are_one_finding(self):
+        pack = _copy_pack(brands={"Nike": {"social": _entry("old running shoes into fresh material for the next season's line")}})
+        (run,) = _copies(
+            "It said the new plant will recycle old running shoes into fresh material for the next season's line.", pack
+        )
+        # "said the new plant ... fresh material" (description, 12) overlaps "old running shoes ...
+        # season's line" (excerpt, 11): one run of 17 words
+        assert run.words == 17
+        assert sorted((s.field, k) for s, k in run.sources) == [("description", 12), ("excerpt", 11)]
+
+    def test_two_runs_in_one_sentence_are_two_findings_under_it(self):
+        found = _copies(
+            "The new plant will recycle old running shoes, and above the regional average wage for the industry."
+        )
+        assert len(found) == 2 and found[0].sentence == found[1].sentence
+
+    def test_the_report_and_the_result(self):
+        result = check_draft(_draft("Reports say the new plant will recycle old running shoes, it seems."), _copy_pack())
+        assert not result.clean
+        report = render_report(result)
+        assert "0 section, 1 copied" in report
+        assert "  COPY sentence (para 1): Reports say the new plant will recycle old running shoes, it seems." in report
+        assert '    COPY (para 1) 8 words from a1 description: "the new plant will recycle old running shoes"' in report
+
+    def test_a_shorter_run_in_one_source_says_its_length(self):
+        pack = _copy_pack(brands={"Nike": {"social": _entry("old running shoes into fresh material for the next season's line")}})
+        result = check_draft(_draft(
+            "It said the new plant will recycle old running shoes into fresh material for the next season's line."), pack)
+        assert "17 words from a1 description (12 words), a1 excerpt (11 words)" in render_report(result)
+
+
+SPEAKER_URL = "https://example.com/adidas-appeal"
+
+
+def _speaker_pack(*excerpts, other=None):
+    articles = [_article("s1", SPEAKER_URL, {"Adidas": {"governance": _entry(*excerpts)}})]
+    if other:
+        articles.append(_article("s2", OTHER_URL, {"Adidas": {"governance": _entry(*other)}}))
+    return {"articles": articles, "positive_items": {"items": []}}
+
+
+def _speaker_quote(quote, pack):
+    result = check_draft(_draft(f"[Adidas]({SPEAKER_URL}) said {quote}."), pack)
+    (found,) = result.quotes
+    return result, found
+
+
+class TestDroppedMarks:
+    MARKED = 'The spokesperson said "Adidas will appeal the verdict" on Monday.'
+
+    def test_a_quote_that_drops_its_excerpts_marks_is_reported(self):
+        result, quote = _speaker_quote("“The spokesperson said Adidas will appeal the verdict on Monday”", _speaker_pack(self.MARKED))
+        assert quote.status == OK and quote.dropped_marks and not quote.nested
+        assert quote.is_finding and not result.clean
+        assert "drops quotation marks its excerpt holds" in render_report(result)
+
+    def test_the_speakers_words_with_the_marks_at_the_outer_edges_are_not(self):
+        _result, quote = _speaker_quote("“Adidas will appeal the verdict”", _speaker_pack(self.MARKED))
+        assert quote.status == OK and not quote.dropped_marks
+
+    def test_a_mark_at_the_edge_of_an_inner_word_is_inside_the_span(self):
+        pack = _speaker_pack("Adidas called it the ‘Move to Zero’ plan for the brand.")
+        _result, quote = _speaker_quote("“Adidas called it the Move to Zero plan”", pack)
+        assert quote.dropped_marks
+
+    def test_marks_in_text_an_ellipsis_elided_are_not_read(self):
+        pack = _speaker_pack('Adidas said "no comment" today and will appeal the verdict on Monday')
+        _result, quote = _speaker_quote("“Adidas said … and will appeal the verdict”", pack)
+        assert quote.status == OK and not quote.dropped_marks
+
+    def test_another_matching_excerpt_without_marks_clears_it(self):
+        pack = _speaker_pack(self.MARKED, "The spokesperson said Adidas will appeal the verdict on Monday.")
+        _result, quote = _speaker_quote("“The spokesperson said Adidas will appeal the verdict on Monday”", pack)
+        assert not quote.dropped_marks
+
+    def test_a_quote_that_kept_its_marks_is_reported_as_nested_only(self):
+        pack = _speaker_pack("Adidas called it the ‘Move to Zero’ plan for the brand.")
+        _result, quote = _speaker_quote("“Adidas called it the ‘Move to Zero’ plan”", pack)
+        assert quote.nested and not quote.dropped_marks
+
+    def test_it_reads_the_excerpts_in_an_article_the_paragraph_does_not_link(self):
+        pack = _speaker_pack("Unrelated text in the linked article here.", other=[self.MARKED])
+        _result, quote = _speaker_quote("“The spokesperson said Adidas will appeal the verdict on Monday”", pack)
+        assert quote.status == OTHER_ARTICLE and quote.dropped_marks
+
+    def test_an_unmatched_quote_drops_nothing(self):
+        _result, quote = _speaker_quote("“Adidas will never appeal any verdict at all”", _speaker_pack(self.MARKED))
+        assert quote.status == UNMATCHED and not quote.dropped_marks

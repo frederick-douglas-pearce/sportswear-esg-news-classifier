@@ -329,7 +329,7 @@ class TestRender:
     def test_segments_carry_their_tokens_numbered_by_first_citation(self):
         text = working_copy()
         assert (
-            'An Oregon jury found Adidas liable to a former manager.<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, '
+            'A jury in Oregon ruled against Adidas in a case a former manager brought.<sup class="digest-ref"><a href="#digest-ref-a2">1</a>, '
             '<a href="#digest-ref-a1">2</a></sup> "Jurors found Adidas America responsible for a hostile work environment."'
             '<sup class="digest-ref"><a href="#digest-ref-a1">2</a></sup>\n'
         ) in text

@@ -152,8 +152,15 @@ input file, a database error under `--context`): show the owner the message. The
   links (`unmatched`); that match only an article the paragraph does not link
   (`not_in_linked_article`); or where no matching excerpt names, under its stored brand, a brand
   the paragraph also names (`excerpt_does_not_name_brand`), in a view-4 brand section the
-  section's brand (`excerpt_does_not_name_section_brand`); and a quote that holds a quotation of its
-  own, in every view: cut it to the speaker's words;
+  section's brand (`excerpt_does_not_name_section_brand`); a quote that holds a quotation of its
+  own, in every view: cut it to the speaker's words; and a quote that dropped quotation marks its
+  excerpt holds (#370, D070): quote the speaker's words only;
+- **copied article text** (`COPY`, every view, #370, D070): a run of 8 or more words of prose,
+  outside quotation marks, that a window article's title, description, lede or excerpt (or a
+  positive item's title) holds verbatim, listed per sentence with the article's citation key and
+  field. Article text is its publishers' (`posts/README.md`), so put each to the owner: rewrite it in
+  other words, put it in quotation marks where the prompt's quote rule allows a quote, or drop it.
+  There is no "keep";
 - **unparsed** text: a quote mark, URL, link syntax, raw HTML tag or HTML entity the check could
   not account for (straight double quotes that do not read as alternating opening and closing
   marks, such as an inch mark; a curly single quote; a blockquote line, also in a list item; a
@@ -245,24 +252,20 @@ file holds the request's `<system_prompt>` (the rules) and `<user_message>` (the
   keep that subject, e.g. "the sportswear company").
   A sentence that keeps the excerpt's subject, reuses no other such phrase and names the brand only
   in the pipeline-label sentence is in neither list (D057 §2).
-- (c) every sentence holding a run of 12 or more words copied verbatim from any input text
-  (title, description, lede or excerpt, whatever its `names_brand`) without quotation marks:
-  article text is its publishers' (`posts/README.md`), so each is rewritten or quoted, as the
-  owner rules (#370 makes this a code check).
 - **Verdict first:** a complete table of claims (traced / untraced / misstated, with the input line
   it traces to) before any discussion.
 - Mark each statement REPRODUCED (read or compared in the material given) or INFERRED.
 
-Show its findings to the owner, and put each sentence from lists (a), (b) and (c) to the owner (the
+Copied runs of 8 or more words are 6a's `COPY` findings (#370), not the reader's.
+
+Show its findings to the owner, and put each sentence from lists (a) and (b) to the owner (the
 check cannot see paraphrases; `check --context` shows a flagged quote's passage only, so for these
 the owner decides from the source article):
 - (a) a brand-credited sentence stays only after the owner confirms which company the passage is
   about (6c step 2, D056 §1); otherwise the owner rewrites it with the excerpt's own subject, or
   drops it;
 - (b) a sentence reusing the excerpt's wording is rewritten in other words, kept, or dropped, as
-  the owner rules;
-- (c) a sentence copying an article's words without quotation marks is rewritten in other words,
-  put in quotation marks where rule 3 allows a quote, or dropped, as the owner rules.
+  the owner rules.
 Record the owner's ruling on each in your report.
 
 **Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never

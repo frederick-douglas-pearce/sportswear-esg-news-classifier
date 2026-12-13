@@ -14,7 +14,8 @@ view-4 file is the reader-facing format.
    with each well-formed refs or chart block's interior left to steps 1 and 2. Every line that
    differs is a finding, the methods footer and the single newline after it included;
 4. the prose, with chart blocks and (view 4) the Sources and brand-row blocks blanked, line
-   numbers kept, through ``claims.check_draft``. On a view-4 file the brand sections are read once,
+   numbers kept, through ``claims.check_draft`` (its quotes, links, residue and, #370, article
+   text copied without quotation marks: blanked text is never read for copies). On a view-4 file the brand sections are read once,
    by ``refs.sections``: their line ranges and the tag lines ``render.tags`` writes go to the claim
    check (built here, so the claim check imports no renderer), and their structure findings are
    put ahead of the claim check's own section findings (``result.sections``). On a view-4 file

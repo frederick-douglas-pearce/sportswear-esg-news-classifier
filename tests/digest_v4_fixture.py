@@ -119,7 +119,7 @@ REPLY = {
     "brands": [
         {"brand": "Adidas", "paragraphs": [
             {"segments": [
-                segment("An Oregon jury found Adidas liable to a former manager.", "a2", "a1"),
+                segment("A jury in Oregon ruled against Adidas in a case a former manager brought.", "a2", "a1"),
                 segment(' "Jurors found Adidas America responsible for a hostile work environment."', "a1"),
             ]},
             {"segments": [segment("Adidas also appeared in a story about recycled materials.", "a4")]},

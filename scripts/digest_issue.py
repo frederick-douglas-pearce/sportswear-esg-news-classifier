@@ -64,8 +64,12 @@ brand's section (`CHART`). From `## Sources` to the end, a view-4 file must be e
 render step writes (`LAYOUT`, #335, D068): the Sources block, the weekly heading and chart, and
 the methods footer byte for byte with one newline after it and nothing else; the block contents
 are `REFS` and `CHART`'s. A view-4 file that records no `digest_trend_days` is refused. In every view a quote that holds a
-quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words. The
-order of these checks is `src/digest/postcheck.py`'s `check_text`.
+quotation of its own is reported (`QUOTE`), for the owner to cut it to the speaker's words, and so
+is a quote that dropped quotation marks its excerpt holds (#370, D070). In every view, a run of 8 or
+more words of prose, outside quotation marks, that a window article's title, description, lede or
+excerpt (or a positive item's title) holds verbatim is reported per sentence with its article and
+field (`COPY`, #370, D070), for the owner to rewrite, quote or drop. The order of these checks is
+`src/digest/postcheck.py`'s `check_text`.
 On a post it reports the render step's headline and owner-note comments if either is left
 (`PLACEHOLDER`).
 
@@ -526,7 +530,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     pre = sub.add_parser("predecessor", help="Find and copy the previous issue's pack from origin/main")
     pre.add_argument("--end", type=date.fromisoformat, required=True, help="The new issue's window end")
     pre.add_argument("--days", type=int, default=DEFAULT_WINDOW_DAYS, help=f"The new window's length (default {DEFAULT_WINDOW_DAYS})")
-    chk = sub.add_parser("check", help="Check a draft's or post's links and quotes against its pack")
+    chk = sub.add_parser("check", help="Check a draft's or post's links, quotes and copied article text against its pack")
     chk.add_argument("--draft", type=Path, required=True, help="Raw draft, working copy or post")
     chk.add_argument("--pack", type=Path, help="The pack (default: the draft's digest_pack)")
     chk.add_argument("--write-input", type=Path, help="Also write the request the raw draft was made from (its system prompt and user message)")
