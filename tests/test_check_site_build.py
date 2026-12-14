@@ -397,3 +397,47 @@ class TestDatesAndInputs:
         assert fields["title"].startswith("The Story Behind the Scorecard")
         assert "launch" in fields["tags"]
         assert str(fields["og_image"]).endswith("sustainability-review-launch-og.png")
+
+
+_CAPTURE = Path(__file__).resolve().parent / "fixtures" / "site_build"
+_CAPTURED_POST = _CAPTURE / "2026-12-12-zz-probe-342-digest.md"
+_CAPTURED_PAGE = _CAPTURE / "2026-12-12-zz-probe-342-digest.production.html"
+
+
+class TestProductionCapture:
+    """A real production build of a digest post, not a stand-in (#342, D071).
+
+    The pair was captured from the Site build check's run on a throwaway branch (draft PR
+    #382, never merged): the post, generated from the v4 test fixture, and the page the
+    site's production build (`JEKYLL_ENV=production`, jekyll-minifier) wrote for it. It
+    pins what the stand-in pages above assume: the minifier strips every HTML comment, the
+    chart markers included, and the elements the checker compares survive.
+    """
+
+    def _site(self, tmp_path: Path, page: str) -> Site:
+        site = Site(tmp_path, name=_CAPTURED_POST.name)
+        site.post.write_text(_CAPTURED_POST.read_text(encoding="utf-8"), encoding="utf-8")
+        (site.site / "assets" / "img" / "zz-probe-342-digest-og.png").write_bytes(b"png")
+        out = site.site / "blog" / "2026" / "zz-probe-342-digest" / "index.html"
+        out.parent.mkdir(parents=True)
+        out.write_text(page, encoding="utf-8")
+        return site
+
+    def test_the_production_page_has_no_comments_but_the_source_has_markers(self) -> None:
+        page = _CAPTURED_PAGE.read_text(encoding="utf-8")
+        assert "<!--" not in page
+        assert _CAPTURED_POST.read_text(encoding="utf-8").count("<!-- digest-chart:") == 5
+
+    def test_the_captured_production_page_passes(self, tmp_path: Path, capsys) -> None:
+        site = self._site(tmp_path, _CAPTURED_PAGE.read_text(encoding="utf-8"))
+        code, out = site.run(capsys)
+        assert code == 0, out
+
+    def test_a_figure_dropped_from_the_production_page_fails(self, tmp_path: Path, capsys) -> None:
+        page = _CAPTURED_PAGE.read_text(encoding="utf-8")
+        broken, n = re.subn(r'<figure class="digest-figure" id="digest-chart-funnel">.*?</figure>', "", page, flags=re.DOTALL)
+        assert n == 1
+        site = self._site(tmp_path, broken)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "chart figures differ" in out

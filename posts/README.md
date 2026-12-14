@@ -455,6 +455,12 @@ after its date); no purgecss (CSS only). A tripwire step fails when the site's `
 longer contains one of the recipe's four key strings; update the workflow to match. An added flag
 or step there is not caught.
 
+**What the production build does to a digest, observed.** A digest post generated from the test
+fixture was built once on a throwaway branch (draft PR #382, never merged): the minifier removed
+every HTML comment, the chart markers included, and left the figures, their SVGs, the citation
+tokens, brand headings, Sources entries and brand row intact. That post and its built page are
+`tests/fixtures/site_build/`, which `tests/test_check_site_build.py` checks the checker against.
+
 **Reading a failure.** The check step lists each failing post and why. A build that fails with no
 log line naming one of this repo's posts may be the site's own `main`: check the Pages repo's
 latest Deploy site run. On a pull request the built site is uploaded as the `built-site` artifact

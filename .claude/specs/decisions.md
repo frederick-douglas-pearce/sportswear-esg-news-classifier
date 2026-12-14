@@ -4904,5 +4904,8 @@ dispatch from `main`, never a re-run, and #320's guard now blocks #314 (owner, 2
 tripwire fails when the site's `deploy.yml` no longer contains one of the recipe's four key
 strings; an added flag or step there is not caught. Feed-reader rendering and the phone-width look
 (#359's hand-off) are manual checks in #314's acceptance list; D064 and D065 are amended to match.
+A digest built once on a throwaway branch (draft PR #382) showed the production minifier removing
+every HTML comment and leaving each chart's SVG unchanged; the post and its built page are a test
+fixture (`tests/fixtures/site_build/`).
 A URL shared with another series' post (same year and slug, different date) is not caught here
 (#380). Parsing and tripwire hardening that fails closed today is #381.
