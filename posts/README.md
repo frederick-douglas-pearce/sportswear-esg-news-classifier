@@ -451,14 +451,13 @@ nothing failed).
 
 **Deliberate differences from the site's build:** `--future`, so a post dated after the build is
 still built and checked (the check prints a notice; the site shows the post from its first build
-after its date); no purgecss (CSS only). A tripwire step fails when the site's `deploy.yml` no
+after its date); no purgecss (CSS only); Python 3.12, the interpreter `pages-sync`'s publisher and
+the checker run on, not the site's 3.13, and no pip cache. A tripwire step fails when the site's `deploy.yml` no
 longer contains one of the recipe's four key strings; update the workflow to match. An added flag
-or step there is not caught.
+or step there is not caught, and neither is the site's Python version.
 
 **What the production build does to a digest, observed.** A digest post generated from the test
-fixture was built once on a throwaway branch (draft PR #382, never merged): the minifier removed
-every HTML comment, the chart markers included, and left the figures, their SVGs, the citation
-tokens, brand headings, Sources entries and brand row intact. That post and its built page are
+fixture was built once on a throwaway branch (draft PR #382, never merged): the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source (attribute names lowercased, e.g. `viewbox`, and self-closed elements given end tags, by the site's HTML round-trip, INFERRED to be jekyll-link-attributes), which an HTML parser reads the same; the checker asserts an `<svg>` in each figure and does not compare SVG content. That post and its built page are
 `tests/fixtures/site_build/`, which `tests/test_check_site_build.py` checks the checker against.
 
 **Reading a failure.** The check step lists each failing post and why. A build that fails with no

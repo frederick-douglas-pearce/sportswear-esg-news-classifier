@@ -32,7 +32,9 @@ name: Site build check
 # `bundle install --jobs 4`, `bundle exec jekyll build`, `JEKYLL_ENV=production`); an
 # added flag or step there is not caught. Deliberate differences: `--future` (the check asks
 # whether a post renders, not whether its date has come), no purgecss (it rewrites CSS
-# only, and no post markup here uses a site class), no deploy.
+# only, and no post markup here uses a site class), Python 3.12 (pages-sync's interpreter,
+# on which the publisher and the checker run; the site builds with 3.13, and the tripwire
+# does not watch it) with no pip cache, no deploy.
 
 on:
   pull_request:

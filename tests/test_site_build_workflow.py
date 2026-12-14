@@ -1,7 +1,7 @@
 """The site build check holds no write credential and cannot hide a failed build (#342, D071).
 
 `.github/workflows/site-build-check.yml` runs on pull requests and, as `build-check`, from
-`pages-sync.yml` before `sync`. Three groups of tests:
+`pages-sync.yml` before `sync`. Four groups of tests:
 
 * **`TestNoCredential`** -- read off the workflow file: no `pull_request_target`, only
   `contents: read`, no environment, no secrets declared, no persisted checkout credential,
@@ -148,11 +148,14 @@ class TestGate:
     def test_sync_restores_no_cache_and_reads_nothing_from_build_check(self) -> None:
         # D071's threat statement: code the site build runs can reach this repo's cache
         # scope, so the job holding the PAT must take nothing from a cache or from it.
+        # An allowlist, not a denylist: `actions/download-artifact` or a cache action would
+        # each be a channel from build-check's code to the job holding the PAT.
         sync = _load(_SYNC)["jobs"]["sync"]
         dumped = yaml.safe_dump(sync)
         assert "needs.build-check" not in dumped
         for step in sync["steps"]:
-            assert not str(step.get("uses", "")).startswith("actions/cache"), step
+            uses = str(step.get("uses", ""))
+            assert not uses or uses.startswith(("actions/checkout@", "actions/setup-python@")), step
             assert "cache" not in step.get("with", {}), step
 
 

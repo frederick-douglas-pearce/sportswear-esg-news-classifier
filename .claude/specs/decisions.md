@@ -4866,8 +4866,9 @@ check that reads only its exit status catches little that #337 does not.
 1. A reusable workflow, `site-build-check.yml`, checks out the public Pages repo at `main` with no
    `token:` input (the job's read-only `GITHUB_TOKEN`, not persisted), applies
    `tooling/publish-to-pages.py` with `pages-sync`'s arguments and interpreter, mirrors the site's
-   `deploy.yml` build recipe (adding `--future`, omitting purgecss; like the site, no
-   `--strict_front_matter`), and runs `tooling/check-site-build.py` on the built output: each
+   `deploy.yml` build recipe (adding `--future`; omitting purgecss; Python 3.12, `pages-sync`'s
+   interpreter, on which the publisher and the checker run, not the site's 3.13, with no pip cache;
+   like the site, no `--strict_front_matter`), and runs `tooling/check-site-build.py` on the built output: each
    post's page at its permalink with its title, its `og:image` equal to the post's `og_image` with a
    file of that name in the built `assets/img/`, no build-log warning or error naming it, and on a
    `digest` post the generated markup surviving the production build (asserted on elements, not
@@ -4886,14 +4887,15 @@ check that reads only its exit status catches little that #337 does not.
 
 **Threat statement (owner accepts the residual risk).** On a push or dispatch to `main`,
 `build-check` runs the Pages repo's Gemfile, `_plugins/` and `_config.yml` as they stand on Pages
-`main`, gems from rubygems, `ruby/setup-ruby@v1` (a major tag, as this repo uses for every action)
-and unpinned apt and pip installs, with the runner's sudo. Pages `main` is writable by the three
+`main`, gems from rubygems, `ruby/setup-ruby@v1` (a major tag) and unpinned apt and pip installs, with the runner's sudo. Pages `main` is writable by the three
 sibling publishers' PATs and by this repo's feed export, so whoever holds one of those can run code
 here. That code can reach the job's read-only `GITHUB_TOKEN` and, through the runner, the Actions
-cache scope of this repo's `main`, which `ci.yml` and `monitoring.yml` restore; it could poison a
-cache or make the check pass. It cannot reach `PAGES_SYNC_TOKEN`: that is an environment secret
-only `sync` names, `sync` runs as a separate job, restores no cache and reads no `build-check`
-output (pinned by `TestGate.test_sync_restores_no_cache_and_reads_nothing_from_build_check`). A
+cache scope of this repo's `main`, which every workflow here that restores a cache reads: on
+`main`, and on pull requests through the default-branch fallback (today `ci.yml`, `monitoring.yml`
+and `prettier.yml`); it could poison a cache or make the check pass. It cannot reach `PAGES_SYNC_TOKEN`: that is an environment secret
+only `sync` names, and `sync` runs as a separate job that uses only `actions/checkout` and
+`actions/setup-python`, with no cache input and no `needs.build-check` reference (pinned by
+`TestGate.test_sync_restores_no_cache_and_reads_nothing_from_build_check`). A
 holder of a Pages-writing PAT already controls the site, so the new exposure is this repo's cache
 scope. Pinning actions to commits is a repo-wide question, not decided here.
 
@@ -4904,8 +4906,8 @@ dispatch from `main`, never a re-run, and #320's guard now blocks #314 (owner, 2
 tripwire fails when the site's `deploy.yml` no longer contains one of the recipe's four key
 strings; an added flag or step there is not caught. Feed-reader rendering and the phone-width look
 (#359's hand-off) are manual checks in #314's acceptance list; D064 and D065 are amended to match.
-A digest built once on a throwaway branch (draft PR #382) showed the production minifier removing
-every HTML comment and leaving each chart's SVG unchanged; the post and its built page are a test
-fixture (`tests/fixtures/site_build/`).
+A digest built once on a throwaway branch (draft PR #382) showed that the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source (attribute names lowercased, e.g. `viewbox`, and self-closed elements given end tags, by the site's HTML round-trip, INFERRED to be jekyll-link-attributes), which an HTML parser reads the same; the checker asserts an `<svg>` in each figure and does not compare SVG content. The post
+and its built page are a test fixture (`tests/fixtures/site_build/`). Whether the Atom feed keeps
+`viewBox` is checked on #314's built `feed.xml`.
 A URL shared with another series' post (same year and slug, different date) is not caught here
 (#380). Parsing and tripwire hardening that fails closed today is #381.
