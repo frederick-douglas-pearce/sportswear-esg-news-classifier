@@ -1,8 +1,8 @@
 """tooling/check-site-build.py reads each post off a built copy of the Pages site (#342, D071).
 
 The built site here is a synthetic `_site` tree: a page per post at its permalink, with the
-meta tags the site's `_includes/metadata.liquid` writes and the post body's HTML passed
-through, as kramdown passes HTML blocks. The real production build runs in
+meta tags the site's `_includes/metadata.liquid` writes (`page.title` unescaped, as the site
+writes it) and the post body's HTML passed through, as kramdown passes HTML blocks. The real production build runs in
 `.github/workflows/site-build-check.yml`; these tests pin what the checker does with its
 output, one finding class per test.
 """
@@ -28,7 +28,8 @@ _spec.loader.exec_module(csb)
 
 _CONFIG = "title: x\npermalink: /blog/:year/:title/\nmarkdown: kramdown\n"
 _OG = "https://frederick-douglas-pearce.github.io/assets/img/test-post-og.png"
-_TITLE = 'A "quoted" title & more'
+_TITLE = "A title & more"
+_QUOTED_TITLE = 'A "quoted" title'
 
 
 def _frontmatter(tags: str = '["esg", "launch"]', date: str = "2026-12-06 09:00:00-0800", title: str = _TITLE) -> str:
@@ -52,12 +53,13 @@ def _digest_body() -> str:
 
 
 def _page(title: str = _TITLE, og: str = _OG, body: str = "<p>Body.</p>") -> str:
-    """A built page as the site writes one: meta tags, then the rendered body."""
+    """A built page as the site writes one: meta tags (title unescaped, as
+    `_includes/metadata.liquid` writes `{{ page.title }}`), then the rendered body."""
     return (
         "<html><head>"
-        f'<meta property="og:title" content="{html.escape(title)} | Site">'
-        f'<meta property="og:image" content="{html.escape(og)}">'
-        f'<meta name="twitter:title" content="{html.escape(title)}">'
+        f'<meta property="og:title" content="{title} | Site">'
+        f'<meta property="og:image" content="{og}">'
+        f'<meta name="twitter:title" content="{title}">'
         "</head><body>"
         f'<h1 class="post-title">{html.escape(title)}</h1>'
         f"{body}</body></html>"
@@ -125,15 +127,21 @@ class TestCleanPost:
 
 
 class TestFindings:
-    def test_a_build_log_warning_naming_the_post(self, site: Site, capsys) -> None:
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "Build Warning: Layout 'nope' requested in _posts/2026-12-06-test-post.md does not exist.",
+            "Error: YAML Exception reading /site/_posts/2026-12-06-test-post.md: (<unknown>): did not find expected key",
+            "  Liquid EXCEPTION: Unknown tag 'x' in _posts/2026-12-06-test-post.md",
+            "WARNING: something about _posts/2026-12-06-test-post.md",
+        ],
+    )
+    def test_a_build_log_problem_naming_the_post(self, site: Site, capsys, line: str) -> None:
         site.write(_frontmatter(), "Body.\n", _page())
-        site.log.write_text(
-            "Build Warning: Layout 'nope' requested in _posts/2026-12-06-test-post.md does not exist.\n",
-            encoding="utf-8",
-        )
+        site.log.write_text(line + "\n", encoding="utf-8")
         code, out = site.run(capsys)
         assert code == 1
-        assert "build log: Build Warning: Layout 'nope'" in out
+        assert f"build log: {line.strip()}" in out
 
     def test_a_log_line_naming_the_post_without_a_problem_word_is_not_a_finding(self, site: Site, capsys) -> None:
         site.write(_frontmatter(), "Body.\n", _page())
@@ -167,6 +175,14 @@ class TestFindings:
         site.write(_frontmatter(), "Body.\n", page)
         assert site.run(capsys)[0] == 1
 
+    def test_a_quoted_title_is_reported_with_its_cause(self, site: Site, capsys) -> None:
+        # The site writes page.title unescaped, so the tag ends at the first `"`.
+        site.write(_frontmatter(title=_QUOTED_TITLE), "Body.\n", _page(title=_QUOTED_TITLE))
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "page title 'A ' is not the post's title" in out
+        assert "unescaped" in out
+
     def test_a_different_og_image(self, site: Site, capsys) -> None:
         site.write(_frontmatter(), "Body.\n", _page(og=_OG.replace("test-post", "other")))
         code, out = site.run(capsys)
@@ -185,6 +201,16 @@ class TestDigestMarkup:
     def test_a_figure_without_its_svg(self, site: Site, capsys) -> None:
         body = _digest_body()
         built = re.sub(r"<svg\b.*?</svg>", "", body, count=1, flags=re.DOTALL)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "chart figures with no <svg>" in out
+
+    def test_an_svg_moved_out_of_its_figure(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        m = re.search(r'(<figure class="digest-figure" id="digest-chart-funnel">)(.*?)(<svg\b.*?</svg>)(.*?</figure>)', body, flags=re.DOTALL)
+        assert m
+        built = body[: m.start()] + m.group(1) + m.group(2) + m.group(4) + m.group(3) + body[m.end() :]
         _digest(site, body=body, page_body=built)
         code, out = site.run(capsys)
         assert code == 1
@@ -247,6 +273,52 @@ class TestDigestMarkup:
         assert code == 1
         assert "brand rows" in out
 
+    # Identity changes that keep every count: a checker comparing counts would pass them.
+    def test_a_figure_id_changed(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        built = body.replace('id="digest-chart-funnel"', 'id="digest-chart-other"', 1)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "chart figures differ" in out
+
+    def test_a_citation_anchor_repointed_to_another_key(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        keys = sorted(set(re.findall(r'href="#digest-ref-([^"]+)"', body)))
+        assert len(keys) >= 2
+        built = body.replace(f'href="#digest-ref-{keys[0]}"', f'href="#digest-ref-{keys[1]}"', 1)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "citation anchors" in out
+
+    def test_a_brand_heading_renamed(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        built = re.sub(r'<h3 id="digest-brand-([^"]+)">', r'<h3 id="digest-brand-\1-x">', body, count=1)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "brand headings differ" in out
+
+    def test_two_brand_headings_swapped(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        ids = re.findall(r'<h3 id="(digest-brand-[^"]+)">', body)
+        assert len(ids) >= 2
+        built = body.replace(f'id="{ids[0]}"', "id=\"TMP\"", 1).replace(f'id="{ids[1]}"', f'id="{ids[0]}"', 1)
+        built = built.replace('id="TMP"', f'id="{ids[1]}"', 1)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "brand headings differ" in out
+
+    def test_a_sources_entry_renamed(self, site: Site, capsys) -> None:
+        body = _digest_body()
+        built = re.sub(r'<li id="digest-ref-([^"]+)"', r'<li id="digest-ref-\1x"', body, count=1)
+        _digest(site, body=body, page_body=built)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "Sources entries differ" in out
+
     def test_footnote_markup_in_the_built_page(self, site: Site, capsys) -> None:
         body = _digest_body()
         _digest(site, body=body, page_body=body + '<div class="footnotes"><ol><li id="fn:1">x</li></ol></div>')
@@ -303,13 +375,20 @@ class TestDatesAndInputs:
         site.log.unlink()
         assert site.run(capsys)[0] == 2
 
+    @pytest.mark.parametrize("key", ["slug: other-slug", "permalink: /elsewhere/"])
+    def test_a_post_level_slug_or_permalink_is_an_input_error(self, site: Site, capsys, key: str) -> None:
+        site.write(_frontmatter().replace("layout: post\n", f"layout: post\n{key}\n"), "Body.\n", _page())
+        code, out = site.run(capsys)
+        assert code == 2
+        assert f"a post-level {key.split(':')[0]} is not handled" in out
+
     def test_a_post_without_frontmatter_is_an_input_error(self, site: Site, capsys) -> None:
         site.write("", "Body.\n", _page())
         assert site.run(capsys)[0] == 2
 
     def test_the_title_is_read_with_its_escapes(self) -> None:
-        fields = csb.frontmatter(_frontmatter())
-        assert fields["title"] == _TITLE
+        fields = csb.frontmatter(_frontmatter(title=_QUOTED_TITLE))
+        assert fields["title"] == _QUOTED_TITLE
         assert fields["tags"] == ["esg", "launch"]
 
     def test_the_committed_launch_post_reads(self) -> None:

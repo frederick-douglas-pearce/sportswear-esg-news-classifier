@@ -92,6 +92,13 @@ _ENABLE_MATH_LINE = "enable_math: false"
 # MathJax follows the site default; so neither field may hold a `$` at all (#344, D059).
 _NO_DOLLAR_FIELDS = ("title", "description")
 
+# The site's `_includes/metadata.liquid` writes `page.title` and `page.description` into meta
+# tags' `content="..."` unescaped, so a `"` in either ends the attribute: the title's
+# `twitter:title`/`og:title` and the description's `description`/`og:description` are
+# truncated on the live page (#342, D071). Checked on the value as the parser reads it, after
+# one pair of surrounding quotes is dropped, so an escaped `\"` is refused too.
+_NO_QUOTE_FIELDS = ("title", "description")
+
 # Required on a `digest` post only, and absent on a `launch` post (#312, D053): the digest's
 # provenance (prompt version, model, the trend table's length in days, and the content_sha256
 # of the issue's pack and of the previous issue's pack, or `none` for the first issue). With
@@ -287,6 +294,12 @@ def check_post(filename, text):
             problems.append(
                 "%s must not contain `$`: it is shown on site pages where MathJax reads "
                 "`$...$` as math (write USD), got %r" % (key, fields[key])
+            )
+    for key in _NO_QUOTE_FIELDS:
+        if key in fields and '"' in str(fields[key]):
+            problems.append(
+                "%s must not contain `\"`: the site writes it into meta tags unescaped, "
+                "so it would cut them short (use curly quotes or none), got %r" % (key, fields[key])
             )
 
     if "tags" in fields and isinstance(fields["tags"], list):
@@ -891,6 +904,18 @@ class CheckerBatteryTests(_ComplaintAssertions, unittest.TestCase):
         ):
             with self.subTest(new=new):
                 self._assert_complains(self._mutated(old, new), "%s must not contain `$`" % key)
+
+    def test_a_double_quote_in_the_title_or_description_is_caught(self) -> None:
+        for old, new, key in (
+            ('title: "Introducing', 'title: "Introducing \\"the\\"', "title"),
+            ('title: "Introducing', "title: 'Introducing \"the\"", "title"),
+            ('description: "A biweekly', 'description: "A \\"biweekly\\"', "description"),
+        ):
+            with self.subTest(new=new):
+                self._assert_complains(self._mutated(old, new), "%s must not contain" % key)
+
+    def test_curly_quotes_in_the_title_are_allowed(self) -> None:
+        self.assertEqual(self._mutated('title: "Introducing', 'title: "Introducing \u201cthe\u201d'), [])
 
     def test_a_dollar_sign_in_the_body_is_not_this_rule(self) -> None:
         # The rule reads title and description only. A `$` in the body is a rendering matter

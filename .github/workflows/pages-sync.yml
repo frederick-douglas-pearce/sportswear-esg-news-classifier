@@ -5,7 +5,8 @@ name: Pages sync
 # in tooling/publish-to-pages.py; this Action owns auth + the reconcile-retry
 # push to a shared branch. Ported from `claude-code-loop` with its logic
 # unchanged except #318's hardening (no persisted credentials, the PAT scoped
-# to push and fetch, the concurrency key; D051), which a re-port must keep.
+# to push and fetch, the concurrency key; D051) and #342's `build-check` job,
+# which `sync` needs (D071); a re-port must keep both.
 # Loop ported it from `us-presidential-vote-analysis`, which ported it from
 # `claude-code-sessions`. All four publish into the SAME Pages site; this repo is
 # the FOURTH, and also writes the site's daily ESG feed from its `website_export`
@@ -53,8 +54,8 @@ on:
         default: false
 
 # The default GITHUB_TOKEN can't write to another repo; the cross-repo push uses
-# PAGES_SYNC_TOKEN, exposed only inside the `pages-sync` Environment. This job
-# needs nothing from the source repo beyond read.
+# PAGES_SYNC_TOKEN, exposed only inside the `pages-sync` Environment. These jobs
+# need nothing from the source repo beyond read.
 permissions:
   contents: read
 
@@ -108,12 +109,14 @@ env:
 
 jobs:
   # Builds the Pages site with the posts in it and checks each post in the built
-  # output (#342, D071); `sync` needs it, so nothing is pushed unless the site builds.
+  # output (#342, D071); `sync` needs it, so nothing is pushed unless the site built
+  # with the posts (Pages main as of build-check's checkout; `sync` clones it again).
   # It is a separate job on purpose: it never enters the `pages-sync` environment and
   # is passed no secrets, so the PAT cannot reach the site's build or its plugins.
-  # No `if:` here or on `sync`: a skipped build-check would skip `sync` silently. A run
-  # with no dated post ends green inside the called workflow's detect step. A failed
-  # build is recovered by a dispatch from main once fixed, never a re-run (#320).
+  # No `if:` here or on `sync`: a skipped build-check would skip `sync` silently. With
+  # no dated post, the called workflow skips every step after its detect step and
+  # passes, and `sync` then exits green at its own detect step. A failed build is
+  # recovered by a dispatch from main once fixed, never a re-run (#320).
   build-check:
     uses: ./.github/workflows/site-build-check.yml
 

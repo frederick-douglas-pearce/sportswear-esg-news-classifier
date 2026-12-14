@@ -14,7 +14,9 @@ For each post it reports (exit 1) when:
 * a line of the build log names the post's file and says ``warning``, ``error`` or
   ``exception``;
 * the page is missing at the permalink the site's ``_config.yml`` gives it, or its
-  ``twitter:title`` meta tag (the bare ``page.title``) is not the post's title;
+  ``twitter:title`` meta tag (the bare ``page.title``) is not the post's title (the site
+  writes ``page.title`` unescaped, so a ``"`` in a title breaks the tag; the frontmatter
+  contract refuses one);
 * the page's ``og:image`` meta tag is not the post's ``og_image``, or that image is
   missing from ``_site/assets/img/``;
 * on a post tagged ``digest`` (the kind tag, so a digest that lost its markup is
@@ -28,9 +30,10 @@ For each post it reports (exit 1) when:
 A post dated after the build is reported as a notice only: the workflow builds with
 ``--future``, and the site shows the post from its first build after that date.
 
-Exit 0 when every post passes, 1 on any finding, 2 on a usage or input error (a
-missing ``_site``, log or config, a post with no frontmatter, a permalink with a
-placeholder this script does not handle). Stdlib only, like the rest of tooling/.
+Exit 0 when every post passes, 1 on any finding, 2 on a usage or input error (for
+example a missing ``_site``, log, config or post, a post with no frontmatter, a
+permalink with a placeholder this script does not handle, or a post-level ``permalink``
+or ``slug``). Stdlib only, like the rest of tooling/.
 """
 
 from __future__ import annotations
@@ -127,8 +130,10 @@ def page_path(site: Path, template: str, post: Path, fields: dict[str, object]) 
     m = _POST_NAME.match(post.name)
     if not m:
         raise InputError(f"{post.name}: not named <YYYY-MM-DD>-<slug>.md")
-    if "permalink" in fields:
-        raise InputError(f"{post.name}: a post-level permalink is not handled")
+    for key in ("permalink", "slug"):
+        # Either moves the page off the path computed here (Jekyll's :title is the slug).
+        if key in fields:
+            raise InputError(f"{post.name}: a post-level {key} is not handled")
     date = fields.get("date")
     when = post_datetime(date) if isinstance(date, str) else post_datetime("-".join(m.groups()[:3]))
     parts = {"year": f"{when.year:04d}", "month": f"{when.month:02d}", "day": f"{when.day:02d}", "title": m.group(4)}
@@ -248,7 +253,8 @@ def check_post(post: Path, site: Path, template: str, log_lines: list[str], now:
     title = fields.get("title")
     shown = html.unescape(built.meta.get("twitter:title", ""))
     if not isinstance(title, str) or shown != title:
-        problems.append(f"page title {shown!r} is not the post's title {title!r}")
+        why = " (the site writes page.title unescaped, so a '\"' in it breaks the tag)" if '"' in str(title) else ""
+        problems.append(f"page title {shown!r} is not the post's title {title!r}{why}")
 
     og_image = fields.get("og_image")
     og_meta = html.unescape(built.meta.get("og:image", ""))
