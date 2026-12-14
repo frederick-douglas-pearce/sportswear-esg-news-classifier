@@ -326,6 +326,24 @@ class TestDigestMarkup:
         assert code == 1
         assert "footnote markup" in out
 
+    # kramdown writes a footnote as an inline `fnref:` marker plus an `fn:` entry inside
+    # `div.footnotes`; each id arm is pinned on its own, with no `footnotes` class present.
+    @pytest.mark.parametrize(
+        "markup",
+        [
+            '<p>x<sup id="fnref:1" role="doc-noteref"><a href="#fn:1" rel="footnote">1</a></sup></p>',
+            '<ol><li id="fn:1" role="doc-endnote"><p>A note.</p></li></ol>',
+        ],
+        ids=["fnref-marker", "fn-entry"],
+    )
+    def test_footnote_ids_without_the_footnotes_class(self, site: Site, capsys, markup: str) -> None:
+        body = _digest_body()
+        assert "footnotes" not in markup
+        _digest(site, body=body, page_body=body + markup)
+        code, out = site.run(capsys)
+        assert code == 1
+        assert "footnote markup" in out
+
     def test_a_digest_tag_with_no_chart_markup(self, site: Site, capsys) -> None:
         # The kind tag decides: a digest that lost its markup is reported, not skipped.
         _digest(site, body="Prose only.\n", page_body="<p>Prose only.</p>")
