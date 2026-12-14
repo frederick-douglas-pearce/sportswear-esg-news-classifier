@@ -4906,7 +4906,7 @@ dispatch from `main`, never a re-run, and #320's guard now blocks #314 (owner, 2
 tripwire fails when the site's `deploy.yml` no longer contains one of the recipe's four key
 strings; an added flag or step there is not caught. Feed-reader rendering and the phone-width look
 (#359's hand-off) are manual checks in #314's acceptance list; D064 and D065 are amended to match.
-A digest built once on a throwaway branch (draft PR #382) showed that the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source (attribute names lowercased, e.g. `viewbox`, and self-closed elements given end tags, by the site's HTML round-trip, INFERRED to be jekyll-link-attributes), which an HTML parser reads the same; the checker asserts an `<svg>` in each figure and does not compare SVG content. The post
+A digest built once on a throwaway branch (draft PR #382) showed that the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source, and the checker asserts an `<svg>` in each figure without comparing its content. The post
 and its built page are a test fixture (`tests/fixtures/site_build/`). Whether the Atom feed keeps
 `viewBox` is checked on #314's built `feed.xml`.
 A URL shared with another series' post (same year and slug, different date) is not caught here

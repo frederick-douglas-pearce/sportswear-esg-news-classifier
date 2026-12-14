@@ -457,7 +457,7 @@ longer contains one of the recipe's four key strings; update the workflow to mat
 or step there is not caught, and neither is the site's Python version.
 
 **What the production build does to a digest, observed.** A digest post generated from the test
-fixture was built once on a throwaway branch (draft PR #382, never merged): the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source (attribute names lowercased, e.g. `viewbox`, and self-closed elements given end tags, by the site's HTML round-trip, INFERRED to be jekyll-link-attributes), which an HTML parser reads the same; the checker asserts an `<svg>` in each figure and does not compare SVG content. That post and its built page are
+fixture was built once on a throwaway branch (draft PR #382, never merged): the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source, and the checker asserts an `<svg>` in each figure without comparing its content. That post and its built page are
 `tests/fixtures/site_build/`, which `tests/test_check_site_build.py` checks the checker against.
 
 **Reading a failure.** The check step lists each failing post and why. A build that fails with no
