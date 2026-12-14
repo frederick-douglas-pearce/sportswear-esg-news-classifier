@@ -15,7 +15,8 @@ screen reader hears them once and a feed reader that drops SVG keeps them):
   grouped by sentiment (negative, neutral, positive, mixed) and by date within a group. The
   sentiments differ in shape as well as color: negative a filled square, neutral a hollow square,
   positive a filled circle, mixed (``conflicting``) an outlined square half filled; a ring marks
-  the window's items. The caption states each category's counts and, for a category with fewer
+  the window's items. The legend and the caption name the mixed mark only on a chart that draws
+  one (#367). The caption states each category's counts and, for a category with fewer
   items than the pack's ``min_n``, that there are too few to call a trend (#360, D065): the post's
   one statement of the brand's trend-window context, which the prompt does not restate.
 
@@ -484,7 +485,10 @@ def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
                 parts.append(_ring(x, mark_y, "dc-ring"))
             parts.extend(_mark(x, mark_y, item["sentiment"], f"dc-mark dc-{item['sentiment']}"))
         y += (-(-len(row.items) // per_line)) * STEP
-    legend: list[tuple[str, str]] = [(s, SENTIMENT_WORDS[s]) for s in SENTIMENT_ORDER] + [("ring", "in this issue")]
+    # The mixed key, and its caption phrase, only on a chart that draws a mixed mark (#367)
+    mixed = any(item["sentiment"] == CONFLICTING for row in rows for item in row.items)
+    keys = [s for s in SENTIMENT_ORDER if mixed or s != CONFLICTING]
+    legend: list[tuple[str, str]] = [(s, SENTIMENT_WORDS[s]) for s in keys] + [("ring", "in this issue")]
     legend_y = y + 18
     for i, (key, word) in enumerate(legend):
         line, col = divmod(i, 3)
@@ -494,13 +498,14 @@ def brand_context_svg(pack: dict[str, Any], trend_days: int, brand: str) -> str:
             parts.append(_ring(lx, ly - 10, "dc-legend"))
         else:
             parts.extend(_mark(lx, ly - 10, key, "dc-legend"))
-        parts.append(_text(lx + SQ + 6 + (RING if key == "ring" else 0), ly, word, size=MIN_FONT))
+        parts.append(_text(lx + SQ + 6 + (RING if key == "ring" else 0), ly, word, size=MIN_FONT, cls="dc-legend-label"))
     total = sum(len(r.items) for r in rows)
     now = _window_count(rows)
     caption = (
         f"{brand}: {_plural(total, 'ESG item')} over the last {trend_days} days, {now} of them in this "
         "issue, one mark per article and topic: a red square negative, a hollow square neutral, a "
-        "blue circle positive, a half-filled square mixed; a ring marks this issue's items. "
+        f"blue circle positive{', a half-filled square mixed' if mixed else ''}; a ring marks this "
+        "issue's items. "
         + "; ".join(r.words(min_n) for r in rows) + "."
     )
     return _figure(BRAND_PREFIX + brand, legend_y + 30, f"{brand} · last {trend_days} days", caption, parts)

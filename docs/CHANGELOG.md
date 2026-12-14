@@ -4,6 +4,12 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-13: A brand chart names the mixed mark only when it draws one (#367)
+
+- **Legend and caption**: `charts.brand_context_svg` lists the mixed key (an outlined square half filled) in a brand chart's legend, and "a half-filled square mixed" in its figcaption, only when the chart has a `conflicting` item. The negative, neutral and positive keys are unchanged; on a chart with no mixed mark the ring's key moves to the first column of the second legend line, and the legend keeps its three-per-line grid and the chart its height.
+- **Markup**: legend labels carry `class="dc-legend-label"`, so tests can read them.
+- **Posts**: no digest post is committed, so no committed chart block changes. D064 §4 carries a dated amendment.
+
 ### 2026-12-12: The digest check reports article text copied without quotation marks (#370, D070)
 
 - **`COPY`**: in every view, `digest_issue.py check` and the committed-post check in `tests/test_posts_frontmatter.py` report a run of 8 or more words of prose (`claims.COPY_MIN_WORDS`, the owner's threshold) that a window article's title, description, lede or excerpt, or a positive item's title, holds verbatim, with each source's citation key, field and URL. `check` lists each run under its sentence; the committed-post check lists each run. Runs from several sources that overlap are one finding.

@@ -4449,8 +4449,10 @@ and Plotly per post and switches theme with `html[data-theme]`.
    `currentColor`; fixed fills only for sentiment and ESG, each clearing 3:1 on both site
    backgrounds. Sentiment is told by shape as well as hue: negative a filled square, neutral a
    hollow square, positive a filled circle, mixed an outlined square half filled; a ring marks
-   this issue's items. The weekly chart sets the ESG part off from the rest of each bar with a gap
-   (the two fills are close in luminance), and outlines this issue's weeks with a dashed line. The
+   this issue's items. *(Amended 2026-12-13, #367: a brand chart's legend key and figcaption
+   phrase for mixed appear only when that chart draws a mixed mark.)* The weekly chart sets the
+   ESG part off from the rest of each bar with a gap (the two fills are close in luminance), and
+   outlines this issue's weeks with a dashed line. The
    `<title>` names each chart, and its figcaption is the one text that states every number (no
    `<desc>`), so a screen reader hears them once and a feed reader that drops SVG keeps them. Each
    chart is drawn on a 360-unit canvas shown at most 432px wide, so its text reads at phone width

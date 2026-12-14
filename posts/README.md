@@ -235,7 +235,8 @@ The blocks need no frontmatter switch and no image files: the publisher copies t
 Text, axes and outlines use `currentColor`, so the charts follow the site's light/dark toggle;
 `charts --preview <file.html>` shows them on both backgrounds and at a phone's width. Each has a
 title, and a caption that states its numbers in words, which is what a screen reader reads with
-it and what a feed reader that drops SVG shows.
+it and what a feed reader that drops SVG shows. A brand chart's legend and caption name the mixed
+mark (an item whose duplicate labels disagree on sentiment) only when that chart draws one (#367).
 
 ## Citations in a digest post
 
