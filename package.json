@@ -8,7 +8,7 @@
     "format:write": "prettier . --write"
   },
   "devDependencies": {
-    "@shopify/prettier-plugin-liquid": "1.11.4",
-    "prettier": "3.9.10"
+    "@shopify/prettier-plugin-liquid": "1.11.6",
+    "prettier": "3.10.1"
   }
 }

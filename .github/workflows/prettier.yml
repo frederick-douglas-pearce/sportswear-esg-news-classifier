@@ -51,8 +51,8 @@ jobs:
           cache: npm
 
       # Install from the lockfile, and pin the formatter to the EXACT versions
-      # the Pages site pins (prettier 3.9.10, @shopify/prettier-plugin-liquid
-      # 1.11.4 as of 2026-12-02). Caret ranges would let this gate drift a minor
+      # the Pages site pins (prettier 3.10.1, @shopify/prettier-plugin-liquid
+      # 1.11.6 as of 2026-12-14). Caret ranges would let this gate drift a minor
       # version ahead of or behind the site, which is the one way it can pass
       # here and still fail there — the failure mode it exists to prevent.
       #
