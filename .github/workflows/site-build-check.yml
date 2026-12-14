@@ -1,0 +1,193 @@
+name: Site build check
+
+# Builds the Pages site with this repo's posts copied in, then checks each post in the
+# built output (#342, D071). `jekyll build` exits 0 on a missing layout, unreadable
+# frontmatter or a skipped post, so the verdict is tooling/check-site-build.py's, read
+# off the built pages, not the build's exit status alone.
+#
+# Runs in two places:
+#   * on a pull request that touches a post or the publishing code (path-filtered, so
+#     it cannot be a required check: posts/README.md, owner setup step 6);
+#   * from pages-sync.yml, as the `build-check` job its `sync` job needs, so nothing
+#     is pushed unless the site built with the posts. What is built is the Pages repo's
+#     main as of this job's checkout; `sync` clones it again afterwards, so commits that
+#     land on Pages main in between (sibling publishers, the feed export) are pushed
+#     alongside posts that were never built with them (D071).
+#
+# It holds no write credential to the Pages repo, and must never gain one: no
+# `environment:`, no `secrets` (none declared under workflow_call; the caller passes
+# none either, pinned by TestGate), `contents: read`, no persisted checkout credential,
+# and the public Pages repo is checked out with no `token:` input (so with this job's
+# read-only GITHUB_TOKEN). tests/test_site_build_workflow.py pins all of this. What the
+# site's own code can reach when it runs here is D071's threat statement.
+#
+# No job-level `if:`: called from pages-sync, a skipped job would skip `sync` and the
+# run would end with nothing published and nothing failed. A run with no dated post
+# ends green at the detect step instead.
+#
+# The build mirrors the site's own recipe, by copy: the `build` job in the Pages repo's
+# .github/workflows/deploy.yml (Ruby 3.3, plain `bundle install --jobs 4`, imagemagick,
+# nbconvert, `JEKYLL_ENV=production bundle exec jekyll build`). The tripwire step fails
+# when that file no longer contains one of four strings (`ruby-version: "3.3"`,
+# `bundle install --jobs 4`, `bundle exec jekyll build`, `JEKYLL_ENV=production`); an
+# added flag or step there is not caught. Deliberate differences: `--future` (the check asks
+# whether a post renders, not whether its date has come), no purgecss (it rewrites CSS
+# only, and no post markup here uses a site class), Python 3.12 (pages-sync's interpreter,
+# on which the publisher and the checker run; the site builds with 3.13, and the tripwire
+# does not watch it) with no pip cache, no deploy.
+
+on:
+  pull_request:
+    paths:
+      - "posts/**"
+      - "tooling/publish-to-pages.py"
+      - "tooling/check-site-build.py"
+      - ".github/workflows/site-build-check.yml"
+      - ".github/workflows/pages-sync.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  PAGES_REPO: frederick-douglas-pearce/frederick-douglas-pearce.github.io
+  PAGES_BRANCH: main
+  # As in pages-sync.yml: the publisher's shared-namespace guard compares it with the
+  # repo named in past sync commits, so it must be this repo's own slug.
+  SOURCE_REPO: ${{ github.event.repository.name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    # The site's own build job's cap.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source (this repo)
+        uses: actions/checkout@v6
+        with:
+          path: source
+          persist-credentials: false
+
+      - name: Detect publishable posts
+        id: detect
+        working-directory: source
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          posts=(posts/[0-9][0-9][0-9][0-9]-*.md)
+          if [ ${#posts[@]} -eq 0 ]; then
+            echo "::notice::No date-prefixed posts under posts/ — nothing to build."
+            echo "found=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Found ${#posts[@]} post(s)."
+            echo "found=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # Public repo, no `token:`: the job's own GITHUB_TOKEN is read-only and is not
+      # persisted. Full history, because the publisher's namespace guard reads who last
+      # published each target (see pages-sync.yml).
+      - name: Checkout Pages repo
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ env.PAGES_REPO }}
+          ref: ${{ env.PAGES_BRANCH }}
+          path: pages
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Tripwire — the site's build recipe is the one mirrored here
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        run: |
+          set -euo pipefail
+          recipe=pages/.github/workflows/deploy.yml
+          for line in 'ruby-version: "3.3"' 'bundle install --jobs 4' 'bundle exec jekyll build' 'JEKYLL_ENV=production'; do
+            if ! grep -qF -- "${line}" "${recipe}"; then
+              echo "::error::The site's build recipe changed (${recipe} no longer holds '${line}'); update .github/workflows/site-build-check.yml to match."
+              exit 1
+            fi
+          done
+
+      - name: Set up Python
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        uses: actions/setup-python@v6
+        with:
+          # pages-sync's interpreter, so the publisher runs as it does there.
+          python-version: "3.12"
+
+      # The publisher with the same arguments and interpreter as pages-sync, so a
+      # namespace-guard refusal or an OG-card error shows here too. Nothing is
+      # committed or pushed.
+      - name: Copy the posts into the Pages checkout
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          posts=("${GITHUB_WORKSPACE}"/source/posts/[0-9][0-9][0-9][0-9]-*.md)
+          python3 source/tooling/publish-to-pages.py "${posts[@]}" \
+            --posts-dir pages/_posts \
+            --assets-dir pages/assets/img \
+            --source-repo "${SOURCE_REPO}"
+          git -C pages add _posts assets/img
+          {
+            echo "## Site build check — posts copied into the Pages checkout"
+            echo
+            echo '```'
+            git -C pages --no-pager diff --cached --stat || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Set up Ruby
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          working-directory: pages
+
+      - name: Install the site's dependencies
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        working-directory: pages
+        run: bundle install --jobs 4
+
+      - name: Build the site
+        id: build
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        working-directory: pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y imagemagick
+          pip3 install --upgrade nbconvert
+          export JEKYLL_ENV=production
+          if ! bundle exec jekyll build --future 2>&1 | tee "${RUNNER_TEMP}/build.log"; then
+            echo "::error::The Pages site did not build with this repo's posts in it."
+            # No `grep -q` at the end: under pipefail its early exit would SIGPIPE the
+            # grep before it and blame the site wrongly.
+            if ! grep -E "_posts/[0-9]{4}-[0-9]{2}-[0-9]{2}-" "${RUNNER_TEMP}/build.log" | grep -F -f <(ls "${GITHUB_WORKSPACE}/source/posts" | grep -E '^[0-9]{4}-.*\.md$') > /dev/null; then
+              echo "::error::No build-log line names one of this repo's posts: the site's own main may be broken. Check the Pages repo's latest Deploy site run."
+            fi
+            echo "::error::A pages-sync publish is recovered by a dispatch from main once this is fixed, never by a re-run (#320)."
+            exit 1
+          fi
+
+      - name: Check each post in the built site
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          posts=(source/posts/[0-9][0-9][0-9][0-9]-*.md)
+          python3 source/tooling/check-site-build.py "${posts[@]}" \
+            --site pages/_site \
+            --log "${RUNNER_TEMP}/build.log" \
+            --config pages/_config.yml
+
+      # Pull requests only, never from pages-sync: the built site, to look at a post at
+      # phone width without a local Ruby build (serve it with `python3 -m http.server`).
+      - name: Upload the built site
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: built-site
+          path: pages/_site
+          retention-days: 7

@@ -4461,7 +4461,8 @@ and Plotly per post and switches theme with `html[data-theme]`.
 
 **Consequences.** #360's prompt can emit the markers (grammar in `posts/README.md`); #361 reworks
 `claims.py` with no chart code inside it; the production build with the site's minifier and the
-feed reading are #342's. Brand-marker placement under the right heading is #360/#361's. The
+feed reading are #342's. *(Amended 2026-12-14, #342, D071: the production build is #342's; feed
+reading is a manual check in #314's acceptance list.)* Brand-marker placement under the right heading is #360/#361's. The
 committed-post check compares each block with what today's `charts.py` generates, so once a digest
 post is committed a change to the charts' output fails that check: such a change re-renders the
 committed posts' blocks (a post edit, republished) or versions the renderer, decided then. That
@@ -4563,6 +4564,8 @@ rule; its link items are moot under C1).
 **Consequences.** Once a v0.3.0 post is committed, a change to the generated Sources or brand-row
 output, like a chart change (D064), re-renders the committed posts' blocks or versions the renderer.
 #342's production build and feed reading must cover the raw-HTML tokens, headings and blocks.
+*(Amended 2026-12-14, #342, D071: the production build covers them; feed reading is a manual check
+in #314's acceptance list.)*
 
 ## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
 
@@ -4846,3 +4849,65 @@ text field (#369) adds a source kind.
   check decides whether the quote stands; the prompts quote excerpts only, so a run from a title,
   description or lede is rewritten or dropped. The report carries no "quotable" marker: the quote
   check is the one authority. The skill records the owner's ruling on each finding.
+
+## D071: A Post Is Built Into the Pages Site Before It Publishes, on the PR and in pages-sync (#342)
+
+**Date:** 2026-12-13. **Status:** accepted (architect pass at #342's plan; the owner approved fork
+B in one PR, `--future`, and #359's feed-reader and phone-width checks as manual; implemented with
+#342; amended 2026-12-14 on the architect's scope ruling at PR #379's code review round 1, owner
+approved).
+
+**Context.** Nothing built the Pages site with a post in it before `pages-sync` pushed it to the
+site's `main`, which three sibling publishers and the daily feed deploy share. `jekyll build` exits
+0 on a missing layout, an unresolved image, an unknown category and unreadable frontmatter, so a
+check that reads only its exit status catches little that #337 does not.
+
+**Decision.**
+1. A reusable workflow, `site-build-check.yml`, checks out the public Pages repo at `main` with no
+   `token:` input (the job's read-only `GITHUB_TOKEN`, not persisted), applies
+   `tooling/publish-to-pages.py` with `pages-sync`'s arguments and interpreter, mirrors the site's
+   `deploy.yml` build recipe (adding `--future`; omitting purgecss; Python 3.12, `pages-sync`'s
+   interpreter, on which the publisher and the checker run, not the site's 3.13, with no pip cache;
+   like the site, no `--strict_front_matter`), and runs `tooling/check-site-build.py` on the built output: each
+   post's page at its permalink with its title, its `og:image` equal to the post's `og_image` with a
+   file of that name in the built `assets/img/`, no build-log warning or error naming it, and on a
+   `digest` post the generated markup surviving the production build (asserted on elements, not
+   comments).
+2. It runs on pull requests (path-filtered) and as a `build-check` job in `pages-sync` that `sync`
+   needs, so nothing is pushed unless the site built with the posts. What is built is the Pages
+   repo's `main` as of `build-check`'s checkout; `sync` clones it again afterwards and may
+   reconcile onto later tips, so commits that land there in between (a sibling's post, the feed
+   export) are pushed alongside posts that were never built with them.
+3. It holds no write credential to the Pages repo: `contents: read`, no environment, no secrets
+   declared or passed, no persisted credential, no job-level `if:` on either job (a skip would skip
+   `sync` silently), no `continue-on-error`, and every gated step on the detect output; pinned by
+   tests. D051's `sync` steps are unchanged.
+4. The frontmatter contract refuses `"` in `title` and `description`: the site writes both into
+   meta tags unescaped, so a `"` would cut them short on the live page.
+
+**Threat statement (owner accepts the residual risk).** On a push or dispatch to `main`,
+`build-check` runs the Pages repo's Gemfile, `_plugins/` and `_config.yml` as they stand on Pages
+`main`, gems from rubygems, `ruby/setup-ruby@v1` (a major tag) and unpinned apt and pip installs, with the runner's sudo. Pages `main` is writable by the three
+sibling publishers' PATs and by this repo's feed export, so whoever holds one of those can run code
+here. That code can reach the job's read-only `GITHUB_TOKEN` and, through the runner, the Actions
+cache scope of this repo's `main`, which every workflow here that restores a cache reads: on
+`main`, and on pull requests through the default-branch fallback (today `ci.yml`, `monitoring.yml`
+and `prettier.yml`); it could poison a cache or make the check pass. It cannot reach `PAGES_SYNC_TOKEN`: that is an environment secret
+only `sync` names, and `sync` runs as a separate job that uses only `actions/checkout` and
+`actions/setup-python`, with no cache input and no `needs.build-check` reference (pinned by
+`TestGate.test_sync_restores_no_cache_and_reads_nothing_from_build_check`). A
+holder of a Pages-writing PAT already controls the site, so the new exposure is this repo's cache
+scope. Pinning actions to commits is a repo-wide question, not decided here.
+
+**Consequences.** A publish waits for a full site build. `build-check` adds failure causes outside
+this repo (the site's own `main` broken, a gem, apt or pip outage, the recipe tripwire, the
+timeout), which makes re-running an old failed publish likelier: a failed publish is recovered by a
+dispatch from `main`, never a re-run, and #320's guard now blocks #314 (owner, 2026-12-14). The
+tripwire fails when the site's `deploy.yml` no longer contains one of the recipe's four key
+strings; an added flag or step there is not caught. Feed-reader rendering and the phone-width look
+(#359's hand-off) are manual checks in #314's acceptance list; D064 and D065 are amended to match.
+A digest built once on a throwaway branch (draft PR #382) showed that the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source, and the checker asserts an `<svg>` in each figure without comparing its content. The post
+and its built page are a test fixture (`tests/fixtures/site_build/`). Whether the Atom feed keeps
+`viewBox` is checked on #314's built `feed.xml`.
+A URL shared with another series' post (same year and slug, different date) is not caught here
+(#380). Parsing and tripwire hardening that fails closed today is #381.

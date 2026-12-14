@@ -96,6 +96,10 @@ MathJax's in-browser typesetting: kramdown's `$$` math is a different thing, rep
 body by `scripts/digest_issue.py check` (#337) and, on committed digest posts, by
 `tests/test_posts_frontmatter.py` (#361); the launch post is not checked.
 
+**No `"` in `title` or `description` either** (#342, D071). The site writes both into meta tags
+unescaped (`content="{{ page.title }}"`), so a straight double quote would cut the tag short on the
+live page. Use curly quotes (“ ”) or none.
+
 **A `digest` post also carries its provenance** (#312, D053), required on `digest` posts only
 and refused on the `launch` post:
 
@@ -339,7 +343,8 @@ committed posts (#375).
 on committed digest posts against their committed packs, citations, quotes, brand sections and
 the code-written tail alike, and their charts' placement. The markup renders as written under the site's kramdown
 (2.5.2, kramdown-parser-gfm 1.1.0, GFM input): tokens, ids and the tag line's emphasis survive and
-nothing is read as a footnote, by a probe whose run is recorded on PR #371; a site build is #342.
+nothing is read as a footnote, by a probe whose run is recorded on PR #371; the production build
+checks them on every post PR and before every publish (The site build check, below).
 
 The render step also writes two HTML comments a post must not keep: `<!-- HEADLINE: … -->`, the
 model's working headline, and the `<!-- OWNER NOTE … -->` scaffold. `check` on a post and
@@ -385,7 +390,8 @@ copied byte-for-byte.
 digest's five `digest_*` provenance fields.
 
 **`pages-sync` publishes from `main` only.** A run from any other ref must be a `dry_run` dispatch,
-or its first step fails (`tests/test_pages_sync_guard.py`).
+or the first step of its `sync` job fails (`tests/test_pages_sync_guard.py`); that job runs after
+`build-check` (The site build check, below), and a failed `build-check` stops the run first.
 
 ### The shared-namespace guard
 
@@ -403,6 +409,66 @@ ignores them.
 **Reciprocity is partial.** `us-presidential-vote-analysis` and `claude-code-loop` carry this
 guard; `claude-code-sessions` does not, so a sessions sync can still overwrite anyone's. **Keep
 slugs distinct across all four series.**
+
+### The site build check
+
+Before a post reaches the site, the site is built with it (#342, D071).
+[`.github/workflows/site-build-check.yml`](../.github/workflows/site-build-check.yml) checks out
+the Pages repo's `main`, copies every dated post in with `tooling/publish-to-pages.py` (as
+`pages-sync` does, so a namespace-guard refusal shows up too), builds the site with the site's own
+recipe (Ruby 3.3, `bundle install --jobs 4`, `JEKYLL_ENV=production bundle exec jekyll build`),
+and runs `tooling/check-site-build.py` on the result.
+
+**It reads the built pages, not only the build's exit status**, because `jekyll build` exits 0 on
+a missing layout, frontmatter it cannot read and a post it skips. For each post it reports:
+
+- a build-log line that names the post and says warning, error or exception;
+- no page at the post's permalink (`/blog/:year/:title/`, read from the site's `_config.yml`), or a
+  page whose `twitter:title` is not the post's title;
+- an `og:image` that is not the post's `og_image`, or that image missing from the built
+  `assets/img/`;
+- on a `digest` post (by its kind tag): no chart figure, or a built page whose chart figures
+  (`<figure class="digest-figure" id="digest-chart-…">`, each with an `<svg>`), citation tokens and
+  anchors, brand headings, Sources entries or brand row differ from the source, or that holds
+  footnote markup. It compares elements, never comments: the production minifier may strip the
+  `<!-- digest-chart -->` markers.
+
+**It runs in two places.** On a pull request that touches a post or the publishing code, where it
+is path-filtered and so not a required check (owner setup, step 6); and inside `pages-sync`, as
+the `build-check` job that `sync` needs, so nothing is pushed unless the site built with the posts.
+A publish now waits for a full site build, and a dry-run dispatch runs it too. What is built is the
+Pages repo's `main` as of `build-check`'s checkout; `sync` clones it again afterwards, so commits
+that land there in between (a sibling's post, the feed export) are pushed alongside posts that were
+never built with them.
+
+**It holds no write credential to the Pages repo.** It names no environment and no secret, checks
+out the public Pages repo with no `token:` input (so with the job's read-only `GITHUB_TOKEN`),
+persists no credential, and has `contents: read` only (`tests/test_site_build_workflow.py`). On a
+publish it does run the Pages repo's Gemfile and plugins inside this repo's Actions; what that
+code can reach, and why the PAT is not among it, is D071's threat statement. Keep it that way: never add `secrets: inherit` to the
+`build-check` call, and never give either job an `if:` (a skipped `build-check` skips `sync` with
+nothing failed).
+
+**Deliberate differences from the site's build:** `--future`, so a post dated after the build is
+still built and checked (the check prints a notice; the site shows the post from its first build
+after its date); no purgecss (CSS only); Python 3.12, the interpreter `pages-sync`'s publisher and
+the checker run on, not the site's 3.13, and no pip cache. A tripwire step fails when the site's `deploy.yml` no
+longer contains one of the recipe's four key strings; update the workflow to match. An added flag
+or step there is not caught, and neither is the site's Python version.
+
+**What the production build does to a digest, observed.** A digest post generated from the test
+fixture was built once on a throwaway branch (draft PR #382, never merged): the production build removed every HTML comment, the chart markers included, and kept the figures, their SVGs, the citation tokens, brand headings, Sources entries and brand row. The SVG markup is not byte-identical to the source, and the checker asserts an `<svg>` in each figure without comparing its content. That post and its built page are
+`tests/fixtures/site_build/`, which `tests/test_check_site_build.py` checks the checker against.
+
+**Reading a failure.** The check step lists each failing post and why. A build that fails with no
+log line naming one of this repo's posts may be the site's own `main`: check the Pages repo's
+latest Deploy site run. On a pull request the built site is uploaded as the `built-site` artifact
+(7 days): unzip it and serve it with `python3 -m http.server` to look at a post, at phone width
+too. After a failed `pages-sync`, fix the cause and **dispatch the workflow from `main`; never
+re-run the failed run** (see below).
+
+There is no local equivalent of the workflow: it needs Ruby and the site's gems. To look at a built
+post, use the pull request's `built-site` artifact.
 
 ## Owner setup (one-time)
 
@@ -425,10 +491,12 @@ create it with no branch restriction.
 4. **Add `sportswear-sustainability-review` to `display_categories`** in the Pages repo's
    `_config.yml`, or the series' filter chip never appears.
 5. **Verify with a dry run** before the first real publish: Actions → Pages sync → Run workflow
-   from `main` with `dry_run` ticked. With no dated post it exits green at the `detect` step; with
-   one, it writes the diff to the job summary and exits before the push.
-6. **Do not make `og-card-guard` or `humanizer-guard` required status checks.** Both are
-   path-filtered, so a PR that touches no post would wait on them forever. The required check
+   from `main` with `dry_run` ticked. With no dated post both jobs exit green at their `detect`
+   steps; with one, `build-check` builds the site with the posts and checks them, then `sync` writes
+   the diff to the job summary and exits before the push. A failed `build-check` fails the run
+   before `sync` starts.
+6. **Do not make `og-card-guard`, `humanizer-guard` or `Site build check` required status
+   checks.** All three are path-filtered, so a PR that touches no post would wait on them forever. The required check
    stays `ci.yml`'s `test`, which runs the frontmatter contract on every PR.
 
 The token reaches three places: the preflight's presence check, the Pages clone, and the Publish
@@ -449,8 +517,12 @@ instead (#320 tracks a guard).
 
 The publishing tests (`tests/test_publish_to_pages.py`, `test_check_og_cards.py`,
 `test_check_humanizer_pass.py`, `test_posts_frontmatter.py`, `test_pages_sync_guard.py`,
-`test_publish_dry_run.py`) run under `uv run pytest` with the rest of the suite. The four ported
+`test_publish_dry_run.py`, `test_check_site_build.py`, `test_site_build_workflow.py`) run under
+`uv run pytest` with the rest of the suite. The four ported
 from claude-code-loop's stdlib `unittest` suite still run under bare `python3 -m unittest`, but
-`test_pages_sync_guard.py` and `test_publish_dry_run.py` need pytest and PyYAML. The publisher,
-guards and attestation grammar stay stdlib-only, so the guard workflows run them with no `uv sync`;
+`test_pages_sync_guard.py`, `test_publish_dry_run.py` and `test_site_build_workflow.py` need pytest
+and PyYAML, and `test_check_site_build.py` imports the digest test fixtures, so it needs the
+project's environment. The publisher,
+guards, site-build checker and attestation grammar stay stdlib-only, so the guard workflows and the
+site build check run them with no `uv sync`;
 the card renderer is run by hand with `uv run`.
