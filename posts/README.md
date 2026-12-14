@@ -404,6 +404,57 @@ ignores them.
 guard; `claude-code-sessions` does not, so a sessions sync can still overwrite anyone's. **Keep
 slugs distinct across all four series.**
 
+### The site build check
+
+Before a post reaches the site, the site is built with it (#342, D071).
+[`.github/workflows/site-build-check.yml`](../.github/workflows/site-build-check.yml) checks out
+the Pages repo's `main`, copies every dated post in with `tooling/publish-to-pages.py` (as
+`pages-sync` does, so a namespace-guard refusal shows up too), builds the site with the site's own
+recipe (Ruby 3.3, `bundle install --jobs 4`, `JEKYLL_ENV=production bundle exec jekyll build`),
+and runs `tooling/check-site-build.py` on the result.
+
+**It reads the built pages, not only the build's exit status**, because `jekyll build` exits 0 on
+a missing layout, frontmatter it cannot read and a post it skips. For each post it reports:
+
+- a build-log line that names the post and says warning, error or exception;
+- no page at the post's permalink (`/blog/:year/:title/`, read from the site's `_config.yml`), or a
+  page whose `twitter:title` is not the post's title;
+- an `og:image` that is not the post's `og_image`, or that image missing from the built
+  `assets/img/`;
+- on a `digest` post (by its kind tag): no chart figure, or a built page whose chart figures
+  (`<figure class="digest-figure" id="digest-chart-…">`, each with an `<svg>`), citation tokens and
+  anchors, brand headings, Sources entries or brand row differ from the source, or that holds
+  footnote markup. It compares elements, never comments: the production minifier may strip the
+  `<!-- digest-chart -->` markers.
+
+**It runs in two places.** On a pull request that touches a post or the publishing code, where it
+is path-filtered and so not a required check (owner setup, step 6); and inside `pages-sync`, as
+the `build-check` job that `sync` needs, so nothing is pushed unless the site builds with the posts
+at that moment. That adds about five minutes to a publish. A dry-run dispatch runs it too.
+
+**It holds no write credential to the Pages repo.** It names no environment and no secret, reads
+the public Pages repo with no token, persists no credential, and has `contents: read` only
+(`tests/test_site_build_workflow.py`). Keep it that way: never add `secrets: inherit` to the
+`build-check` call, and never give either job an `if:` (a skipped `build-check` skips `sync` with
+nothing failed).
+
+**Deliberate differences from the site's build:** `--future`, so a post dated after the build is
+still built and checked (the check prints a notice; the site shows the post from its first build
+after its date); no purgecss (CSS only). A tripwire step fails when the site's `deploy.yml` no
+longer holds the recipe's key lines; update the workflow to match.
+
+**Reading a failure.** The check step lists each failing post and why. A build that fails with no
+log line naming one of this repo's posts may be the site's own `main`: check the Pages repo's
+latest Deploy site run. On a pull request the built site is uploaded as the `built-site` artifact
+(7 days): unzip it and serve it with `python3 -m http.server` to look at a post, at phone width
+too. After a failed `pages-sync`, fix the cause and **dispatch the workflow from `main`; never
+re-run the failed run** (see below).
+
+There is no local run: it needs Ruby and the site's gems. To check by hand, build the site
+yourself with the post copied in, then run
+`python3 tooling/check-site-build.py posts/<post>.md --site <pages>/_site --log <build log>
+--config <pages>/_config.yml`.
+
 ## Owner setup (one-time)
 
 Do steps 1 to 3 **before merging the PR that adds this file**: merging touches `posts/`, which
@@ -449,8 +500,11 @@ instead (#320 tracks a guard).
 
 The publishing tests (`tests/test_publish_to_pages.py`, `test_check_og_cards.py`,
 `test_check_humanizer_pass.py`, `test_posts_frontmatter.py`, `test_pages_sync_guard.py`,
-`test_publish_dry_run.py`) run under `uv run pytest` with the rest of the suite. The four ported
+`test_publish_dry_run.py`, `test_check_site_build.py`, `test_site_build_workflow.py`) run under
+`uv run pytest` with the rest of the suite. The four ported
 from claude-code-loop's stdlib `unittest` suite still run under bare `python3 -m unittest`, but
-`test_pages_sync_guard.py` and `test_publish_dry_run.py` need pytest and PyYAML. The publisher,
-guards and attestation grammar stay stdlib-only, so the guard workflows run them with no `uv sync`;
+`test_pages_sync_guard.py`, `test_publish_dry_run.py`, `test_check_site_build.py` and
+`test_site_build_workflow.py` need pytest (and PyYAML, or the digest fixtures). The publisher,
+guards, site-build checker and attestation grammar stay stdlib-only, so the guard workflows and the
+site build check run them with no `uv sync`;
 the card renderer is run by hand with `uv run`.

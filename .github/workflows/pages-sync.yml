@@ -107,7 +107,18 @@ env:
   MAX_PUSH_ATTEMPTS: "5"
 
 jobs:
+  # Builds the Pages site with the posts in it and checks each post in the built
+  # output (#342, D071); `sync` needs it, so nothing is pushed unless the site builds.
+  # It is a separate job on purpose: it never enters the `pages-sync` environment and
+  # is passed no secrets, so the PAT cannot reach the site's build or its plugins.
+  # No `if:` here or on `sync`: a skipped build-check would skip `sync` silently. A run
+  # with no dated post ends green inside the called workflow's detect step. A failed
+  # build is recovered by a dispatch from main once fixed, never a re-run (#320).
+  build-check:
+    uses: ./.github/workflows/site-build-check.yml
+
   sync:
+    needs: build-check
     runs-on: ubuntu-latest
     environment: pages-sync
     steps:

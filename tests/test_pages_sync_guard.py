@@ -67,7 +67,9 @@ def _workflow() -> dict:
 
 def _steps() -> list[dict]:
     jobs = _workflow()["jobs"]
-    assert list(jobs) == ["sync"], f"expected one job named sync, got {list(jobs)}"
+    # `build-check` calls the site build check (#342, D071); tests/test_site_build_workflow.py
+    # pins its shape. `sync` is the only job with steps.
+    assert list(jobs) == ["build-check", "sync"], f"expected build-check and sync, got {list(jobs)}"
     return jobs["sync"]["steps"]
 
 

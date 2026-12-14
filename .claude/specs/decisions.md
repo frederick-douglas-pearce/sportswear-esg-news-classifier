@@ -4846,3 +4846,32 @@ text field (#369) adds a source kind.
   check decides whether the quote stands; the prompts quote excerpts only, so a run from a title,
   description or lede is rewritten or dropped. The report carries no "quotable" marker: the quote
   check is the one authority. The skill records the owner's ruling on each finding.
+
+## D071: A Post Is Built Into the Pages Site Before It Publishes, on the PR and in pages-sync (#342)
+
+**Date:** 2026-12-13. **Status:** accepted (architect pass at #342's plan; the owner approved fork
+B in one PR, `--future`, and #359's feed-reader and phone-width checks as manual; implemented with
+#342).
+
+**Context.** Nothing built the Pages site with a post in it before `pages-sync` pushed it to the
+site's `main`, which three sibling publishers and the daily feed deploy share. `jekyll build` exits
+0 on a missing layout, an unresolved image, an unknown category and unreadable frontmatter, so a
+check that reads only its exit status catches little that #337 does not.
+
+**Decision.**
+1. A reusable workflow, `site-build-check.yml`, checks out the public Pages repo at `main` with no
+   token, applies `tooling/publish-to-pages.py` as `pages-sync` does, mirrors the site's
+   `deploy.yml` build recipe (with `--future`, without `--strict_front_matter` or purgecss), and
+   runs `tooling/check-site-build.py` on the built output: each post's page at its permalink with
+   its title, its `og:image` resolving, no build warning naming it, and on a `digest` post the
+   generated markup surviving the production minifier (asserted on elements, not comments).
+2. It runs on pull requests (path-filtered) and as a `build-check` job in `pages-sync` that `sync`
+   needs, so nothing is pushed unless the site builds with the post at publish time.
+3. It holds no write credential: `contents: read`, no environment, no secrets, no persisted
+   credentials, no job-level `if:` on either job (a skip would skip `sync` silently); pinned by
+   tests. D051's `sync` steps are unchanged.
+
+**Consequences.** About five minutes more per publish; a post merged while the site's own `main` is
+broken stays unpublished until a dispatch from `main` (never a re-run, #320). A change to the site's
+build recipe is caught by a tripwire, not followed automatically. #359's feed-reader and phone-width
+checks are manual, in #314's checklist.
