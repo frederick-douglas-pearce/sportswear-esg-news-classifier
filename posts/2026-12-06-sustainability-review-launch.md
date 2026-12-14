@@ -43,17 +43,17 @@ Models read prose well and count badly, which is why code does the counting and 
 
 ## What you get every two weeks
 
-Each issue states its window and its funnel: how many articles mentioned a tracked brand, how many of those were judged to be about the brand's own business, and how many of those had ESG content. The last two give the fortnight's ESG share, so a quiet window shows up as a low share of the coverage rather than an empty page.
+Each issue opens with a headline and a short note from me, which also carries the fortnight's positive news. Below it, a funnel chart shows the two-week window in three bars with counts: articles that mentioned a tracked brand, articles about the brands, and articles about ESG topics. These counts are taken before near-duplicate stories are removed. A row of links then takes you to the brands in that issue.
 
-Then come the stories, grouped by ESG category, each linked to its source and described as what the source reported. There is a section of positive items, and a longer view over the last 90 days, shown as levels, with rows below a minimum of 5 items left out. The 90-day section is also where per-brand figures appear.
+The news itself is arranged by brand, because most readers look for one brand first. "What the news said" has a section for each brand that had ESG news in the window, in alphabetical order. Each section shows the brand's ESG categories and sentiment, then the news written as a short story. When several articles cover the same story, they are written up as one. Numbered citations point to a single Sources list at the end of the issue, so you can read the original for any claim.
 
-Every issue also carries its methods footer with the window, the sources and the prompt version.
+Each brand's section also has a chart of that brand's ESG items over the last 91 days (13 weeks), one mark per item, arranged by category. Sentiment shows in the shape of the mark as well as its color, and the items from this issue are ringed. Near the end, "The last 13 weeks" charts the weekly count of articles judged to be about the brands, across all brands, with the ESG part in color and near-duplicates removed. Every issue closes with its methods footer: the window, the counts, the sources, the prompt versions and the data pack hash.
 
 ## The limits
 
 **Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
 
-**The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Most brands will have too few labeled articles to say anything about, so brand-level figures appear only above a stated minimum n. When a window is thin, the issue says so and doesn't pad.
+**The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Each brand in an issue gets its counts shown, but over 91 days many brands have too few items to say anything about a trend. A category's trend is called only at 5 or more items, and below that the chart says "too few to call a trend". When a window is thin, the issue says so and doesn't pad.
 
 **Sentiment is a model's label, not a measurement.** It is a Claude model's reading of an article, on a three-point scale, about the brand's conduct as reported. Where I've ruled on an article, my ruling overrides the model's. "The pipeline labeled this negative" is a different statement from "this brand did something wrong."
 
@@ -78,6 +78,8 @@ An AI model labels the articles. An AI model drafts each issue's body from the p
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
 The first issue is coming soon.
+
+**Update (2026-12-14).** The format changed before the first issue shipped. Stories are now grouped by brand instead of by ESG category, the positive news moved into my opening note, each brand gets a chart over the last 91 days in place of a 90-day levels section, and the funnel is a chart. The section "What you get every two weeks" above now describes the format issues ship in.
 
 ---
 
