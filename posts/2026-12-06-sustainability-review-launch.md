@@ -23,7 +23,7 @@ The Sportswear Sustainability Review is the next step. Every two weeks it takes 
 
 This post explains how an issue is made, how to check one, and where the data has its limits.
 
-**Update (2026-12-14).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
+**Update (2026-12-15).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
 
 ## What it can and can't answer
 
