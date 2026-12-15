@@ -65,7 +65,7 @@ Each brand's section also has a chart of that brand's ESG items over the last 91
 
 ## How to check an issue
 
-Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post records the pack's hash. The counts and charts in an issue are computed by code from that file, any other figure is copied as the article's text in it gives it, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
+Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post records the pack's hash. The counts and charts in an issue are computed by code from that file. Any other figure is copied as the article's text in the pack gives it, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
 
 - [The series plan](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/ESG_DIGEST_SERIES.md)
 - [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest/v0.2.3), v0.2.3 at launch. Each issue's methods footer names the version that drafted it, and [the registry](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/prompts/digest/registry.json) names the current one.
@@ -75,7 +75,7 @@ If you find an error, open an issue. Corrections are welcome.
 
 ## How it's made, and who stands behind it
 
-An AI model labels the articles. An AI model drafts each issue's headline and news sections from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
+AI models label the articles and draft each issue's headline and news sections from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
