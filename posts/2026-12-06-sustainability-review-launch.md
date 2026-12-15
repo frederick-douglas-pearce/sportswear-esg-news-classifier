@@ -13,8 +13,6 @@ humanizer_pass: v3.0.0
 claims_verified: 2026-12-07
 ---
 
-**Update (2026-12-14).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
-
 I've always felt most at home outdoors, and growing up in the Pacific Northwest, I know what a big part the sportswear industry plays in the region's economy. Nike was founded in Oregon, and Columbia Sportswear (Portland) and Brooks Running (Seattle) are based here too. Those companies also depend on the places their gear gets used, so I wanted to know what they were doing to protect those places, and what the news said when they fell short.
 
 So in December 2025 I started a project that collects news articles about 50 sportswear and outdoor brands and labels them by ESG topic. ESG stands for environmental, social and governance, the three areas investors and analysts use to judge a company's sustainability, meaning how it affects the world beyond its balance sheet now, and in the future. Environmental covers things like emissions, waste and materials. Social covers workers, communities and diversity. Governance covers how the company is run, from its board to how openly it reports and how it sources. I added a fourth category, digital, for technology and data stories such as a customer data breach or an AI tool for tracing the supply chain.
@@ -25,9 +23,11 @@ The Sportswear Sustainability Review is the next step. Every two weeks it takes 
 
 This post explains how an issue is made, how to check one, and where the data has its limits.
 
+**Update (2026-12-14).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
+
 ## What it can and can't answer
 
-Out of all the news articles collected about these brands, how many concern environmental, social, governance or digital issues, and how was it covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports.
+Out of all the news articles collected about these brands, how many report on environmental, social, governance or digital issues, and how were they covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports.
 
 ## What the pipeline does
 
@@ -38,7 +38,7 @@ The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and supporting excerpts.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs using similarity alone, which caught about 92% of true duplicates. The label check gives up some of that catch to avoid wrong merges, because two write-ups of the same story often get slightly different labels. On the 128 of those pairs whose articles are both still labeled, the dedup with the label check catches about two thirds of the true duplicates, and about six in seven of the pairs it merges are true duplicates. Its more common error is letting a duplicate through, which counts one story more than once.
 5. **Build a data pack.** Code counts everything and writes one JSON file per issue. The same database state gives the same bytes and the same content hash.
-6. **Draft.** A pinned model with a versioned prompt writes a headline and each brand's news from the articles in the pack. It isn't given the pipeline's counts and never computes one. Code writes the pipeline's counts, the charts and the Sources list, and I write the opening note.
+6. **Draft.** A pinned model with a versioned prompt writes a headline and each brand's news from the articles in the pack. It isn't given the pipeline's counts and never computes them. Code writes the pipeline's counts, the charts and the Sources list, and I write the opening note.
 7. **Check.** I check every claim and quote against the pack before anything ships.
 
 Models read prose well and count badly, which is why code does all the counting and the model writes no counts of its own.
@@ -47,7 +47,7 @@ Models read prose well and count badly, which is why code does all the counting 
 
 Each issue opens with a headline and a short note from me that points out the positive news. Below it, a funnel chart shows the two-week window in three bars with counts: articles that mentioned a tracked brand, the ones the pipeline judged to be about the brands themselves, and the ones about ESG topics. These counts are taken before near-duplicate stories are removed. A row of links then takes you to the brands in that issue.
 
-The news itself is arranged by brand, because most readers look for one brand first. "What the news said" has a section for each brand that had ESG news in the window, in alphabetical order. Each section shows the brand's ESG categories and sentiment, then that brand's news. Near-duplicates are already removed (step 4), and articles the pipeline matches as covering the same story are written up together. Numbered citations point to a single Sources list after the brand sections, so you can read the original for any claim.
+The news itself is arranged by brand, because most readers come looking for particular brands. "What the news said" has a section for each brand that had ESG news in the window, in alphabetical order. Each section shows the brand's ESG categories and sentiment, then that brand's news. Near-duplicates are already removed (step 4), and articles the pipeline matches as covering the same story are written up together. Numbered citations point to a single Sources list after the brand sections, so you can read the original for any claim.
 
 Each brand's section also has a chart of that brand's ESG items over the last 91 days (13 weeks): one mark per article and ESG category, so an article about two categories shows twice, arranged by category. Sentiment shows in the shape of the mark as well as its color, and the items from this issue are ringed. Near the end, "The last 13 weeks" charts the weekly count of articles about the brands themselves, across all brands, with the ESG part in color and near-duplicates removed. Every issue closes with its methods footer: the window, the counts, where the articles came from, the prompt versions and the data pack hash.
 
