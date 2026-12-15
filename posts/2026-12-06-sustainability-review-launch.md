@@ -10,7 +10,7 @@ og_card_source: posts/images/sustainability-review-launch/og-card.png
 featured: false
 enable_math: false
 humanizer_pass: v3.0.0
-claims_verified: 2026-12-07
+claims_verified: 2026-12-15
 ---
 
 I've always felt most at home outdoors, and growing up in the Pacific Northwest, I know what a big part the sportswear industry plays in the region's economy. Nike was founded in Oregon, and Columbia Sportswear (Portland) and Brooks Running (Seattle) are based here too. Those companies also depend on the places their gear gets used, so I wanted to know what they were doing to protect those places, and what the news said when they fell short.
