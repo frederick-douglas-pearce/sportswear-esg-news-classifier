@@ -13,6 +13,8 @@ humanizer_pass: v3.0.0
 claims_verified: 2026-12-07
 ---
 
+**Update (2026-12-14).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
+
 I've always felt most at home outdoors, and growing up in the Pacific Northwest, I know what a big part the sportswear industry plays in the region's economy. Nike was founded in Oregon, and Columbia Sportswear (Portland) and Brooks Running (Seattle) are based here too. Those companies also depend on the places their gear gets used, so I wanted to know what they were doing to protect those places, and what the news said when they fell short.
 
 So in December 2025 I started a project that collects news articles about 50 sportswear and outdoor brands and labels them by ESG topic. ESG stands for environmental, social and governance, the three areas investors and analysts use to judge a company's sustainability, meaning how it affects the world beyond its balance sheet now, and in the future. Environmental covers things like emissions, waste and materials. Social covers workers, communities and diversity. Governance covers how the company is run, from its board to how openly it reports and how it sources. I added a fourth category, digital, for technology and data stories such as a customer data breach or an AI tool for tracing the supply chain.
@@ -36,34 +38,34 @@ The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and supporting excerpts.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs using similarity alone, which caught about 92% of true duplicates. The label check gives up some of that catch to avoid wrong merges, because two write-ups of the same story often get slightly different labels. On the 128 of those pairs whose articles are both still labeled, the dedup with the label check catches about two thirds of the true duplicates, and about six in seven of the pairs it merges are true duplicates. Its more common error is letting a duplicate through, which counts one story more than once.
 5. **Build a data pack.** Code counts everything and writes one JSON file per issue. The same database state gives the same bytes and the same content hash.
-6. **Draft.** A pinned model with a versioned prompt writes the issue from the pack. It receives the numbers and never computes them.
+6. **Draft.** A pinned model with a versioned prompt writes a headline and each brand's news from the articles in the pack. It isn't given the pipeline's counts and never computes one. Code writes every count, the charts and the Sources list, and I write the opening note.
 7. **Check.** I check every claim and quote against the pack before anything ships.
 
-Models read prose well and count badly, which is why code does the counting and the model only writes up numbers it was handed.
+Models read prose well and count badly, which is why code does all the counting and the model writes no counts of its own.
 
 ## What you get every two weeks
 
-Each issue opens with a headline and a short note from me, which also carries the fortnight's positive news. Below it, a funnel chart shows the two-week window in three bars with counts: articles that mentioned a tracked brand, articles about the brands, and articles about ESG topics. These counts are taken before near-duplicate stories are removed. A row of links then takes you to the brands in that issue.
+Each issue opens with a headline and a short note from me that points out the positive news. Below it, a funnel chart shows the two-week window in three bars with counts: articles that mentioned a tracked brand, the ones about the brands themselves once step 2 has screened out the rest, and the ones about ESG topics. These counts are taken before near-duplicate stories are removed. A row of links then takes you to the brands in that issue.
 
-The news itself is arranged by brand, because most readers look for one brand first. "What the news said" has a section for each brand that had ESG news in the window, in alphabetical order. Each section shows the brand's ESG categories and sentiment, then the news written as a short story. When several articles cover the same story, they are written up as one. Numbered citations point to a single Sources list at the end of the issue, so you can read the original for any claim.
+The news itself is arranged by brand, because most readers look for one brand first. "What the news said" has a section for each brand that had ESG news in the window, in alphabetical order. Each section shows the brand's ESG categories and sentiment, then that brand's news in a paragraph or two. Near-duplicates are already removed (step 4), and articles the pipeline matches as covering the same story are written up together. Numbered citations point to a single Sources list after the brand sections, so you can read the original for any claim.
 
-Each brand's section also has a chart of that brand's ESG items over the last 91 days (13 weeks), one mark per item, arranged by category. Sentiment shows in the shape of the mark as well as its color, and the items from this issue are ringed. Near the end, "The last 13 weeks" charts the weekly count of articles judged to be about the brands, across all brands, with the ESG part in color and near-duplicates removed. Every issue closes with its methods footer: the window, the counts, the sources, the prompt versions and the data pack hash.
+Each brand's section also has a chart of that brand's ESG items over the last 91 days (13 weeks): one mark per article and ESG category, so an article about two categories shows twice, arranged by category. Sentiment shows in the shape of the mark as well as its color, and the items from this issue are ringed. Near the end, "The last 13 weeks" charts the weekly count of articles about the brands themselves, across all brands, with the ESG part in color and near-duplicates removed. Every issue closes with its methods footer: the window, the counts, where the articles came from, the prompt versions and the data pack hash.
 
 ## The limits
 
 **Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
 
-**The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Each brand in an issue gets its counts shown, but over 91 days many brands have too few items to say anything about a trend. A category's trend is called only at 5 or more items, and below that the chart says "too few to call a trend". When a window is thin, the issue says so and doesn't pad.
+**The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Each brand in an issue gets its counts shown, but over 91 days many brands have few items. Where a category has fewer than 5, the caption under the brand's chart says "too few to call a trend." At 5 or more it gives the counts, and the issue never describes a brand's trend in words. When a window is thin, the counts show it, and the issue doesn't pad.
 
-**Sentiment is a model's label, not a measurement.** It is a Claude model's reading of an article, on a three-point scale, about the brand's conduct as reported. Where I've ruled on an article, my ruling overrides the model's. "The pipeline labeled this negative" is a different statement from "this brand did something wrong."
+**Sentiment is a model's label, not a measurement.** It is a Claude model's reading of an article, on a three-point scale, about the brand's conduct as reported. When an article carries two different sentiments for the same brand and category, the issue shows it as mixed. Where I've ruled on an article, my ruling overrides the model's. "The pipeline labeled this negative" is a different statement from "this brand did something wrong."
 
-**The ESG share measures coverage, not effort.** Negative coverage raises it. A large brand's product and financial news dwarfs its ESG news whatever it does.
+**ESG counts measure coverage, not effort.** Negative coverage raises them. A large brand's product and financial news dwarfs its ESG news whatever it does.
 
 **Labels change.** I've corrected and relabeled the set as the prompt improved. Each pack records which prompt versions produced its labels.
 
 ## How to check an issue
 
-Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post records the pack's hash. Every number in an issue is a field in that file, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
+Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post records the pack's hash. Every number in an issue is computed by code from that file, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
 
 - [The series plan](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/ESG_DIGEST_SERIES.md)
 - [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest/v0.2.3), v0.2.3 at launch. Each issue's methods footer names the version that drafted it, and [the registry](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/prompts/digest/registry.json) names the current one.
@@ -73,13 +75,11 @@ If you find an error, open an issue. Corrections are welcome.
 
 ## How it's made, and who stands behind it
 
-An AI model labels the articles. An AI model drafts each issue's body from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
+An AI model labels the articles. An AI model drafts each issue's headline and news sections from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
 The first issue is coming soon.
-
-**Update (2026-12-14).** The format changed before the first issue shipped. Stories are now grouped by brand instead of by ESG category, the positive news moved into my opening note, each brand gets a chart over the last 91 days in place of a 90-day levels section, and the funnel is a chart. The section "What you get every two weeks" above now describes the format issues ship in.
 
 ---
 
