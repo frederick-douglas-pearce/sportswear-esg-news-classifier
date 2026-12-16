@@ -1,12 +1,16 @@
 """The scraper's brand test, which now fails a scrape (#227, D044), and leaves out a cookie notice
 (#273, D047)."""
 
+import re
+
 import pytest
 
 from src.data_collection.api_client import NewsDataClient
 from src.data_collection.brand_match import (
     BRAND_PATTERNS,
     CONSENT_NOTICE_MARKERS,
+    brand_mentions,
+    brand_span,
     brands_in_article_text,
     brands_in_text,
     is_consent_notice_paragraph,
@@ -20,6 +24,14 @@ EXTRACTORS = [
     pytest.param(lambda text: NewsDataClient._extract_brands(None, text), id="newsdata"),
     pytest.param(lambda text: GDELTClient._extract_brands(None, text), id="gdelt"),
 ]
+
+
+# Brands whose lowercase name is an English phrase, not a mention (D073, amending D044): their
+# patterns reject the lowercase name although the collection extractors, which lowercase the text,
+# extract it. Only the lowercase form is exempt from the agreement tests below.
+LOWERCASE_NOT_A_MENTION = {
+    "On Running": '"on running" is a phrase ("pass on running for president", #287)',
+}
 
 
 # The scraper's test and the pattern matcher must both be at least as wide as collection on text
@@ -36,9 +48,12 @@ BRAND_TESTS = [
 def test_matches_whatever_collection_extracted(extract, brand, brand_test):
     """Differential: every brand a collection extractor finds in a text, the brand test under test
     finds in the same text. The gate skips an article whose content names none of its extracted
-    brands, so a narrower test would skip an article that names its own brand."""
-    for text in (f"Report: {brand} said", f"report: {brand.lower()} said",
-                 f"REPORT: {brand.upper()} SAID", f"{brand}'s results"):
+    brands, so a narrower test would skip an article that names its own brand. A brand in
+    LOWERCASE_NOT_A_MENTION is not checked on its lowercase name."""
+    texts = [f"Report: {brand} said", f"REPORT: {brand.upper()} SAID", f"{brand}'s results"]
+    if brand not in LOWERCASE_NOT_A_MENTION:
+        texts.append(f"report: {brand.lower()} said")
+    for text in texts:
         extracted = extract(text)
         assert brand in extracted
         assert set(extracted) <= set(brand_test(text, BRANDS))
@@ -49,10 +64,21 @@ def test_matches_whatever_collection_extracted(extract, brand, brand_test):
 def test_never_narrower_than_collection_extraction(brand, brand_test):
     """Collection extracts a brand by its name, case-insensitively, at word boundaries
     (api_client._extract_brands). Text containing that string must pass, or the gate would skip
-    an article that names its own brand."""
+    an article that names its own brand. A brand in LOWERCASE_NOT_A_MENTION is not checked on its
+    lowercase name."""
     assert brand_test(f"Report: {brand} said", [brand]) == [brand]
-    assert brand_test(f"report: {brand.lower()} said", [brand]) == [brand]
+    if brand not in LOWERCASE_NOT_A_MENTION:
+        assert brand_test(f"report: {brand.lower()} said", [brand]) == [brand]
     assert brand_test(f"REPORT: {brand.upper()} SAID", [brand]) == [brand]
+
+
+@pytest.mark.parametrize("brand", sorted(LOWERCASE_NOT_A_MENTION))
+def test_exempt_brands_are_tracked_and_reject_their_lowercase_name(brand):
+    """The exemption list stays current: each entry is a tracked brand whose lowercase name the
+    patterns reject. An entry whose patterns come to accept the lowercase name again fails here, so
+    it is taken off the list rather than left exempting nothing."""
+    assert brand in BRANDS
+    assert brands_in_text(f"report: {brand.lower()} said", [brand]) == []
 
 
 def test_every_tracked_brand_has_patterns():
@@ -90,6 +116,78 @@ def test_known_forms(text, brand):
 )
 def test_no_match(text, brand):
     assert brands_in_text(text, [brand]) == []
+
+
+# #397: Li-Ning needs a separator, or the run-together form in its own casing; On Running's "On"
+# keeps its casing (or all caps) while the word after it takes any case. The cases pin both halves:
+# a pattern case-sensitive throughout would reject "On CLOUD", and one ignoring case throughout would
+# accept "oN Cloud" and "on Running Iron Ranch".
+BRAND_FORMS = [
+    ("Li Ning reported results", "Li-Ning"),
+    ("Li-Ning reported results", "Li-Ning"),
+    ("LI-NING reported results", "Li-Ning"),
+    ("li-ning sneakers", "Li-Ning"),
+    ("LI NING results", "Li-Ning"),
+    ("Li\u00a0Ning results", "Li-Ning"),
+    ("Li  Ning results", "Li-Ning"),
+    ("LiNing badminton rackets", "Li-Ning"),
+    ("On Cloud 6 review", "On Running"),
+    ("On Running raised guidance", "On Running"),
+    ("On Holding AG results", "On Running"),
+    ("On running shoes sale: Cloudrunner 2", "On Running"),
+    ("ON RUNNING RAISES GUIDANCE", "On Running"),
+    ("On CLOUD 6", "On Running"),
+    ("On HOLDING results", "On Running"),
+]
+
+ORDINARY_ENGLISH = [
+    ("Candidates already lining up for Houston mayor race", "Li-Ning"),
+    ("Lining up for tickets", "Li-Ning"),
+    ("The crew is relining the pipe", "Li-Ning"),
+    ("LINING UP FOR THE PARADE", "Li-Ning"),
+    ("A liNing typo", "Li-Ning"),
+    ("Kazakhstan and AWS to strengthen cooperation on cloud infrastructure", "On Running"),
+    ("He will pass on running for president", "On Running"),
+    ("A vote on holding rates", "On Running"),
+    ("Mining on Running Iron Ranch", "On Running"),
+    ("Focus on Running the Ball", "On Running"),
+    ("oN Cloud nine", "On Running"),
+]
+
+
+@pytest.mark.parametrize("text, brand", BRAND_FORMS)
+def test_brand_forms_match(text, brand):
+    assert brands_in_text(text, [brand]) == [brand]
+
+
+@pytest.mark.parametrize("text, brand", ORDINARY_ENGLISH)
+def test_ordinary_english_does_not_match(text, brand):
+    assert brands_in_text(text, [brand]) == []
+
+
+@pytest.mark.parametrize("text, brand", BRAND_FORMS + ORDINARY_ENGLISH)
+def test_span_and_mentions_agree(text, brand):
+    """brand_span and brand_mentions read the same patterns, so they agree on every case."""
+    span = brand_span(text, brand)
+    mentions = brand_mentions(text, brand)
+    assert (span is None) == (mentions == [])
+    if span is not None:
+        assert span in {text[a:b] for a, b in mentions}
+
+
+@pytest.mark.parametrize("text, brand", BRAND_FORMS + ORDINARY_ENGLISH)
+def test_patterns_mean_the_same_joined(text, brand):
+    """Each pattern scopes its own case-sensitive part, so a brand's patterns joined into one
+    alternation under re.IGNORECASE decide as brand_span does (a title matcher may join them, #390)."""
+    joined = re.search("|".join(BRAND_PATTERNS[brand]), text, re.IGNORECASE)
+    assert (joined is not None) == (brand_span(text, brand) is not None)
+
+
+def test_accepted_residual_sentence_initial_on():
+    """Accepted residual (D073): a sentence-initial or title-case "On Running/Cloud/Holding" still
+    matches. A change here is a decision, not a fix."""
+    assert brands_in_text("On running days I rest.", ["On Running"]) == ["On Running"]
+    assert brands_in_text("Amazon Doubles Down On Cloud", ["On Running"]) == ["On Running"]
 
 
 def test_returns_found_brands_in_given_order():

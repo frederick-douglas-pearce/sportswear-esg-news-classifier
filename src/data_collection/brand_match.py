@@ -10,7 +10,9 @@ D047), since a page whose text is only that notice carries nothing to label the 
 A brand's patterns must match at least what collection-time extraction matched: the brand name
 itself, case-insensitively, at word boundaries (``api_client._extract_brands``). Otherwise an
 article's own brand string could fail the check. ``tests/test_brand_match.py`` checks this for every
-brand in ``BRANDS``.
+brand in ``BRANDS``, with one exception (D073, amending D044): On Running's lowercase name, "on
+running", is an English phrase and not a mention, so its patterns reject it although collection
+extracts it.
 """
 
 import re
@@ -33,7 +35,8 @@ _PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
 _HYPHEN = "[-‐‑–]"
 
 # Canonical brand name -> regex patterns, matched case-insensitively. A brand not listed matches
-# its own name at word boundaries.
+# its own name at word boundaries. A pattern that needs a case-sensitive part scopes it inside the
+# pattern with ``(?-i:...)``, so each pattern means the same alone or joined into one alternation.
 BRAND_PATTERNS: dict[str, list[str]] = {
     "Nike": [r"\bNike\b"],
     "Adidas": [r"\bAdidas\b"],
@@ -54,7 +57,9 @@ BRAND_PATTERNS: dict[str, list[str]] = {
     "Mammut": [r"\bMammut\b"],
     "Umbro": [r"\bUmbro\b"],
     "Anta": [r"\bAnta\s+Sports\b", r"\bAnta\b"],
-    "Li-Ning": [rf"\bLi{_HYPHEN}Ning\b", r"\bLi\s*Ning\b"],
+    # A separator, or the run-together form in its own casing: "lining" is not the brand (#397).
+    # The personal name "Li Ning" still matches.
+    "Li-Ning": [rf"\bLi{_HYPHEN}Ning\b", r"\bLi\s+Ning\b", r"\b(?-i:LiNing)\b"],
     "Brooks Running": [r"\bBrooks\s+Running\b", r"\bBrooks\b"],
     "Decathlon": [r"\bDecathlon\b"],
     "Deckers": [r"\bDeckers\b"],
@@ -67,7 +72,14 @@ BRAND_PATTERNS: dict[str, list[str]] = {
     "Merrell": [r"\bMerrell\b"],
     "Timberland": [r"\bTimberland\b"],
     "Spyder": [r"\bSpyder\b"],
-    "On Running": [r"\bOn\s+Running\b", r"\bOn\s+Cloud\b", r"\bOn\s+Holding\b"],
+    # "On" in the brand's casing or all caps; the word after it in any case. Lowercase "on running",
+    # "on cloud" and "on holding" are English phrases (#287, #397). Still matched, and accepted: a
+    # sentence-initial, all-caps or title-case phrase ("On running days", "Doubles Down On Cloud").
+    "On Running": [
+        r"\b(?-i:On|ON)\s+Running\b",
+        r"\b(?-i:On|ON)\s+Cloud\b",
+        r"\b(?-i:On|ON)\s+Holding\b",
+    ],
     "Allbirds": [r"\bAllbirds\b"],
     "Gymshark": [r"\bGymshark\b"],
     "Everlast": [r"\bEverlast\b"],
