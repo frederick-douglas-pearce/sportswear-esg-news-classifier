@@ -4981,14 +4981,13 @@ brand name in lowercased text, so they extract "on running".
    run-together `LiNing`.
 2. D044 §2's invariant is restated: the brand test is never narrower than collection extraction,
    except for listed brands whose first word counts only in the brand's casing or all caps (On
-   Running: "on running", "on Running", "oN Cloud" are rejected, though collection extracts them).
+   Running: "on running" and "on Running" are rejected, though collection extracts them).
    The list (`FIRST_WORD_CASED`) lives in `tests/test_brand_match.py` with each brand's reason; the
    agreement tests skip only the lowercase sample for listed brands and check every other sample form
    for every brand, and tests assert that each listed brand is in `BRANDS`, that its patterns reject
    the first word lowercased or mixed case, and that collection still extracts the lowercase name.
 3. The collection extractors are unchanged (fork B rejected): calling `brand_match` from them would
-   widen NewsData extraction for every brand whose patterns are wider than its name (bare `Columbia`,
-   `Brooks`, `Altra`; `North Face` without "The"; `Arcteryx`, `UnderArmour`, `361°`) and change the
+   widen NewsData extraction wherever a brand's patterns are wider than its name, and change the
    collector's keep/drop; special-casing On in both duplicates the
    rule in a client #393 deletes. `src/fp1_nb/feature_transformer.py`'s extractor feeds the served
    FP model's features and does not change.

@@ -11,7 +11,7 @@ A brand's patterns must match at least what collection-time extraction matched: 
 itself, case-insensitively, at word boundaries (``api_client._extract_brands``). Otherwise an
 article's own brand string could fail the check. ``tests/test_brand_match.py`` checks this for every
 brand in ``BRANDS``, with one exception (D073, amending D044): On Running counts only with "On"
-written "On" or "ON". In any other casing ("on running", "on Running", "oN Cloud") it is an English
+written "On" or "ON". In any other casing ("on running", "on Running") it is an English
 phrase, not a mention, so its patterns reject it although collection extracts it.
 """
 
