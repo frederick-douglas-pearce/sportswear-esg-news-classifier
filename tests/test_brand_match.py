@@ -26,12 +26,33 @@ EXTRACTORS = [
 ]
 
 
-# Brands whose lowercase name is an English phrase, not a mention (D073, amending D044): their
-# patterns reject the lowercase name although the collection extractors, which lowercase the text,
-# extract it. Only the lowercase form is exempt from the agreement tests below.
-LOWERCASE_NOT_A_MENTION = {
-    "On Running": '"on running" is a phrase ("pass on running for president", #287)',
+# Brands whose first word counts only in the brand's casing or all caps (D073, amending D044): with
+# that word in any other casing the name is an English phrase, not a mention, and the patterns
+# reject it, although the collection extractors, which lowercase the text, extract it. For these
+# brands the agreement tests below check every sample form except the lowercase one.
+FIRST_WORD_CASED = {
+    "On Running": '"on running" is a phrase ("82 per cent spent on running the Government", #287)',
 }
+
+
+def _agreement_texts(brand):
+    """The texts the agreement tests check a brand on: its name as written, all caps and possessive,
+    and lowercase unless the brand is in FIRST_WORD_CASED."""
+    texts = [f"Report: {brand} said", f"REPORT: {brand.upper()} SAID", f"{brand}'s results"]
+    if brand not in FIRST_WORD_CASED:
+        texts.append(f"report: {brand.lower()} said")
+    return texts
+
+
+@pytest.mark.parametrize("brand", BRANDS)
+def test_agreement_texts_exempt_only_the_lowercase_name_of_listed_brands(brand):
+    """The exemption's scope: every brand is checked as written, all caps and possessive, and every
+    brand not in FIRST_WORD_CASED is also checked lowercase."""
+    texts = _agreement_texts(brand)
+    assert f"Report: {brand} said" in texts
+    assert f"REPORT: {brand.upper()} SAID" in texts
+    assert f"{brand}'s results" in texts
+    assert (f"report: {brand.lower()} said" in texts) == (brand not in FIRST_WORD_CASED)
 
 
 # The scraper's test and the pattern matcher must both be at least as wide as collection on text
@@ -48,12 +69,9 @@ BRAND_TESTS = [
 def test_matches_whatever_collection_extracted(extract, brand, brand_test):
     """Differential: every brand a collection extractor finds in a text, the brand test under test
     finds in the same text. The gate skips an article whose content names none of its extracted
-    brands, so a narrower test would skip an article that names its own brand. A brand in
-    LOWERCASE_NOT_A_MENTION is not checked on its lowercase name."""
-    texts = [f"Report: {brand} said", f"REPORT: {brand.upper()} SAID", f"{brand}'s results"]
-    if brand not in LOWERCASE_NOT_A_MENTION:
-        texts.append(f"report: {brand.lower()} said")
-    for text in texts:
+    brands, so a narrower test would skip an article that names its own brand. The texts are
+    _agreement_texts'."""
+    for text in _agreement_texts(brand):
         extracted = extract(text)
         assert brand in extracted
         assert set(extracted) <= set(brand_test(text, BRANDS))
@@ -64,21 +82,31 @@ def test_matches_whatever_collection_extracted(extract, brand, brand_test):
 def test_never_narrower_than_collection_extraction(brand, brand_test):
     """Collection extracts a brand by its name, case-insensitively, at word boundaries
     (api_client._extract_brands). Text containing that string must pass, or the gate would skip
-    an article that names its own brand. A brand in LOWERCASE_NOT_A_MENTION is not checked on its
-    lowercase name."""
-    assert brand_test(f"Report: {brand} said", [brand]) == [brand]
-    if brand not in LOWERCASE_NOT_A_MENTION:
-        assert brand_test(f"report: {brand.lower()} said", [brand]) == [brand]
-    assert brand_test(f"REPORT: {brand.upper()} SAID", [brand]) == [brand]
+    an article that names its own brand. The texts are _agreement_texts'."""
+    for text in _agreement_texts(brand):
+        assert brand_test(text, [brand]) == [brand]
 
 
-@pytest.mark.parametrize("brand", sorted(LOWERCASE_NOT_A_MENTION))
-def test_exempt_brands_are_tracked_and_reject_their_lowercase_name(brand):
-    """The exemption list stays current: each entry is a tracked brand whose lowercase name the
-    patterns reject. An entry whose patterns come to accept the lowercase name again fails here, so
-    it is taken off the list rather than left exempting nothing."""
+@pytest.mark.parametrize("brand", sorted(FIRST_WORD_CASED))
+def test_listed_brands_are_tracked_and_reject_their_first_word_in_other_casings(brand):
+    """The exemption list stays current: each entry is a tracked brand, and with its first word
+    lowercased or mixed case the patterns reject it. An entry whose patterns come to accept those
+    forms again fails here, so it is taken off the list rather than left exempting nothing."""
     assert brand in BRANDS
-    assert brands_in_text(f"report: {brand.lower()} said", [brand]) == []
+    first, rest = brand.split(" ", 1)
+    for word in (first.lower(), first[0].lower() + first[1:].upper()):
+        assert brands_in_text(f"report: {word} {rest} said", [brand]) == []
+        assert brands_in_text(f"report: {word} {rest.lower()} said", [brand]) == []
+
+
+@pytest.mark.parametrize("extract", EXTRACTORS)
+@pytest.mark.parametrize("brand", sorted(FIRST_WORD_CASED))
+def test_collection_still_extracts_what_the_listed_brands_reject(extract, brand):
+    """The deliberate split D073 records: the extractors, unchanged, still extract the lowercase
+    name, and the brand test rejects it."""
+    text = f"report: {brand.lower()} said"
+    assert brand in extract(text)
+    assert brands_in_article_text(text, [brand]) == []
 
 
 def test_every_tracked_brand_has_patterns():
@@ -132,12 +160,14 @@ BRAND_FORMS = [
     ("Li  Ning results", "Li-Ning"),
     ("LiNing badminton rackets", "Li-Ning"),
     ("On Cloud 6 review", "On Running"),
+    ("On cloud 6 review", "On Running"),
     ("On Running raised guidance", "On Running"),
     ("On Holding AG results", "On Running"),
     ("On running shoes sale: Cloudrunner 2", "On Running"),
     ("ON RUNNING RAISES GUIDANCE", "On Running"),
     ("On CLOUD 6", "On Running"),
     ("On HOLDING results", "On Running"),
+    ("On holding AG results", "On Running"),
 ]
 
 ORDINARY_ENGLISH = [

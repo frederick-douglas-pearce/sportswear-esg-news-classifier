@@ -3192,8 +3192,8 @@ build their schema with `create_all`.
 **Status:** accepted 2026-11-09 (architect review; at the plan gate the owner chose a bulk move over
 per-row review, and no labeling-pipeline gate). Amended 2026-11-10 by the owner's adoption of the
 architect's scope ruling on PR #271's code review. Amended by D047 (#273): the brand test leaves
-out a site's cookie notice. Amended by D073 (#397): On Running's lowercase name is not a mention,
-so §2's never-narrower invariant exempts it.
+out a site's cookie notice. Amended by D073 (#397): On Running with "On" in any casing but "On" or
+"ON" is not a mention, so §2's never-narrower invariant exempts it.
 
 **Context.** An article's `brands_mentioned` is extracted at collection from its title (and, for
 NewsData, also its description and content field). When the scraped `full_content` named none of
@@ -4980,12 +4980,16 @@ brand name in lowercased text, so they extract "on running".
    global `IGNORECASE`. Li-Ning requires a separator (space or a hyphen form) or the case-sensitive
    run-together `LiNing`.
 2. D044 §2's invariant is restated: the brand test is never narrower than collection extraction,
-   except for listed brands whose lowercase name is not a mention (On Running). The list lives in
-   `tests/test_brand_match.py` with each brand's reason; only the lowercase variant is exempt, and a
-   test asserts the lowercase form is rejected and that each listed brand is in `BRANDS`.
+   except for listed brands whose first word counts only in the brand's casing or all caps (On
+   Running: "on running", "on Running", "oN Cloud" are rejected, though collection extracts them).
+   The list (`FIRST_WORD_CASED`) lives in `tests/test_brand_match.py` with each brand's reason; the
+   agreement tests skip only the lowercase sample for listed brands and check every other sample form
+   for every brand, and tests assert that each listed brand is in `BRANDS`, that its patterns reject
+   the first word lowercased or mixed case, and that collection still extracts the lowercase name.
 3. The collection extractors are unchanged (fork B rejected): calling `brand_match` from them would
-   widen NewsData extraction for every brand with a bare-name pattern (Columbia, Brooks, Altra, Anta,
-   North Face, ...) and change the collector's keep/drop; special-casing On in both duplicates the
+   widen NewsData extraction for every brand whose patterns are wider than its name (bare `Columbia`,
+   `Brooks`, `Altra`; `North Face` without "The"; `Arcteryx`, `UnderArmour`, `361°`) and change the
+   collector's keep/drop; special-casing On in both duplicates the
    rule in a client #393 deletes. `src/fp1_nb/feature_transformer.py`'s extractor feeds the served
    FP model's features and does not change.
 
@@ -4997,9 +5001,11 @@ Run-together "Lining"/"LINING" as the brand no longer matches (collection's key 
 - Stored rows: the owner runs `scripts/triage_no_brand_content.py --dry-run`, then the move after a
   backup. #287 stays open for its corpus research and checklist; this change answers its item 2
   (extractors unchanged, the gate narrower).
-- Digest quote outcomes (`claims.names_brand`) and view-3/4 request bytes follow the patterns, so a
-  pattern change can make `draft_digest.py --from-draft` refuse an older raw draft (D053) and
-  re-checks committed posts (#375).
+- Digest quote outcomes (`claims.names_brand` and the paragraph's `brand_span`) and view-3/4 request
+  bytes (`src/digest/changes.py`'s `names_brand` marks) follow the patterns, so a pattern change can
+  make `draft_digest.py --from-draft` refuse an older raw draft (D053), and the committed-post check
+  (`tests/test_posts_frontmatter.py`, D067) re-reads committed digest posts under the new patterns;
+  the policy for repairing a published post is #375's.
 - For #390/#388: collection patterns come from `brand_match`, with any stricter subset defined there
   rather than in the GKG parser, so collection stays within the gate; #390 extends the differential
   test to its matcher and carries the title-case residual to its gate.
