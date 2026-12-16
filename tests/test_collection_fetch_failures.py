@@ -461,7 +461,7 @@ class TestZeroCalls:
 
 
 class TestClientReuse:
-    def test_each_run_counts_its_own_calls(self):
+    def test_the_all_failed_rule_counts_only_this_runs_calls(self):
         """A client reused across runs (as gdelt_backfill.py does) has a cumulative api_calls_made."""
         queries = len(GDELTClient().generate_search_queries())
 
@@ -478,6 +478,8 @@ class TestClientReuse:
 
         assert first.errors == []
         assert second.errors == [f"gdelt: all {queries} calls failed (rate_limited={queries})"]
+        # api_calls is the client's cumulative count; gdelt_backfill.py resets it by hand
+        assert second.api_calls == 2 * queries
 
 
 class TestCombinedStats:

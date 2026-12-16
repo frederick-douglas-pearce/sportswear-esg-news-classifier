@@ -164,7 +164,7 @@ The run's summary prints failed calls by class and the unparseable count. How a 
 | Exit | When | `collection_runs.status` |
 |------|------|--------------------------|
 | 0 | Success, including a run where only some calls failed (counted, not errors) | `success` |
-| 1 | Configuration error (before any run starts), or collection raised: an exception other than an HTTP request error, an unreadable or wrongly shaped body, or an item that fails to parse. It ends the run, so the scrape phase does not run | `failed`; no row for a configuration error |
+| 1 | Configuration error (before any run starts), or the run raised: an exception other than an HTTP request error, an unreadable or wrongly shaped body, or an item that fails to parse. One raised in the API phase ends the run before the scrape phase | `failed`; no row for a configuration error, under `--scrape-only`, or when the run's row was never created |
 | 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`), or an article failed to save | `partial` |
 
 uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text; the `<source>:` prefix names the source until #391 adds per-source columns. A dry run whose every call failed also exits 2, and, as before, `collect_daily_news` writes a `collection_runs` row even in a dry run. The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
