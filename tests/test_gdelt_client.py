@@ -298,10 +298,10 @@ class TestSearchNews:
             mock_response.json.return_value = {"articles": mock_articles}
             mock_get.return_value = mock_response
 
-            articles, next_page = client.search_news("Nike OR Adidas")
+            result = client.search_news("Nike OR Adidas")
 
-            assert len(articles) == 2
-            assert next_page is None  # GDELT doesn't have pagination
+            assert len(result.articles) == 2
+            assert result.next_page is None  # GDELT doesn't have pagination
 
     def test_search_news_handles_error(self):
         """Should handle API errors gracefully."""
@@ -312,10 +312,11 @@ class TestSearchNews:
             mock_response.status_code = 500
             mock_get.return_value = mock_response
 
-            articles, next_page = client.search_news("Nike")
+            result = client.search_news("Nike")
 
-            assert articles == []
-            assert next_page is None
+            assert result.articles == []
+            assert result.next_page is None
+            assert result.failure == "http_error"
 
     def test_search_news_with_timespan(self):
         """Should include timespan in URL."""

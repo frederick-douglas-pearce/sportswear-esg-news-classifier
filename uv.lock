@@ -2612,18 +2612,6 @@ wheels = [
 ]
 
 [[package]]
-name = "newsdataapi"
-version = "0.1.29"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "requests" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/f4/f5/c55febabebca20ead80226735bccf1ceed74598621754976e725fa5c02b5/newsdataapi-0.1.29.tar.gz", hash = "sha256:07312ac5b27493138e98e9180a84245cd50e1a389c4c1965df9a3c6d95bd0f98", size = 10316, upload-time = "2025-11-19T05:53:26.953Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/b7/5b/cffd85b088bc54709720336c8124c3a61559ea6415fb26cfb72485c61d91/newsdataapi-0.1.29-py3-none-any.whl", hash = "sha256:0e79a5e3a640597d77dc760ec5b0720b7df29debf86357dc06375b218cc22bd0", size = 9852, upload-time = "2025-11-19T05:53:26.095Z" },
-]
-
-[[package]]
 name = "newspaper4k"
 version = "0.9.4.1"
 source = { registry = "https://pypi.org/simple" }
@@ -4451,7 +4439,6 @@ dependencies = [
     { name = "matplotlib" },
     { name = "mlflow" },
     { name = "nbconvert" },
-    { name = "newsdataapi" },
     { name = "newspaper4k" },
     { name = "notebook" },
     { name = "numpy" },
@@ -4496,7 +4483,6 @@ requires-dist = [
     { name = "matplotlib", specifier = ">=3.8" },
     { name = "mlflow", specifier = ">=2.10" },
     { name = "nbconvert", specifier = ">=7.16.6" },
-    { name = "newsdataapi", specifier = ">=0.1.12" },
     { name = "newspaper4k", specifier = ">=0.9" },
     { name = "notebook", specifier = ">=7.5.1" },
     { name = "numpy", specifier = ">=1.26" },

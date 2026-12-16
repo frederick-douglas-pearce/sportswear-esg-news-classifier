@@ -4,6 +4,14 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-16: Collection counts failed calls by class, and a source whose every call failed fails the run (#387, D072)
+
+- **Classes**: `src/data_collection/fetch_failures.py` defines `FetchFailure` (`rate_limited`, `http_error`, `transport`, `parse`) and `FetchResult`, which both clients' `search_news` now return. Only httpx request errors and JSON or shape errors are classified; any other exception propagates as before (`failed`, exit 1). A call whose items all fail to parse is a `parse` failure; a GDELT body with no `articles` key is an empty result.
+- **Run outcome**: `CollectionStats` gains `fetch_failures` (by class) and `articles_unparseable`. A run in which only some calls failed exits 0 with the counts; a run in which every call of its source failed records `<source>: all <n> calls failed (...)` in its errors, so it exits 2 and its `collection_runs` row is `partial`. A non-success run writes its errors to `error_message`. `collect_daily_news` builds its combined stats with `dataclasses.replace`, so `articles_blocked_domain` is no longer dropped.
+- **NewsData**: called with httpx directly; the `newsdataapi` SDK is removed (it retried failures itself, up to 30 minutes apart, and raised one generic exception). One retry after 30 s on a transport failure or a 5xx, none on a 429. The API key is never logged (tested); the key the SDK wrote to existing logs is #400.
+- **Cron and backfill**: `cron_collect.sh` and `cron_scrape.sh` log the script's exit code instead of ending under `set -e` first; `gdelt_backfill.py` exits 2 when a batch recorded errors. The "Failed collection runs" query in `queries/collection_queries.sql` selects `status <> 'success'`.
+- **Docs**: `docs/COLLECTION.md` → Failed Calls and Exit Codes; D072.
+
 ### 2026-12-13: A post is built into the Pages site before it publishes (#342)
 
 - **Workflow**: `.github/workflows/site-build-check.yml` checks out the public Pages repo's `main` with no `token:` input (the job's read-only `GITHUB_TOKEN`, not persisted), copies every dated post in with `tooling/publish-to-pages.py` (same arguments and interpreter as `pages-sync`), builds the site with its own recipe (Ruby 3.3, `bundle install --jobs 4`, `JEKYLL_ENV=production bundle exec jekyll build`) plus `--future`, on Python 3.12 (`pages-sync`'s; the site builds on 3.13) with no pip cache, and runs the checker. It runs on pull requests that touch a post or the publishing code (path-filtered) and, as `build-check`, inside `pages-sync`, whose `sync` job now needs it: nothing is pushed unless the site built with the posts (Pages `main` as of the check's checkout; `sync` clones it again). A tripwire fails when the site's `deploy.yml` no longer contains one of the recipe's four key strings; pull requests upload the built site as an artifact.

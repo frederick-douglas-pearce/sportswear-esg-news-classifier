@@ -5,7 +5,6 @@ description = "ESG News Classifier for sportswear brands - multi-label text clas
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "newsdataapi>=0.1.12",
     "sqlalchemy>=2.0",
     "psycopg2-binary>=2.9",
     "pgvector>=0.3",

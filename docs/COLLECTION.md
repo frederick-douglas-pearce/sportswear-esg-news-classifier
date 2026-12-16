@@ -142,6 +142,31 @@ uv run python scripts/collect_news.py --scrape-only --scrape-limit 50
 | `--end-date DATE` | GDELT only: end date for historical collection (YYYY-MM-DD) | - |
 | `-v, --verbose` | Enable verbose/debug logging | False |
 
+## Failed Calls and Exit Codes
+
+Each API call ("fetch") either returns articles or fails with one class (`src/data_collection/fetch_failures.py`, #387, D072):
+
+| Class | Meaning |
+|-------|---------|
+| `rate_limited` | HTTP 429 |
+| `http_error` | Any other non-success, including a 200 whose body reports an error (NewsData's `status` other than `success`) |
+| `transport` | The request did not complete: timeout, connection refused or dropped |
+| `parse` | The body is not the expected JSON shape, or every item it returned failed to parse |
+
+A GDELT body with no `articles` key is an empty result, not a failure. Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
+
+NewsData is called with httpx directly (the `newsdataapi` SDK hid the failure class and slept up to 30 minutes between retries). A NewsData call that fails in transport or with a 5xx is retried once after 30 seconds; a 429 is never retried. GDELT calls are not retried. The API key travels in the request's query string and is never logged.
+
+The run's summary prints failed calls by class and the unparseable count. How a run ends:
+
+| Exit | When | `collection_runs.status` |
+|------|------|--------------------------|
+| 0 | Success, including a run where only some calls failed (counted, not errors) | `success` |
+| 1 | Configuration error, or collection raised (any error other than an HTTP request error propagates) | `failed` |
+| 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`), or an article failed to save | `partial` |
+
+uv and argparse also exit 2 on their own errors. A non-success run writes its first five errors to `collection_runs.error_message`; the `<source>:` prefix names the source until #391 adds per-source columns. A dry run whose every call failed also exits 2, and, as before, `collect_daily_news` writes a `collection_runs` row even in a dry run. The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
+
 ## Status Reporting
 
 To check collection and labeling progress:

@@ -4911,3 +4911,36 @@ and its built page are a test fixture (`tests/fixtures/site_build/`). Whether th
 `viewBox` is checked on #314's built `feed.xml`.
 A URL shared with another series' post (same year and slug, different date) is not caught here
 (#380). Parsing and tripwire hardening that fails closed today is #381.
+
+## D072: Collection Counts Failed Fetches by Class, and a Source Whose Every Call Failed Fails the Run (#387)
+
+**Date:** 2026-12-15. **Status:** accepted (architect pass at #387's plan; the owner approved it
+2026-12-16 with AC5 reworded to "Tests fake httpx (`MockTransport`) for both clients"; the API key
+already in the collection logs is #400).
+
+**Context.** Both collection clients logged a failed call and returned no articles, so a source
+that failed every call looked like a quiet news day: exit 0, `collection_runs.status = 'success'`.
+The NewsData SDK (`newsdataapi` 0.1.29, `NewsDataApiClient.__get_feeds`) retries 429, 500,
+transport errors and unreadable bodies itself (default 5 tries, 1800 s apart, 300 s timeout) and
+then raises one generic "Maximum retry limit reached" exception, so a 429, a timeout, a connection
+error and a parse failure cannot be told apart through it; it also logs the request URL, API key
+included, at INFO.
+
+**Decision.**
+1. Failure vocabulary `FetchFailure` (`rate_limited`, `http_error`, `transport`, `parse`) in
+   `src/data_collection/fetch_failures.py`, with a `FetchResult` each client's `search_news`
+   returns. #392's bulk path reuses both and adds `checksum`; "no new file" is not a fetch failure
+   and never counts toward all-failed.
+2. NewsData is called with httpx directly (the SDK's `news_api` is deprecated and hides the class);
+   `newsdataapi` is removed. One retry after a short delay on `transport` and 5xx, none on 429; the
+   API key never reaches a log line. Risk: the SDK's 30-minute sleeps recovered outages one short
+   retry will not; #391's per-source metrics show whether it is enough.
+3. Only `httpx.RequestError` and JSON/shape errors are classified; any other exception keeps the
+   existing exception path (`'failed'`, exit 1). A call whose returned items all fail to parse is a
+   `parse` failure. A GDELT body with no `articles` key stays an empty success.
+4. Partial failure: counted in the run's stats, exit 0. Every call of the run's source failed
+   (calls > 0): an error in `stats.errors`, so the existing rule applies, `'partial'` and exit 2;
+   no new status value. A non-success run writes its errors to `error_message`, whose
+   `<source>: all <n> calls failed` prefix names the source until #391 adds a column.
+5. The cron wrappers capture the script's exit code under `set -e`, so a non-zero exit reaches the
+   log line that reports it.

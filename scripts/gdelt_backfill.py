@@ -163,6 +163,7 @@ def main() -> int:
     }
 
     collector = NewsCollector(source="gdelt")
+    batches_with_errors = 0
 
     for i, (batch_start, batch_end) in enumerate(batches, 1):
         logger.info(
@@ -188,6 +189,10 @@ def main() -> int:
             total_stats["articles_no_brand"] += stats.articles_no_brand
             total_stats["articles_scraped"] += stats.articles_scraped
             total_stats["articles_scrape_failed"] += stats.articles_scrape_failed
+            if stats.errors:
+                batches_with_errors += 1
+                for error in stats.errors[:5]:
+                    logger.warning(f"Batch {i} error: {error}")
 
             logger.info(
                 f"Batch {i} complete: {stats.articles_fetched} new articles, "
@@ -214,6 +219,10 @@ def main() -> int:
     logger.info(f"Total articles scraped: {total_stats['articles_scraped']}")
     logger.info(f"Total scrape failures: {total_stats['articles_scrape_failed']}")
 
+    if batches_with_errors:
+        # collect_news.py's contract: 2 = errors recorded (#387)
+        logger.warning(f"Batches with errors: {batches_with_errors} of {len(batches)}")
+        return 2
     return 0
 
 

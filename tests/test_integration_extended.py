@@ -18,6 +18,8 @@ from uuid import uuid4
 
 import pytest
 
+from src.data_collection.fetch_failures import FetchResult
+
 # ============================================================================
 # API Endpoint Integration Tests
 # ============================================================================
@@ -596,8 +598,8 @@ class TestDataCollectionPipelineIntegration:
         mock_api = MagicMock()
         mock_api.generate_search_queries.return_value = [("Nike", "business")]
         mock_api.api_calls_made = 0
-        # search_news returns tuple of (list of articles, next_page token)
-        mock_api.search_news.return_value = ([], None)
+        # search_news returns a FetchResult (#387)
+        mock_api.search_news.return_value = FetchResult()
 
         collector = NewsCollector(database=mock_db, api_client=mock_api)
 
@@ -639,7 +641,7 @@ class TestDataCollectionPipelineIntegration:
         mock_api.generate_search_queries.return_value = [("Nike", "business")]
         # Start at 0, then will be checked after search
         mock_api.api_calls_made = 0
-        mock_api.search_news.return_value = ([mock_article], None)
+        mock_api.search_news.return_value = FetchResult(articles=[mock_article])
 
         collector = NewsCollector(database=mock_db, api_client=mock_api)
 

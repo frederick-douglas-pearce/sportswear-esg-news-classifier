@@ -17,6 +17,12 @@ Options:
     --end-date DATE     GDELT only: end date for historical collection (YYYY-MM-DD)
     --verbose, -v       Enable verbose logging
 
+Exit codes:
+    0  success; some calls may have failed (counted by class in the summary)
+    1  configuration error, or collection raised
+    2  errors recorded: every call of the source failed, or an article failed to save
+       (uv and argparse also exit 2 on their own errors)
+
 Examples:
     # Run full daily collection using NewsData.io (default)
     python scripts/collect_news.py
@@ -129,6 +135,15 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def format_fetch_failures(fetch_failures: dict[str, int]) -> str:
+    """Failed calls in total and by class, e.g. "3 (rate_limited=2, transport=1)"."""
+    total = sum(fetch_failures.values())
+    if not total:
+        return "0"
+    breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(fetch_failures.items()))
+    return f"{total} ({breakdown})"
+
+
 def parse_date(date_str: str) -> datetime:
     """Parse date string (YYYY-MM-DD) into datetime at start of day."""
     return datetime.strptime(date_str, "%Y-%m-%d")
@@ -206,6 +221,8 @@ def main() -> int:
         logger.info(f"  Filtered (no brand): {stats.articles_no_brand}")
         logger.info(f"  Articles scraped: {stats.articles_scraped}")
         logger.info(f"  Scrape failures: {stats.articles_scrape_failed}")
+        logger.info(f"  Failed calls: {format_fetch_failures(stats.fetch_failures)}")
+        logger.info(f"  Unparseable articles: {stats.articles_unparseable}")
 
         if stats.errors:
             logger.warning(f"  Errors encountered: {len(stats.errors)}")
