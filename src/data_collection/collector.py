@@ -1,5 +1,6 @@
 """Main collection orchestrator for ESG news data."""
 
+import dataclasses
 import logging
 import random
 from dataclasses import dataclass, field
@@ -72,7 +73,33 @@ class CollectionStats:
     articles_blocked_domain: int = 0  # Filtered out - from blocked source
     articles_scraped: int = 0
     articles_scrape_failed: int = 0
+    # Failed fetches by FetchFailure value, and articles a source returned that could not be
+    # parsed (#387, D072)
+    fetch_failures: dict[str, int] = field(default_factory=dict)
+    articles_unparseable: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+# How many of a run's errors collection_runs.error_message holds
+ERROR_MESSAGE_MAX_ERRORS = 5
+
+
+def error_message_for(errors: list[str]) -> str | None:
+    """The run's errors for collection_runs.error_message, capped; None when there are none."""
+    if not errors:
+        return None
+    shown = "; ".join(errors[:ERROR_MESSAGE_MAX_ERRORS])
+    hidden = len(errors) - ERROR_MESSAGE_MAX_ERRORS
+    return f"{shown} (+{hidden} more)" if hidden > 0 else shown
+
+
+def all_fetches_failed_error(source: str, calls: int, fetch_failures: dict[str, int]) -> str:
+    """The error a run records when every one of its source's fetches failed.
+
+    Its prefix names the source, which collection_runs has no column for until #391.
+    """
+    breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(fetch_failures.items()))
+    return f"{source}: all {calls} calls failed ({breakdown})"
 
 
 class NewsCollector:
@@ -122,6 +149,10 @@ class NewsCollector:
         """
         max_calls = max_calls or settings.max_api_calls_per_day
         stats = CollectionStats()
+        # This run's fetches, counted here: the client's api_calls_made is cumulative over its
+        # life and reset by hand in gdelt_backfill.py
+        calls_made = 0
+        calls_failed = 0
 
         # In-memory deduplication to track articles seen this run
         seen_article_ids: set[str] = set()
@@ -153,7 +184,7 @@ class NewsCollector:
             if self.source == "gdelt":
                 # Use provided timespan or fall back to settings
                 effective_timespan = timespan or settings.gdelt_timespan
-                articles, next_page = self.api_client.search_news(
+                result = self.api_client.search_news(
                     query,
                     max_records=settings.gdelt_max_records,
                     timespan=effective_timespan,
@@ -161,10 +192,17 @@ class NewsCollector:
                     end_datetime=end_datetime,
                 )
             else:
-                articles, next_page = self.api_client.search_news(query, category=category)
+                result = self.api_client.search_news(query, category=category)
 
             stats.api_calls = self.api_client.api_calls_made
+            calls_made += 1
+            stats.articles_unparseable += result.unparseable
+            if result.failure is not None:
+                calls_failed += 1
+                stats.fetch_failures[result.failure.value] = stats.fetch_failures.get(result.failure.value, 0) + 1
+                continue
 
+            articles = result.articles
             if not articles:
                 continue
 
@@ -233,11 +271,19 @@ class NewsCollector:
                         logger.warning(error_msg)
                         stats.errors.append(error_msg)
 
+        if calls_made == 0:
+            logger.warning(f"{self.source}: no API call was made this run")
+        elif calls_failed == calls_made:
+            error_msg = all_fetches_failed_error(self.source, calls_made, stats.fetch_failures)
+            logger.error(error_msg)
+            stats.errors.append(error_msg)
+
         logger.info(
             f"API collection complete: {stats.api_calls} calls, "
             f"{stats.articles_fetched} new, {stats.articles_duplicates} dup ID, "
             f"{stats.articles_duplicate_title} dup title, {stats.articles_no_brand} no brand, "
-            f"{stats.articles_blocked_domain} blocked"
+            f"{stats.articles_blocked_domain} blocked, {calls_failed} failed calls {stats.fetch_failures}, "
+            f"{stats.articles_unparseable} unparseable"
         )
         return stats
 
@@ -348,12 +394,10 @@ class NewsCollector:
             )
             scrape_stats = self.scrape_pending_articles(limit=scrape_limit, dry_run=dry_run)
 
-            combined = CollectionStats(
-                api_calls=api_stats.api_calls,
-                articles_fetched=api_stats.articles_fetched,
-                articles_duplicates=api_stats.articles_duplicates,
-                articles_duplicate_title=api_stats.articles_duplicate_title,
-                articles_no_brand=api_stats.articles_no_brand,
+            # Every API-phase field carries over, so a field added to CollectionStats is not
+            # dropped here
+            combined = dataclasses.replace(
+                api_stats,
                 articles_scraped=scrape_stats.articles_scraped,
                 articles_scrape_failed=scrape_stats.articles_scrape_failed,
                 errors=api_stats.errors + scrape_stats.errors,
@@ -373,6 +417,7 @@ class NewsCollector:
                         combined.articles_scraped,
                         combined.articles_scrape_failed,
                         status=status,
+                        error_message=error_message_for(combined.errors),
                     )
 
             logger.info(f"Daily collection complete: {combined}")

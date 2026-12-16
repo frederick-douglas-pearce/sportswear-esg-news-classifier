@@ -35,12 +35,12 @@ echo "========================================" >> "$LOG_FILE"
 # --frozen --no-sync: zero network access at run time. --frozen alone still
 # lets uv re-fetch the direct-URL spaCy model metadata; --no-sync skips the env
 # sync so the early-morning cron run never touches DNS. See issues #45 and #51.
+# set -e would end the script on a non-zero exit before the line that logs it (#387)
+EXIT_CODE=0
 ~/.local/bin/uv run --frozen --no-sync python scripts/collect_news.py \
     --max-calls 50 \
     --scrape-limit 100 \
-    >> "$LOG_FILE" 2>&1
-
-EXIT_CODE=$?
+    >> "$LOG_FILE" 2>&1 || EXIT_CODE=$?
 
 echo "Collection finished: $(date), exit code: $EXIT_CODE" >> "$LOG_FILE"
 echo "" >> "$LOG_FILE"

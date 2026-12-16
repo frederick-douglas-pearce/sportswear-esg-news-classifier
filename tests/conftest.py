@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 from datetime import datetime
-from unittest.mock import MagicMock, patch
 
 from src.data_collection.api_client import ArticleData
 
@@ -159,12 +158,3 @@ def multiple_article_data() -> list[ArticleData]:
         )
         for i in range(5)
     ]
-
-
-@pytest.fixture
-def mock_newsdata_client():
-    """Create a mock NewsData API client."""
-    with patch("src.data_collection.api_client.NewsDataApiClient") as mock:
-        mock_instance = MagicMock()
-        mock.return_value = mock_instance
-        yield mock_instance

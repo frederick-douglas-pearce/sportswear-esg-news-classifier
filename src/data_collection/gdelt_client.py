@@ -11,6 +11,14 @@ import httpx
 
 from .api_client import ArticleData
 from .config import BRANDS, KEYWORDS, LANGUAGE, settings
+from .fetch_failures import (
+    FetchFailure,
+    FetchResult,
+    failure_for_request_error,
+    failure_for_status,
+    items_result,
+    log_failure,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +28,10 @@ GDELT_API_BASE = "https://api.gdeltproject.org/api/v2/doc/doc"
 # GDELT has an undocumented query length limit of ~250 chars
 # We use 230 to leave room for sourcelang filter and safety margin
 GDELT_MAX_QUERY_LENGTH = 230
+
+# How much of an unreadable body to log: GDELT answers some errors with plain text and HTTP 200,
+# and its bodies carry no secret
+BODY_SNIPPET_CHARS = 120
 
 # Language code mapping (GDELT uses full names)
 LANGUAGE_MAP = {
@@ -38,10 +50,10 @@ LANGUAGE_MAP = {
 class GDELTClient:
     """Wrapper around GDELT DOC 2.0 API."""
 
-    def __init__(self):
-        """Initialize the GDELT client."""
+    def __init__(self, http_client: httpx.Client | None = None):
+        """Initialize the GDELT client; tests pass an httpx client with a MockTransport."""
         self.api_calls_made = 0
-        self.client = httpx.Client(timeout=30.0)
+        self.client = http_client or httpx.Client(timeout=30.0)
 
     def __del__(self):
         """Clean up HTTP client."""
@@ -134,7 +146,7 @@ class GDELTClient:
         timespan: str | None = None,
         start_datetime: datetime | None = None,
         end_datetime: datetime | None = None,
-    ) -> tuple[list[ArticleData], str | None]:
+    ) -> FetchResult:
         """
         Search for news articles using GDELT DOC 2.0 API.
 
@@ -150,65 +162,79 @@ class GDELTClient:
               Both must be within the last 3 months.
 
         Returns:
-            Tuple of (list of articles, next_page token or None)
-            Note: GDELT doesn't support pagination in the same way, so next_page is always None
+            The fetch's FetchResult: its articles (GDELT has no pagination token, so next_page
+            is None), or the failure's class. A body with no `articles` key is an empty
+            success; a body that is not JSON or not an object, or whose `articles` is not a
+            list, is `parse`; an item that fails to parse is counted. Any other exception
+            propagates. A failed fetch is not retried.
         """
+        # Build query parameters
+        gdelt_lang = LANGUAGE_MAP.get(language, "English")
+
+        # Construct the API URL
+        params = {
+            "query": f"{query} sourcelang:{gdelt_lang.lower()}",
+            "mode": "artlist",
+            "format": "json",
+            "maxrecords": str(min(max_records, 250)),
+            "sort": "datedesc",
+        }
+
+        # Build URL with encoded query
+        url = f"{GDELT_API_BASE}?query={quote_plus(params['query'])}"
+        url += f"&mode={params['mode']}&format={params['format']}"
+        url += f"&maxrecords={params['maxrecords']}&sort={params['sort']}"
+
+        # Add time parameters - absolute dates take precedence over timespan
+        if start_datetime:
+            url += f"&startdatetime={self._format_datetime(start_datetime)}"
+            if end_datetime:
+                url += f"&enddatetime={self._format_datetime(end_datetime)}"
+        elif timespan:
+            url += f"&timespan={timespan}"
+
+        logger.debug(f"GDELT API request: {url}")
+
+        self.api_calls_made += 1
+        result = self._fetch(url)
+        if result.failure is not None:
+            log_failure("gdelt", result)
+        else:
+            logger.info(f"GDELT returned {len(result.articles)} articles for query: {query[:50]}...")
+        return result
+
+    def _fetch(self, url: str) -> FetchResult:
+        """One GET and its classification."""
         try:
-            # Build query parameters
-            gdelt_lang = LANGUAGE_MAP.get(language, "English")
-
-            # Construct the API URL
-            params = {
-                "query": f"{query} sourcelang:{gdelt_lang.lower()}",
-                "mode": "artlist",
-                "format": "json",
-                "maxrecords": str(min(max_records, 250)),
-                "sort": "datedesc",
-            }
-
-            # Build URL with encoded query
-            url = f"{GDELT_API_BASE}?query={quote_plus(params['query'])}"
-            url += f"&mode={params['mode']}&format={params['format']}"
-            url += f"&maxrecords={params['maxrecords']}&sort={params['sort']}"
-
-            # Add time parameters - absolute dates take precedence over timespan
-            if start_datetime:
-                url += f"&startdatetime={self._format_datetime(start_datetime)}"
-                if end_datetime:
-                    url += f"&enddatetime={self._format_datetime(end_datetime)}"
-            elif timespan:
-                url += f"&timespan={timespan}"
-
-            logger.debug(f"GDELT API request: {url}")
-
             response = self.client.get(url)
-            self.api_calls_made += 1
+        except httpx.RequestError as e:
+            return FetchResult(failure=failure_for_request_error(e), detail=f"{type(e).__name__}: {e}")
 
-            if response.status_code != 200:
-                logger.error(f"GDELT API error: HTTP {response.status_code}")
-                return [], None
+        if response.status_code != 200:
+            return FetchResult(
+                failure=failure_for_status(response.status_code),
+                detail=f"HTTP {response.status_code}",
+                status_code=response.status_code,
+            )
 
+        try:
             data = response.json()
+        except ValueError:
+            snippet = response.text[:BODY_SNIPPET_CHARS]
+            return FetchResult(failure=FetchFailure.PARSE, detail=f"body is not JSON: {snippet!r}")
 
-            # GDELT returns {"articles": [...]} structure
-            raw_articles = data.get("articles", [])
+        if not isinstance(data, dict):
+            return FetchResult(failure=FetchFailure.PARSE, detail=f"body is a {type(data).__name__}, not an object")
 
-            articles = []
-            for raw_article in raw_articles:
-                try:
-                    article = self._parse_article(raw_article)
-                    if article:
-                        articles.append(article)
-                except Exception as e:
-                    logger.warning(f"Failed to parse GDELT article: {e}")
+        # GDELT returns {"articles": [...]}; a body without the key is an empty result
+        raw_articles = data.get("articles", [])
+        if not isinstance(raw_articles, list):
+            return FetchResult(
+                failure=FetchFailure.PARSE,
+                detail=f"articles is a {type(raw_articles).__name__}, not a list",
+            )
 
-            logger.info(f"GDELT returned {len(articles)} articles for query: {query[:50]}...")
-            return articles, None  # GDELT doesn't have pagination tokens
-
-        except Exception as e:
-            logger.error(f"GDELT API request failed: {e}")
-            self.api_calls_made += 1
-            return [], None
+        return items_result(raw_articles, self._parse_article, "gdelt")
 
     def _group_brands_for_query(self, keyword: str | None = None) -> list[str]:
         """

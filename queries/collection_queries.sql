@@ -74,7 +74,7 @@ SELECT
     api_calls_made,
     articles_fetched
 FROM collection_runs
-WHERE status != 'completed'
+WHERE status <> 'success'
 ORDER BY started_at DESC
 LIMIT 10;
 

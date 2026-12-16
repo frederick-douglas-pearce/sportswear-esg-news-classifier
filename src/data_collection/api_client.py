@@ -2,15 +2,35 @@
 
 import logging
 import re
+import time
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote, urlencode
 
-from newsdataapi import NewsDataApiClient
+import httpx
 from pydantic import BaseModel, Field
 
 from .config import BRANDS, KEYWORDS, LANGUAGE, MAX_QUERY_LENGTH, settings
+from .fetch_failures import (
+    FetchFailure,
+    FetchResult,
+    failure_for_request_error,
+    failure_for_status,
+    items_result,
+    log_failure,
+)
 
 logger = logging.getLogger(__name__)
+
+# NewsData.io's latest-news endpoint, the one the newsdataapi SDK's news_api called
+NEWSDATA_LATEST_URL = "https://newsdata.io/api/1/latest"
+
+NEWSDATA_TIMEOUT_SECONDS = 30.0
+
+# One retry, after this delay, for a fetch that failed in transport or with a 5xx; never for a
+# 429 (D072). The SDK this replaces slept 1800 s between up to five tries.
+NEWSDATA_RETRY_DELAY_SECONDS = 30.0
 
 
 class ArticleData(BaseModel):
@@ -36,11 +56,20 @@ class ArticleData(BaseModel):
 class NewsDataClient:
     """Wrapper around NewsData.io API client."""
 
-    def __init__(self, api_key: str | None = None):
+    def __init__(
+        self,
+        api_key: str | None = None,
+        http_client: httpx.Client | None = None,
+        retry_delay: float = NEWSDATA_RETRY_DELAY_SECONDS,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
+        """Tests pass an httpx client with a MockTransport, and a sleep that does not wait."""
         self.api_key = api_key or settings.newsdata_api_key
         if not self.api_key:
             raise ValueError("NewsData API key is required")
-        self.client = NewsDataApiClient(apikey=self.api_key)
+        self.client = http_client or httpx.Client(timeout=NEWSDATA_TIMEOUT_SECONDS)
+        self.retry_delay = retry_delay
+        self._sleep = sleep
         self.api_calls_made = 0
 
     def _extract_brands(self, text: str) -> list[str]:
@@ -60,8 +89,10 @@ class NewsDataClient:
                 found_brands.append(brand)
         return found_brands
 
-    def _parse_article(self, raw: dict[str, Any]) -> ArticleData:
-        """Parse raw API response into validated ArticleData."""
+    def _parse_article(self, raw: dict[str, Any]) -> ArticleData | None:
+        """Parse raw API response into validated ArticleData; None for an item with no link or title."""
+        if not raw.get("link") or not raw.get("title"):
+            return None
         combined_text = f"{raw.get('title', '')} {raw.get('description', '')} {raw.get('content', '')}"
         brands = self._extract_brands(combined_text)
 
@@ -96,41 +127,106 @@ class NewsDataClient:
         category: str | None = None,
         language: str = LANGUAGE,
         page: str | None = None,
-    ) -> tuple[list[ArticleData], str | None]:
+    ) -> FetchResult:
         """
-        Search for news articles.
+        Search for news articles: one fetch, retried once on a transport failure or a 5xx.
+
+        A fetch counts once in api_calls_made (and so against --max-calls) whether or not it is
+        retried, so it can make up to two HTTP requests (D072).
 
         Returns:
-            Tuple of (list of articles, next_page token or None)
+            The fetch's FetchResult: its articles and next_page token, or the failure's class.
+            An httpx request error, an unreadable or wrongly shaped body, and an item that fails
+            to parse are classified or counted; any other exception propagates.
         """
-        try:
-            response = self.client.news_api(
-                q=query,
-                language=language,
-                category=category,
-                page=page,
+        params = {"apikey": self.api_key, "q": query, "language": language}
+        if category is not None:
+            params["category"] = category
+        if page is not None:
+            params["page"] = page
+
+        self.api_calls_made += 1
+        result = self._fetch(params)
+        if result.failure is not None and self._retryable(result):
+            logger.warning(
+                f"newsdata fetch failed: {result.failure} ({result.detail}); "
+                f"retrying once in {self.retry_delay:g}s"
             )
-            self.api_calls_made += 1
+            self._sleep(self.retry_delay)
+            result = self._fetch(params)
+        if result.failure is not None:
+            log_failure("newsdata", result)
+        return result
 
-            if response.get("status") != "success":
-                logger.error(f"API error: {response.get('results', {}).get('message', 'Unknown error')}")
-                return [], None
+    @staticmethod
+    def _retryable(result: FetchResult) -> bool:
+        """A transport failure or a 5xx; never a 429 (D072)."""
+        if result.failure is FetchFailure.TRANSPORT:
+            return True
+        return result.status_code is not None and 500 <= result.status_code < 600
 
-            articles = []
-            for raw_article in response.get("results", []):
-                try:
-                    article = self._parse_article(raw_article)
-                    articles.append(article)
-                except Exception as e:
-                    logger.warning(f"Failed to parse article: {e}")
+    def _fetch(self, params: dict[str, str]) -> FetchResult:
+        """One GET and its classification.
 
-            next_page = response.get("nextPage")
-            return articles, next_page
+        The API key travels in the query string, so nothing here logs the URL or an httpx
+        exception's text (which can carry the request), and nothing calls raise_for_status
+        (whose message holds the URL). httpx itself logs each request's URL at INFO on the
+        `httpx` logger; collect_news.setup_logging holds that logger at WARNING (moving the key
+        to a header is #402).
 
-        except Exception as e:
-            logger.error(f"API request failed: {e}")
-            self.api_calls_made += 1
-            return [], None
+        The query is encoded as the newsdataapi SDK encoded it, a space as %20 (httpx's params=
+        would write +).
+        """
+        url = f"{NEWSDATA_LATEST_URL}?{urlencode(params, quote_via=quote)}"
+        try:
+            response = self.client.get(url)
+        except httpx.RequestError as e:
+            return FetchResult(failure=failure_for_request_error(e), detail=type(e).__name__)
+
+        if response.status_code != 200:
+            return FetchResult(
+                failure=failure_for_status(response.status_code),
+                detail=f"HTTP {response.status_code}{self._api_error(response)}",
+                status_code=response.status_code,
+            )
+
+        try:
+            data = response.json()
+        except ValueError:
+            return FetchResult(failure=FetchFailure.PARSE, detail="body is not JSON")
+
+        if not isinstance(data, dict):
+            return FetchResult(failure=FetchFailure.PARSE, detail=f"body is a {type(data).__name__}, not an object")
+
+        if data.get("status") != "success":
+            return FetchResult(failure=FetchFailure.HTTP_ERROR, detail=f"HTTP 200{self._api_error(response)}")
+
+        raw_articles = data.get("results")
+        if not isinstance(raw_articles, list):
+            return FetchResult(
+                failure=FetchFailure.PARSE,
+                detail=f"results is a {type(raw_articles).__name__}, not a list",
+            )
+
+        result = items_result(raw_articles, self._parse_article, "newsdata")
+        if result.failure is None:
+            next_page = data.get("nextPage")
+            result.next_page = next_page if isinstance(next_page, str) else None
+        return result
+
+    def _api_error(self, response: httpx.Response) -> str:
+        """NewsData's own error code and message from an error body, the key redacted if echoed."""
+        try:
+            results = response.json().get("results")
+        except (ValueError, AttributeError):
+            return ""
+        if not isinstance(results, dict):
+            return ""
+        code = results.get("code")
+        message = results.get("message")
+        parts = [str(p) for p in (code, message) if p]
+        text = " ".join(parts).replace(self.api_key, "<apikey>")
+        return f": {text}" if parts else ""
 
     def _group_brands_for_query(self, keyword: str | None = None) -> list[str]:
         """

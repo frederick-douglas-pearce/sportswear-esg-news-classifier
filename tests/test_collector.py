@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 
 from src.data_collection.collector import NewsCollector, CollectionStats, is_blocked_domain
 from src.data_collection.api_client import ArticleData
+from src.data_collection.fetch_failures import FetchResult
 from src.data_collection.models import SCRAPE_NO_BRAND_ERROR
 from src.data_collection.scraper import ScrapeResult
 
@@ -67,7 +68,7 @@ class TestInMemoryDeduplication:
         def search_side_effect(*args, **kwargs):
             result = [articles_batch1, articles_batch2][call_count[0]]
             call_count[0] += 1
-            return (result, None)
+            return FetchResult(articles=result)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -103,7 +104,7 @@ class TestInMemoryDeduplication:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -139,7 +140,7 @@ class TestInMemoryDeduplication:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -166,7 +167,7 @@ class TestInMemoryDeduplication:
             ArticleData(article_id="article_1", title="Article 1", url="http://example.com/1", brands_mentioned=["Nike"]),
         ]
 
-        mock_api.search_news.return_value = (articles, None)
+        mock_api.search_news.return_value = FetchResult(articles=articles)
         mock_api.generate_search_queries.return_value = [("query", None)]
 
         # Use property to track calls
@@ -174,7 +175,7 @@ class TestInMemoryDeduplication:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -214,7 +215,7 @@ class TestBrandFiltering:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -253,7 +254,7 @@ class TestCollectFromApi:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return ([], None)
+            return FetchResult()
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -279,7 +280,7 @@ class TestCollectFromApi:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return ([], None)
+            return FetchResult()
 
         mock_api.search_news.side_effect = search_side_effect
         mock_api.generate_search_queries.return_value = [("query", None)]
@@ -312,7 +313,7 @@ class TestCollectFromApi:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -351,7 +352,7 @@ class TestCollectFromApi:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -542,7 +543,7 @@ class TestDomainFiltering:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -596,7 +597,7 @@ class TestDomainFiltering:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
@@ -643,7 +644,7 @@ class TestDomainFiltering:
 
         def search_side_effect(*args, **kwargs):
             call_count[0] += 1
-            return (articles, None)
+            return FetchResult(articles=articles)
 
         mock_api.search_news.side_effect = search_side_effect
         type(mock_api).api_calls_made = property(lambda self: call_count[0])
