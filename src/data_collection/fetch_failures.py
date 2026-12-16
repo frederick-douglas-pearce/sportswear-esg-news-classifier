@@ -8,13 +8,14 @@ so it exits 2 and its `collection_runs` row is not `success`.
 The classes are what a client can observe from its HTTP exchange:
 
 - `rate_limited`: HTTP 429.
-- `http_error`: any other non-success, including a 200 whose body reports an error.
+- `http_error`: any other non-success status, and a NewsData 200 whose JSON body reports an
+  error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse`.
 - `transport`: the request did not complete (timeout, connection refused or dropped).
 - `parse`: the body could not be read as the expected shape, or every item in it failed to parse.
 
-The bulk GKG path (#392) reuses them for file fetches: a failed download is `http_error` or
-`transport`, an unreadable file is `parse`, and it adds `checksum`. A poll that finds no new
-file is not a fetch failure and must never count toward "every fetch failed" (D072).
+The bulk GKG path (#392) is to reuse them for file fetches: a failed download will be
+`http_error` or `transport`, an unreadable file `parse`, and it will add `checksum`. A poll that
+finds no new file is not a fetch failure and must never count toward "every fetch failed" (D072).
 """
 
 from __future__ import annotations
@@ -48,8 +49,9 @@ class FetchResult:
 
     `unparseable` counts items the source returned that were dropped because they could not be
     parsed; it is set on a successful fetch and on a fetch that failed because every item was
-    unparseable. `status_code` is the HTTP status of a non-success response, so a reader can
-    tell a refused key (401/403) from a server error without another class.
+    unparseable. `status_code` is the HTTP status of a response whose status was not 200; it is
+    None for a 200 whose body reports an error and for a request that got no response. Today
+    only NewsData's retry rule reads it; run stats do not record it (per-source metrics: #391).
     """
 
     articles: list[ArticleData] = field(default_factory=list)
@@ -70,13 +72,12 @@ def failure_for_status(status_code: int) -> FetchFailure:
 def failure_for_request_error(exc: httpx.RequestError) -> FetchFailure:
     """The class of an httpx request error.
 
-    A body that could not be decoded is `parse`; a redirect loop is `http_error`; anything
-    else a request can raise (timeouts, connection and protocol errors) is `transport`.
+    A body that could not be decoded is `parse`; anything else a request can raise (timeouts,
+    connection and protocol errors) is `transport`. The clients do not follow redirects, so a
+    3xx arrives as a status and is `http_error`.
     """
     if isinstance(exc, httpx.DecodingError):
         return FetchFailure.PARSE
-    if isinstance(exc, httpx.TooManyRedirects):
-        return FetchFailure.HTTP_ERROR
     return FetchFailure.TRANSPORT
 
 

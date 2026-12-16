@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote, urlencode
 
 import httpx
 from pydantic import BaseModel, Field
@@ -130,9 +131,13 @@ class NewsDataClient:
         """
         Search for news articles: one fetch, retried once on a transport failure or a 5xx.
 
+        A fetch counts once in api_calls_made (and so against --max-calls) whether or not it is
+        retried, so it can make up to two HTTP requests (D072).
+
         Returns:
             The fetch's FetchResult: its articles and next_page token, or the failure's class.
-            Errors other than httpx request errors propagate.
+            An httpx request error, an unreadable or wrongly shaped body, and an item that fails
+            to parse are classified or counted; any other exception propagates.
         """
         params = {"apikey": self.api_key, "q": query, "language": language}
         if category is not None:
@@ -165,10 +170,16 @@ class NewsDataClient:
 
         The API key travels in the query string, so nothing here logs the URL or an httpx
         exception's text (which can carry the request), and nothing calls raise_for_status
-        (whose message holds the URL).
+        (whose message holds the URL). httpx itself logs each request's URL at INFO on the
+        `httpx` logger; collect_news.setup_logging holds that logger at WARNING (moving the key
+        to a header is #402).
+
+        The query is encoded as the newsdataapi SDK encoded it, a space as %20 (httpx's params=
+        would write +).
         """
+        url = f"{NEWSDATA_LATEST_URL}?{urlencode(params, quote_via=quote)}"
         try:
-            response = self.client.get(NEWSDATA_LATEST_URL, params=params)
+            response = self.client.get(url)
         except httpx.RequestError as e:
             return FetchResult(failure=failure_for_request_error(e), detail=type(e).__name__)
 

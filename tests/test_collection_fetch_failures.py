@@ -14,7 +14,7 @@ import pytest
 from scripts import collect_news
 from src.data_collection.api_client import NEWSDATA_LATEST_URL, NewsDataClient
 from src.data_collection.collector import CollectionStats, NewsCollector, error_message_for
-from src.data_collection.fetch_failures import FetchFailure
+from src.data_collection.fetch_failures import FetchFailure, failure_for_request_error
 from src.data_collection.gdelt_client import GDELTClient
 
 API_KEY = "test-secret-key-387"
@@ -176,10 +176,21 @@ class TestEachFailureCountedByClass:
         assert result.failure is FetchFailure.HTTP_ERROR
         assert "UnsupportedFilter" in result.detail
 
+    def test_newsdata_body_not_an_object_is_parse(self):
+        client, _ = make_client("newsdata", lambda r, n: httpx.Response(200, json=["a", "list"]))
+
+        assert client.search_news("Nike").failure is FetchFailure.PARSE
+
     def test_newsdata_results_not_a_list_is_parse(self):
         client, _ = make_client("newsdata", lambda r, n: httpx.Response(200, json={"status": "success", "results": None}))
 
         assert client.search_news("Nike").failure is FetchFailure.PARSE
+
+    def test_an_undecodable_body_is_parse_and_other_request_errors_transport(self):
+        request = httpx.Request("GET", "https://example.com")
+
+        assert failure_for_request_error(httpx.DecodingError("bad gzip", request=request)) is FetchFailure.PARSE
+        assert failure_for_request_error(httpx.RemoteProtocolError("disconnected", request=request)) is FetchFailure.TRANSPORT
 
     @pytest.mark.parametrize("source", SOURCES)
     def test_an_error_that_is_not_a_request_error_propagates(self, source):
@@ -203,6 +214,16 @@ class TestNewsDataRequest:
         (request,) = recorder.requests
         assert str(request.url).split("?")[0] == NEWSDATA_LATEST_URL
         assert dict(request.url.params) == {"apikey": API_KEY, "q": "Nike OR Adidas", "language": "en"}
+
+    def test_spaces_in_the_query_are_encoded_as_percent_20(self):
+        """As the newsdataapi SDK sent them (urlencode with quote); httpx's params= writes +."""
+        client, recorder = make_client("newsdata", lambda r, n: httpx.Response(200, json=ok_body("newsdata", [])))
+
+        client.search_news('"Under Armour" OR Nike')
+
+        raw_query = recorder.requests[0].url.query.decode()
+        assert "q=%22Under%20Armour%22%20OR%20Nike" in raw_query
+        assert "+" not in raw_query
 
     def test_category_and_page_are_sent_only_when_given(self):
         client, recorder = make_client("newsdata", lambda r, n: httpx.Response(200, json=ok_body("newsdata", [])))
@@ -247,6 +268,27 @@ class TestNewsDataRequest:
         assert result.failure is None
         assert len(result.articles) == 1
 
+    @pytest.mark.parametrize("status", [500, 599])
+    def test_a_persistent_server_error_is_retried_once(self, status):
+        sleeps = []
+        client, recorder = make_client("newsdata", lambda r, n: httpx.Response(status), sleeps)
+
+        result = client.search_news("Nike")
+
+        assert len(recorder.requests) == 2
+        assert sleeps == [7]
+        assert result.failure is FetchFailure.HTTP_ERROR
+        assert result.status_code == status
+        assert client.api_calls_made == 1
+
+    @pytest.mark.parametrize("respond", [timeout, lambda r, n: httpx.Response(503)], ids=["timeout", "503"])
+    def test_gdelt_does_not_retry(self, respond):
+        client, recorder = make_client("gdelt", respond)
+
+        client.search_news("Nike")
+
+        assert len(recorder.requests) == 1
+
     @pytest.mark.parametrize("respond", [rate_limited, forbidden, unparseable_body], ids=["429", "403", "parse"])
     def test_other_failures_are_not_retried(self, respond):
         sleeps = []
@@ -257,26 +299,16 @@ class TestNewsDataRequest:
         assert len(recorder.requests) == 1
         assert sleeps == []
 
-    def test_the_api_key_never_reaches_a_log_line(self, caplog):
-        """Every failure case, the retry included, with logging at DEBUG everywhere except httpx.
+    def test_a_transport_error_carrying_the_url_keeps_the_key_out_of_the_result(self):
+        def leaky(request, n):
+            raise httpx.ConnectError(f"cannot reach {request.url}", request=request)
 
-        collect_news.setup_logging holds the httpx and httpcore loggers at WARNING, because
-        httpx logs each request's URL at INFO; this test runs under the same setting.
-        """
-        caplog.set_level(logging.DEBUG)
-        caplog.set_level(logging.WARNING, logger="httpx")
-        caplog.set_level(logging.WARNING, logger="httpcore")
+        client, _ = make_client("newsdata", leaky)
 
-        def echoes_key(request, n):
-            return httpx.Response(401, json={"status": "error", "results": {"code": "Unauthorized", "message": f"key {API_KEY} invalid"}})
+        result = client.search_news("Nike")
 
-        for respond, _ in FAILURE_CASES + [(echoes_key, None)]:
-            client, _ = make_client("newsdata", respond)
-            collector = make_collector("newsdata", client)
-            collector.collect_from_api(dry_run=True)
-
-        assert "newsdata fetch failed" in caplog.text
-        assert API_KEY not in caplog.text
+        assert result.failure is FetchFailure.TRANSPORT
+        assert API_KEY not in result.detail
 
 
 def run_main(source, respond, argv_extra=(), database=None):
@@ -304,7 +336,7 @@ def recorded_run(database):
 
 @pytest.fixture(autouse=True)
 def _restore_httpx_log_levels():
-    """collect_news.main() lowers the httpx loggers' level; put it back for other tests."""
+    """collect_news.main() raises the httpx loggers' level to WARNING; put it back for other tests."""
     levels = {name: logging.getLogger(name).level for name in ("httpx", "httpcore")}
     yield
     for name, level in levels.items():
@@ -320,7 +352,7 @@ class TestRunOutcome:
 
         status, error_message = recorded_run(database)
         assert code == 2
-        assert status != "success"
+        assert status == "partial"
         assert error_message.startswith(f"{source}: all ")
         assert "rate_limited=" in error_message
 
@@ -387,6 +419,34 @@ class TestRunOutcome:
         assert "gdelt fetch failed: rate_limited (HTTP 429)" in caplog.text
 
 
+class TestApiKeyStaysOutOfLogs:
+    """The key travels in NewsData's query string, and httpx logs each request's URL at INFO.
+
+    These run through collect_news.main(), so its setup_logging decides the httpx logger's level;
+    the test sets no logger level of its own besides the root's.
+    """
+
+    @pytest.mark.parametrize(
+        "respond",
+        [
+            lambda r, n: httpx.Response(200, json=ok_body("newsdata", [NEWSDATA_ARTICLE])),
+            lambda r, n: httpx.Response(503),
+            lambda r, n: httpx.Response(
+                401, json={"status": "error", "results": {"code": "Unauthorized", "message": f"key {API_KEY} invalid"}}
+            ),
+            lambda r, n: (_ for _ in ()).throw(httpx.ConnectError(f"cannot reach {r.url}", request=r)),
+        ],
+        ids=["200", "retried-503", "401-echoes-key", "connect-error-with-url"],
+    )
+    def test_no_log_line_holds_the_key(self, caplog, respond):
+        caplog.set_level(logging.DEBUG)
+
+        run_main("newsdata", respond)
+
+        assert "Collection complete" in caplog.text
+        assert API_KEY not in caplog.text
+
+
 class TestZeroCalls:
     def test_a_run_that_made_no_call_warns_without_an_error(self, caplog):
         client, recorder = make_client("gdelt", rate_limited)
@@ -400,13 +460,33 @@ class TestZeroCalls:
         assert "no API call was made" in caplog.text
 
 
+class TestClientReuse:
+    def test_each_run_counts_its_own_calls(self):
+        """A client reused across runs (as gdelt_backfill.py does) has a cumulative api_calls_made."""
+        queries = len(GDELTClient().generate_search_queries())
+
+        def succeeds_then_fails(request, n):
+            if n <= queries:
+                return httpx.Response(200, json={})
+            return httpx.Response(429)
+
+        client, _ = make_client("gdelt", succeeds_then_fails)
+        collector = make_collector("gdelt", client)
+
+        first = collector.collect_from_api(dry_run=True)
+        second = collector.collect_from_api(dry_run=True)
+
+        assert first.errors == []
+        assert second.errors == [f"gdelt: all {queries} calls failed (rate_limited={queries})"]
+
+
 class TestCombinedStats:
     def test_collect_daily_news_keeps_every_api_phase_field(self):
         def blocked_and_failing(request, n):
             if n == 1:
                 return httpx.Response(429)
             item = dict(GDELT_ARTICLE, url=f"https://blocked.example/{n}", title=f"Nike story {n}")
-            return httpx.Response(200, json={"articles": [item]})
+            return httpx.Response(200, json={"articles": [item, {"title": "no url"}]})
 
         client, _ = make_client("gdelt", blocked_and_failing)
         collector = make_collector("gdelt", client)
@@ -416,11 +496,18 @@ class TestCombinedStats:
 
         assert stats.fetch_failures == {"rate_limited": 1}
         assert stats.articles_blocked_domain == 3
+        assert stats.articles_unparseable == 3
 
 
 class TestErrorMessage:
     def test_none_without_errors(self):
         assert error_message_for([]) is None
+
+    @pytest.mark.parametrize("n", [1, 5])
+    def test_up_to_the_cap_lists_every_error_with_no_count(self, n):
+        errors = [f"e{i}" for i in range(n)]
+
+        assert error_message_for(errors) == "; ".join(errors)
 
     def test_capped_with_a_count_of_the_rest(self):
         message = error_message_for([f"e{i}" for i in range(7)])

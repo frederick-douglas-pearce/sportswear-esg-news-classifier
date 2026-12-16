@@ -165,7 +165,8 @@ class GDELTClient:
             The fetch's FetchResult: its articles (GDELT has no pagination token, so next_page
             is None), or the failure's class. A body with no `articles` key is an empty
             success; a body that is not JSON or not an object, or whose `articles` is not a
-            list, is `parse`. Errors other than httpx request errors propagate.
+            list, is `parse`; an item that fails to parse is counted. Any other exception
+            propagates. A failed fetch is not retried.
         """
         # Build query parameters
         gdelt_lang = LANGUAGE_MAP.get(language, "English")

@@ -4944,3 +4944,18 @@ included, at INFO.
    `<source>: all <n> calls failed` prefix names the source until #391 adds a column.
 5. The cron wrappers capture the script's exit code under `set -e`, so a non-zero exit reaches the
    log line that reports it.
+
+**Amendment (2026-12-16, PR #401 round-1 scope ruling, owner approved).**
+- §1: #392's bulk path *is to* reuse `FetchFailure`/`FetchResult` and add `checksum`; nothing in
+  the tree uses them for file fetches yet.
+- §2: `--max-calls` and `api_calls_made` count fetches, as before; a retried NewsData fetch counts
+  once and makes two HTTP requests (the SDK made up to five, uncounted). A retry that recovers is
+  invisible to the run's stats (only a WARNING line records it), so whether one retry is enough
+  needs #391 to count retried and recovered fetches (scope comment on #391). The key is in the
+  query string and httpx logs request URLs at INFO; `collect_news.setup_logging` holding the
+  `httpx` logger at WARNING is what keeps it out of the logs, tested through `main`; moving the
+  key to NewsData's `X-ACCESS-KEY` header is #402. The query encodes spaces as `%20`, as the SDK
+  did.
+- §3: the clients used to log and swallow every exception, so an exception they do not classify
+  now ends the run (`failed`, exit 1, no scrape phase).
+- Hermetic tests of the cron wrappers' exit-code capture are #403.
