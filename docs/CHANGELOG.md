@@ -4,6 +4,14 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-16: Brand patterns no longer match "lining" or a lowercase "on cloud"/"on running" (#397, D073)
+
+- **Li-Ning**: a separator is required between "Li" and "Ning" (a space or a hyphen form), or the run-together `LiNing` in that casing, so "lining" no longer matches ("relining", which never matched, is now tested too).
+- **On Running**: the `On` token keeps its casing (`On` or `ON`, scoped inside each pattern with `(?-i:...)`), the word after it any case, so "on cloud", "on running", "on holding" and other casings of "On" ("on Running", "oN Cloud") no longer match while "On Cloud", "On running shoes" and "ON RUNNING" do.
+- **Accepted residuals**: a sentence-initial, all-caps or title-case phrase ("On running days", "Doubles Down On Cloud"); the personal name "Li Ning" still matches, and a run-together "Lining"/"LINING" meant as the brand no longer does (collection's key is `li-ning`).
+- **Invariant**: D044's "the brand test is never narrower than collection extraction" now exempts On Running with "On" in any casing but "On" or "ON" (`FIRST_WORD_CASED` in `tests/test_brand_match.py`); the collection extractors are unchanged. An article collected on a lowercase "on running" alone is skipped at the scrape as naming no brand, unless its scraped text names On Running in a form the patterns still match (the brand's own forms, or an accepted residual).
+- **Follow-on**: D073 directs #390's GKG title matching to take its patterns from `brand_match`. Stored rows are the owner's triage (dry run, then the move after a backup); #287 keeps its corpus research.
+
 ### 2026-12-16: Collection counts failed calls by class, and a source whose every call failed fails the run (#387, D072)
 
 - **Classes**: `src/data_collection/fetch_failures.py` defines `FetchFailure` (`rate_limited`, `http_error`, `transport`, `parse`) and `FetchResult`, which both clients' `search_news` now return. Only httpx request errors and JSON or shape errors are classified, and an item that fails to parse is counted; any other exception now propagates (the clients used to log and swallow every exception): the run is recorded `failed`, exits 1 and skips scraping. A call whose items all fail to parse is a `parse` failure; a GDELT body with no `articles` key is an empty result.

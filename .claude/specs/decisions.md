@@ -3192,7 +3192,8 @@ build their schema with `create_all`.
 **Status:** accepted 2026-11-09 (architect review; at the plan gate the owner chose a bulk move over
 per-row review, and no labeling-pipeline gate). Amended 2026-11-10 by the owner's adoption of the
 architect's scope ruling on PR #271's code review. Amended by D047 (#273): the brand test leaves
-out a site's cookie notice.
+out a site's cookie notice. Amended by D073 (#397): On Running with "On" in any casing but "On" or
+"ON" is not a mention, so §2's never-narrower invariant exempts it.
 
 **Context.** An article's `brands_mentioned` is extracted at collection from its title (and, for
 NewsData, also its description and content field). When the scraped `full_content` named none of
@@ -4959,3 +4960,51 @@ included, at INFO.
 - §3: the clients used to log and swallow every exception, so an exception they do not classify
   now ends the run (`failed`, exit 1, no scrape phase).
 - Hermetic tests of the cron wrappers' exit-code capture are #403.
+
+## D073: A Lowercase "on running" Is Not a Mention of On Running, and Li-Ning Needs a Separator (#397)
+
+**Date:** 2026-12-16. **Status:** accepted (architect pass at #397's plan, review on #397
+issuecomment-7786924983; the owner approved the plan 2026-12-16, kept `LiNing`, and made the merge
+wait on #287's corpus check, run by the owner from the branch). Amends D044 §2's invariant.
+
+**Context.** #389's spike over GDELT GKG titles found Li-Ning's `\bLi\s*Ning\b` matching "lining"
+and On Running's `\bOn\s+Cloud\b` matching "on cloud" (patterns are matched with `re.IGNORECASE`);
+#287 records the same for "on running". #390 will match GKG titles against these patterns. D044's
+tests pin that the scraper's brand test is never narrower than collection-time extraction, and both
+legacy extractors (`api_client._extract_brands`, `gdelt_client._extract_brands`) match the lowercased
+brand name in lowercased text, so they extract "on running".
+
+**Decision.**
+1. On Running's `On` token is case-sensitive inside each pattern (`(?-i:On|ON)`), the word after it
+   case-insensitive, so the patterns behave the same alone or joined into one alternation under a
+   global `IGNORECASE`. Li-Ning requires a separator (space or a hyphen form) or the case-sensitive
+   run-together `LiNing`.
+2. D044 §2's invariant is restated: the brand test is never narrower than collection extraction,
+   except for listed brands whose first word counts only in the brand's casing or all caps (On
+   Running: "on running" and "on Running" are rejected, though collection extracts them).
+   The list (`FIRST_WORD_CASED`) lives in `tests/test_brand_match.py` with each brand's reason; the
+   agreement tests skip only the lowercase sample for listed brands and check every other sample form
+   for every brand, and tests assert that each listed brand is in `BRANDS`, that its patterns reject
+   the first word lowercased or mixed case, and that collection still extracts the lowercase name.
+3. The collection extractors are unchanged (fork B rejected): calling `brand_match` from them would
+   widen NewsData extraction wherever a brand's patterns are wider than its name, and change the
+   collector's keep/drop; special-casing On in both duplicates the
+   rule in a client #393 deletes. `src/fp1_nb/feature_transformer.py`'s extractor feeds the served
+   FP model's features and does not change.
+
+**Accepted residuals.** A sentence-initial, all-caps or title-case "On Running/Cloud/Holding" still
+matches ("Doubles Down On Cloud"); "On Cloud" must match. The personal name "Li Ning" still matches.
+Run-together "Lining"/"LINING" as the brand no longer matches (collection's key is `li-ning`).
+
+**Consequences.**
+- Stored rows: the owner runs `scripts/triage_no_brand_content.py --dry-run`, then the move after a
+  backup. #287 stays open for its corpus research and checklist; this change answers its item 2
+  (extractors unchanged, the gate narrower).
+- Digest quote outcomes (`claims.names_brand` and the paragraph's `brand_span`) and view-3/4 request
+  bytes (`src/digest/changes.py`'s `names_brand` marks) follow the patterns, so a pattern change can
+  make `draft_digest.py --from-draft` refuse an older raw draft (D053), and the committed-post check
+  (`tests/test_posts_frontmatter.py`, D067) re-reads committed digest posts under the new patterns;
+  the policy for repairing a published post is #375's.
+- For #390/#388: collection patterns come from `brand_match`, with any stricter subset defined there
+  rather than in the GKG parser, so collection stays within the gate; #390 extends the differential
+  test to its matcher and carries the title-case residual to its gate.
