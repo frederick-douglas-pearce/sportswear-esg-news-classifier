@@ -629,3 +629,44 @@ def test_the_parser_bounds_are_the_articles_columns():
     assert columns.image_url.type.length == MAX_URL_CHARS
     assert columns.source_name.type.length == MAX_SOURCE_NAME_CHARS
     assert len("https://") + MAX_SOURCE_NAME_CHARS <= columns.source_url.type.length
+
+
+# Literals other code reads (#390 acceptance gate, mutation survivors)
+
+
+def test_checksum_is_its_own_class_with_its_own_value():
+    assert FetchFailure.CHECKSUM.value == "checksum"
+    assert FetchFailure.CHECKSUM is not FetchFailure.PARSE
+    data = gkg_zip(row())
+    assert parse_gkg_file(data, "0" * 32).failure.value == "checksum"
+
+
+def test_stored_source_is_the_literal_gdelt_gkg():
+    # #391 and #398 read this string from stored rows; compare the literal, not the constant
+    [article] = parse(gkg_zip(row())).articles
+    assert article.raw_response["source"] == "gdelt_gkg"
+
+
+def test_article_id_hashes_the_url_exactly_as_given():
+    url = "https://Example.com/News/Nike-Story?ID=7"
+    assert article_id_for_url(url) == hashlib.md5(url.encode()).hexdigest()
+    assert article_id_for_url(url) != article_id_for_url(url.lower())
+    assert article_id_for_url(url) == GDELTClient()._generate_article_id(url)
+    [article] = parse(gkg_zip(row(url=url))).articles
+    assert article.article_id == hashlib.md5(url.encode()).hexdigest()
+
+
+def test_the_parser_matches_all_names_without_their_offsets(monkeypatch):
+    import src.data_collection.gkg_parser as gkg_parser
+
+    seen = []
+    real = gkg_parser.collection_brands_in_text
+
+    def recording(text, brands):
+        seen.append(text)
+        return real(text, brands)
+
+    monkeypatch.setattr(gkg_parser, "collection_brands_in_text", recording)
+    parse(gkg_zip(row(title="Shoe story", all_names="Puma,40;Phil Knight,77")))
+    assert "Puma\nPhil Knight" in seen  # the names joined for the first pass, offsets gone
+    assert not any(",40" in text or ",77" in text for text in seen)
