@@ -30,6 +30,10 @@ class Settings(BaseModel):
     gdelt_max_records: int = Field(
         default_factory=lambda: int(os.getenv("GDELT_MAX_RECORDS", "250"))
     )
+    # Largest unzipped GKG file the bulk parser reads; a larger one is refused (#390, D074)
+    gkg_max_uncompressed_bytes: int = Field(
+        default_factory=lambda: int(os.getenv("GKG_MAX_UNCOMPRESSED_BYTES", str(64 * 1024 * 1024)))
+    )
     project_root: Path = Field(
         default_factory=lambda: Path(__file__).parent.parent.parent
     )

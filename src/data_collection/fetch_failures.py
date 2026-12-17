@@ -12,10 +12,12 @@ The classes are what a client can observe from its HTTP exchange:
   error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse`.
 - `transport`: the request did not complete (timeout, connection refused or dropped).
 - `parse`: the body could not be read as the expected shape, or every item in it failed to parse.
+- `checksum`: a bulk GKG file whose md5 is not the one GDELT lists for it (#390, D074).
 
-The bulk GKG path (#392) is to reuse them for file fetches: a failed download will be
-`http_error` or `transport`, an unreadable file `parse`, and it will add `checksum`. A poll that
-finds no new file is not a fetch failure and must never count toward "every fetch failed" (D072).
+The bulk GKG path reuses them for file fetches: its parser (`gkg_parser.parse_gkg_file`, #390)
+returns `checksum` or `parse`, and #392's download is to return `http_error` or `transport`. A
+poll that finds no new file is not a fetch failure and must never count toward "every fetch
+failed" (D072).
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ class FetchFailure(StrEnum):
     HTTP_ERROR = "http_error"
     TRANSPORT = "transport"
     PARSE = "parse"
+    CHECKSUM = "checksum"
 
 
 @dataclass
@@ -49,7 +52,9 @@ class FetchResult:
 
     `unparseable` counts items the source returned that were dropped because they could not be
     parsed; it is set on a successful fetch and on a fetch that failed because every item was
-    unparseable. `status_code` is the HTTP status of a response whose status was not 200; it is
+    unparseable. `dropped` counts items a source returned that were left out by rule rather than
+    as unparseable, by reason (the GKG parser's `non_web`, `no_title`, `no_brand`, #390); the API clients leave
+    it empty. `status_code` is the HTTP status of a response whose status was not 200; it is
     None for a 200 whose body reports an error and for a request that got no response. Today
     only NewsData's retry rule reads it; run stats do not record it (per-source metrics: #391).
     """
@@ -60,6 +65,7 @@ class FetchResult:
     detail: str | None = None
     status_code: int | None = None
     unparseable: int = 0
+    dropped: dict[str, int] = field(default_factory=dict)
 
 
 def failure_for_status(status_code: int) -> FetchFailure:
