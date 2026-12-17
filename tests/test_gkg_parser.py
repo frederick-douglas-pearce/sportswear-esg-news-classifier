@@ -3,21 +3,26 @@
 import hashlib
 import io
 import random
+import tracemalloc
 import zipfile
 from datetime import datetime
 
 import pytest
 
-from src.data_collection.fetch_failures import FetchFailure
+from src.data_collection.config import Settings
+from src.data_collection.fetch_failures import FetchFailure, FetchResult
 from src.data_collection.gdelt_client import GDELTClient
 from src.data_collection.gkg_parser import (
     FIELD_COUNT,
     GKG_SOURCE,
+    MAX_SOURCE_NAME_CHARS,
     MAX_TITLE_BYTES,
     MAX_URL_CHARS,
+    _split_names,
     article_id_for_url,
     parse_gkg_file,
 )
+from src.data_collection.models import Article
 
 MEMBER = "20261214151500.gkg.csv"
 
@@ -48,10 +53,10 @@ def row(
     return "\t".join(fields)
 
 
-def gkg_zip(*lines, member=MEMBER, extra_members=()):
+def gkg_zip(*lines, member=MEMBER, extra_members=(), compression=zipfile.ZIP_DEFLATED):
     """A zip holding ``member`` with ``lines`` joined by newlines, plus any extra members."""
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(buffer, "w", compression) as archive:
         archive.writestr(member, "\n".join(lines) + "\n")
         for name in extra_members:
             archive.writestr(name, "x")
@@ -161,11 +166,11 @@ def test_a_file_with_no_brand_match_is_an_empty_success():
     assert result.dropped == {"no_brand": 1, "non_web": 1}
 
 
-def test_empty_lines_and_crlf_are_not_rows():
-    data = gkg_zip(row() + "\r", "", row(url="https://example.com/b") + "\r")
+def test_empty_lines_and_crlf_blank_lines_are_not_rows():
+    data = gkg_zip(row() + "\r", "", "\r", row(url="https://example.com/b") + "\r")
     result = parse(data)
     assert len(result.articles) == 2
-    assert result.articles[0].raw_response["gkg_date"] == "20261214151500"
+    assert result.unparseable == 0
     assert rows_total(result) == 2
 
 
@@ -191,22 +196,30 @@ def test_matched_by_records_each_matcher(title, organizations, all_names, expect
     assert article.raw_response["matched_by"] == expected
 
 
-def test_all_names_offsets_are_stripped_and_names_with_commas_kept():
+def test_split_names_strips_only_the_trailing_offset():
+    assert _split_names("Under Armour, Inc.,120;Brooks Running,7", strip_offsets=True) == [
+        "Under Armour, Inc.",
+        "Brooks Running",
+    ]
+    assert _split_names("Nike, Inc.;adidas ag") == ["Nike, Inc.", "adidas ag"]
+    assert _split_names(";; ;Puma") == ["Puma"]
+
+
+def test_all_names_entries_match_each_brand():
     names = "Under Armour, Inc.,120;Brooks Running,7"
     [article] = parse(gkg_zip(row(title="Shoe story", all_names=names))).articles
     assert article.raw_response["matched_by"]["all_names"] == ["Under Armour", "Brooks Running"]
 
 
-def test_a_brand_spanning_two_names_is_not_matched():
+@pytest.mark.parametrize(
+    "organizations, all_names",
+    [("over and under;armour plating", ""), ("", "over and under,3;armour plating,9")],
+    ids=["organizations", "all_names"],
+)
+def test_a_brand_spanning_two_names_is_not_matched(organizations, all_names):
     # "Under" ends one name and "Armour" starts the next: no single name names the brand
-    result = parse(gkg_zip(row(title="Shoe story", organizations="over and under;armour plating")))
+    result = parse(gkg_zip(row(title="Shoe story", organizations=organizations, all_names=all_names)))
     assert result.articles == []
-    assert result.dropped == {"no_brand": 1}
-
-
-def test_an_offset_is_not_read_as_part_of_a_name():
-    # "361,..." would make "361 Degrees" span the offset if offsets were kept
-    result = parse(gkg_zip(row(title="Shoe story", all_names="Degrees North,361;Nothing,5")))
     assert result.dropped == {"no_brand": 1}
 
 
@@ -323,7 +336,19 @@ def test_an_empty_zip_is_refused():
     assert result.failure == FetchFailure.PARSE
 
 
-@pytest.mark.parametrize("member", ["20261214151500.export.CSV", "../20261214151500.gkg.csv", "gkg.csv", "20261214151500.gkg.csv.txt"])
+@pytest.mark.parametrize(
+    "member",
+    [
+        "20261214151500.export.CSV",
+        "../20261214151500.gkg.csv",
+        "gkg.csv",
+        "20261214151500.gkg.csv.txt",
+        "2026121415150.gkg.csv",  # 13 digits
+        "20261214151500Xgkg.csv",  # the dots are literal
+        "20261214151500.gkgXcsv",
+        "٢٠٢٦١٢١٤١٥١٥٠٠.gkg.csv",  # non-ASCII digits
+    ],
+)
 def test_unexpected_member_name_is_refused(member):
     result = parse(gkg_zip(row(), member=member))
     assert result.failure == FetchFailure.PARSE
@@ -404,3 +429,195 @@ def test_article_id_matches_the_doc_client():
 def test_article_id_is_the_md5_of_the_url():
     # Pinned literally so it survives the DOC client's deletion (#393)
     assert article_id_for_url("https://example.com/a") == "cd69b81ea00cc2798797293cbc92d643"
+
+
+# Refusal order, the cap's field and bound, compression, encryption (#390 review round 1)
+
+
+def test_the_checksum_is_checked_before_the_zip_is_read():
+    assert parse_gkg_file(b"not a zip", "0" * 32).failure == FetchFailure.CHECKSUM
+    over_cap = gkg_zip(row())
+    assert parse_gkg_file(over_cap, "0" * 32, max_uncompressed_bytes=1).failure == FetchFailure.CHECKSUM
+
+
+def _compressible_zip():
+    """A zip whose member deflates far below its size, with its member's declared sizes."""
+    data = gkg_zip(*(row(url=f"https://example.com/{i}") for i in range(500)))
+    info = zipfile.ZipFile(io.BytesIO(data)).infolist()[0]
+    assert info.compress_size * 10 < info.file_size
+    return data, info
+
+
+def test_the_cap_reads_the_unzipped_size_not_the_compressed_size():
+    data, info = _compressible_zip()
+    result = parse(data, max_uncompressed_bytes=info.file_size - 1)
+    assert result.failure == FetchFailure.PARSE
+    assert f"declares {info.file_size} bytes" in result.detail
+    assert info.compress_size < info.file_size - 1
+
+
+def test_a_member_exactly_at_the_cap_is_read():
+    data, info = _compressible_zip()
+    result = parse(data, max_uncompressed_bytes=info.file_size)
+    assert result.failure is None
+    assert len(result.articles) == 500
+
+
+def _refuse_open(monkeypatch):
+    def no_open(*args, **kwargs):
+        raise AssertionError("the member was opened")
+
+    monkeypatch.setattr(zipfile.ZipFile, "open", no_open)
+
+
+def test_an_over_cap_member_is_refused_before_it_is_opened(monkeypatch):
+    data = gkg_zip(row())
+    _refuse_open(monkeypatch)
+    result = parse(data, max_uncompressed_bytes=10)
+    assert result.failure == FetchFailure.PARSE
+    assert "declares" in result.detail
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA], ids=["bzip2", "lzma"])
+def test_a_member_not_stored_or_deflate_is_refused_before_it_is_opened(compression, monkeypatch):
+    data = gkg_zip(row(), compression=compression)
+    _refuse_open(monkeypatch)
+    result = parse(data)
+    assert result.failure == FetchFailure.PARSE
+    assert f"compression method {compression}" in result.detail
+
+
+def test_a_stored_member_is_read():
+    [article] = parse(gkg_zip(row(), compression=zipfile.ZIP_STORED)).articles
+    assert article.brands_mentioned == ["Nike"]
+
+
+def _set_header_field(data, local_offset, central_offset, size, value):
+    """Rewrite one field of the first member's local and central headers."""
+    data = bytearray(data)
+    for sig, offset in ((b"PK\x03\x04", local_offset), (b"PK\x01\x02", central_offset)):
+        at = data.find(sig)
+        data[at + offset : at + offset + size] = value.to_bytes(size, "little")
+    return bytes(data)
+
+
+def test_an_unknown_compression_method_is_refused():
+    data = _set_header_field(gkg_zip(row()), 8, 10, 2, 99)
+    result = parse(data)
+    assert result.failure == FetchFailure.PARSE
+    assert "compression method 99" in result.detail
+
+
+def test_an_encrypted_member_is_refused():
+    data = _set_header_field(gkg_zip(row()), 6, 8, 2, 1)
+    result = parse(data)
+    assert result.failure == FetchFailure.PARSE
+    assert "RuntimeError" in result.detail
+
+
+def test_decompression_stays_bounded_when_a_header_understates_the_size():
+    # 32 MiB of zeros deflates to a few KiB; the headers then declare 100 bytes. Reading must stop
+    # near the declared size, not decompress the whole stream before trimming it.
+    content = b"\0" * (32 * 1024 * 1024)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(MEMBER, content)
+    data = _set_header_field(buffer.getvalue(), 22, 24, 4, 100)
+    del content
+    tracemalloc.start()
+    try:
+        result = parse(data, max_uncompressed_bytes=1000)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert result.failure == FetchFailure.PARSE
+    assert peak < 4 * 1024 * 1024
+
+
+# The cap's setting
+
+
+def test_the_cap_setting_reads_its_environment_variable(monkeypatch):
+    monkeypatch.setenv("GKG_MAX_UNCOMPRESSED_BYTES", "123")
+    assert Settings().gkg_max_uncompressed_bytes == 123
+
+
+def test_the_cap_setting_defaults_to_64_mib(monkeypatch):
+    monkeypatch.delenv("GKG_MAX_UNCOMPRESSED_BYTES", raising=False)
+    assert Settings().gkg_max_uncompressed_bytes == 64 * 1024 * 1024
+
+
+# Row rules in their order
+
+
+def test_the_title_is_checked_for_control_characters_after_unescaping():
+    result = parse(gkg_zip(row(title="Nike &#x9d; story"), row(url="https://example.com/b", title="Nike &#128; story")))
+    assert result.unparseable == 1
+    assert [a.title for a in result.articles] == ["Nike € story"]
+
+
+def test_the_title_bound_is_in_utf8_bytes():
+    title = "Nike " + "é" * 600  # 605 characters, 1205 bytes
+    assert len(title) < MAX_TITLE_BYTES < len(title.encode())
+    result = parse(gkg_zip(row(title=title)))
+    assert result.unparseable == 1
+    escaped = "Nike " + "&amp;" * 300  # 1505 bytes raw, 305 after unescaping
+    [article] = parse(gkg_zip(row(title=escaped))).articles
+    assert article.title == "Nike " + "&" * 300
+
+
+def test_one_row_that_raises_loses_only_that_row(monkeypatch):
+    import src.data_collection.gkg_parser as gkg_parser
+
+    real = gkg_parser.collection_brands_in_text
+
+    def raises_on_boom(text, brands):
+        if text and "boom" in text:
+            raise RuntimeError("unexpected")
+        return real(text, brands)
+
+    monkeypatch.setattr(gkg_parser, "collection_brands_in_text", raises_on_boom)
+    result = parse(gkg_zip(row(title="Nike boom"), row(url="https://example.com/b")))
+    assert result.failure is None
+    assert result.unparseable == 1
+    assert [a.url for a in result.articles] == ["https://example.com/b"]
+
+
+def test_a_non_web_row_is_dropped_before_its_url_is_checked():
+    result = parse(gkg_zip(row(collection="2", url="Citation: Journal of Running 2026")))
+    assert result.failure is None
+    assert result.unparseable == 0
+    assert result.dropped == {"non_web": 1}
+
+
+def test_malformed_and_dropped_rows_with_no_article_are_a_success():
+    result = parse(gkg_zip("bad", row(title="Weather report")))
+    assert result.failure is None
+    assert result.unparseable == 1
+    assert result.dropped == {"no_brand": 1}
+
+
+def test_an_empty_member_is_an_empty_success():
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(MEMBER, "")
+    result = parse(buffer.getvalue())
+    assert result.failure is None
+    assert result.articles == [] and result.unparseable == 0 and result.dropped == {}
+
+
+# FetchResult and the articles table
+
+
+def test_fetch_result_dropped_defaults_to_a_new_empty_dict():
+    first, second = FetchResult(), FetchResult()
+    assert first.dropped == {}
+    assert first.dropped is not second.dropped
+
+
+def test_the_parser_bounds_are_the_articles_columns():
+    columns = Article.__table__.c
+    assert columns.url.type.length == MAX_URL_CHARS
+    assert columns.image_url.type.length == MAX_URL_CHARS
+    assert columns.source_name.type.length == MAX_SOURCE_NAME_CHARS
+    assert len("https://") + MAX_SOURCE_NAME_CHARS <= columns.source_url.type.length

@@ -338,6 +338,7 @@ The restore command includes safety features:
 | `SCRAPE_DELAY_SECONDS` | Delay between scrape requests | `2` |
 | `GDELT_TIMESPAN` | Default GDELT time window | `3m` |
 | `GDELT_MAX_RECORDS` | Max records per GDELT query | `250` |
+| `GKG_MAX_UNCOMPRESSED_BYTES` | Largest unzipped GKG file the bulk parser reads (#390) | `67108864` |
 
 ### LLM Labeling
 

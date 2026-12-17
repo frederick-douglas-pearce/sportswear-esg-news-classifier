@@ -11,9 +11,11 @@ Nothing in the bytes makes it raise:
 
 - an md5 that is not the one GDELT lists: ``checksum``;
 - a zip that cannot be read, more or fewer than one member, a member not named like a GKG file,
-  or a member larger unzipped than ``settings.gkg_max_uncompressed_bytes``: ``parse``;
-- a row without 27 fields, or whose URL, title or mapping cannot be stored, is counted in
-  ``unparseable`` and skipped; a file in which every row is such a row is ``parse``;
+  a member compressed other than stored or deflate, or a member that declares more bytes unzipped
+  than ``settings.gkg_max_uncompressed_bytes``: ``parse``;
+- a row without 27 fields, a web row whose URL or title cannot be stored, or a web row whose
+  record cannot be built (anything that raises), is counted in ``unparseable`` and skipped; a file
+  in which every row is such a row is ``parse``;
 - a row that is not a web article, has no title, or names no tracked brand is left out and
   counted in ``dropped`` under ``non_web``, ``no_title`` or ``no_brand``.
 
@@ -62,7 +64,7 @@ EXTRAS_XML = 26
 # V2SOURCECOLLECTIONIDENTIFIER of a web article
 WEB_COLLECTION = "1"
 
-MEMBER_NAME = re.compile(r"\d{14}\.gkg\.csv")
+MEMBER_NAME = re.compile(r"[0-9]{14}\.gkg\.csv")
 _PAGE_TITLE = re.compile(r"<PAGE_TITLE>(.*?)</PAGE_TITLE>", re.S)
 _WHITESPACE = re.compile(r"\s+")
 
@@ -75,6 +77,10 @@ MAX_TITLE_BYTES = 1000
 
 # How many member names a refusal's detail lists
 _DETAIL_MEMBERS = 3
+
+# The compression methods a member may use. Reading bzip2 or LZMA decompresses without a size
+# limit in CPython's zipfile, and a corrupt LZMA stream raises an error outside _ZIP_ERRORS.
+_COMPRESSION_METHODS = {zipfile.ZIP_STORED: "stored", zipfile.ZIP_DEFLATED: "deflate"}
 
 # What reading a zip can raise for bytes that are not a readable zip (a bad CRC is reported at
 # the member's end as BadZipFile, an encrypted member as RuntimeError)
@@ -133,12 +139,19 @@ def _read_member(data: bytes, cap: int) -> bytes:
             info = infos[0]
             if not MEMBER_NAME.fullmatch(info.filename):
                 raise _Refused(f"unexpected member name {info.filename[:80]!r}")
+            if info.compress_type not in _COMPRESSION_METHODS:
+                raise _Refused(f"member compression method {info.compress_type} is not stored or deflate")
             if info.file_size > cap:
                 raise _Refused(f"member declares {info.file_size} bytes unzipped, over the cap of {cap}")
-            # zipfile stops at the declared size, now known to be within the cap, and checks the
-            # CRC there, so a header that understates the size is refused as an unreadable zip
+            # Read at most the declared size: zipfile passes the size asked for to zlib as its output
+            # limit, so memory stays near the declared size (within the cap) however far the data
+            # would expand. A plain read() decompresses up to 1 GiB before trimming. zipfile returns
+            # no more than the declared size and checks the CRC over what it returns, so a header
+            # that understates the size with a CRC of the shorter content reads as that prefix: an
+            # accepted residual, since the md5 against GDELT's listing is what the file is trusted on
+            # (D074 §4).
             with archive.open(info) as member:
-                return member.read()
+                return member.read(info.file_size)
     except _Refused:
         raise
     except _ZIP_ERRORS as e:

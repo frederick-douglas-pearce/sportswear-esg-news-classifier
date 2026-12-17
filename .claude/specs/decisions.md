@@ -4948,7 +4948,9 @@ included, at INFO.
 
 **Amendment (2026-12-16, PR #401 round-1 scope ruling, owner approved).**
 - §1: #392's bulk path *is to* reuse `FetchFailure`/`FetchResult` and add `checksum`; nothing in
-  the tree uses them for file fetches yet.
+  the tree uses them for file fetches yet. *(Amended by D074 §4, #390: `checksum` is added by
+  #390's parser, `gkg_parser.parse_gkg_file`, which returns `FetchResult`; #392's download is to
+  return `http_error` or `transport`.)*
 - §2: `--max-calls` and `api_calls_made` count fetches, as before; a retried NewsData fetch counts
   once and makes two HTTP requests (the SDK made up to five, uncounted). A retry that recovers is
   invisible to the run's stats (only a WARNING line records it), so whether one retry is enough
@@ -5034,8 +5036,9 @@ API's full-text search (#398 decides from labeled data).
    collection extractors' test requires lowercase "on running" to be extracted. Altra Running
    keeps its bare `\bAltra\b` (owner: the press names the brand "Altra", and a full-name rule
    would lose those stories; no Altra false positive is known). Anta, Vans, Converse and Black
-   Diamond are not narrowed: no full-name form excludes their false positives, which the FP
-   classifier and #398 handle. The title-case On Running residual D073 hands here is accepted;
+   Diamond are not narrowed: Vans, Converse and Black Diamond have no longer form, and requiring
+   "Anta Sports" would also drop the press's plain "Anta"; the FP classifier and #398 handle their
+   false positives. The title-case On Running residual D073 hands here is accepted;
    #398 reports On Running separately. A lowercase organizations entry does not name On Running;
    an all-names entry in the source's casing does.
 2. **Provenance.** No migration. A bulk row's `raw_response` is `{"source": "gdelt_gkg",
@@ -5055,12 +5058,21 @@ API's full-text search (#398 decides from labeled data).
    dedupes by id and title.
 4. **Failures.** An md5 mismatch is a new `FetchFailure.CHECKSUM`, added here (D072 §1 said #392
    would add it); it counts toward all-fetches-failed. An unreadable zip, a member count other than
-   one, a member not named `<14 digits>.gkg.csv`, or a declared unzipped size over
-   `settings.gkg_max_uncompressed_bytes` (`GKG_MAX_UNCOMPRESSED_BYTES`, default 64 MiB) is
-   `parse`, with the size in the detail. zipfile reads no further than the declared size and checks
-   the CRC there, so a header that understates the size is refused as unreadable (the plan's
-   separate bounded-read check could not be reached and was left out). Every row malformed is
-   `parse`. Nothing in the bytes raises.
+   one, a member not named with 14 ASCII digits and `.gkg.csv`, a member compressed other than
+   stored or deflate, or a declared unzipped size over `settings.gkg_max_uncompressed_bytes`
+   (`GKG_MAX_UNCOMPRESSED_BYTES`, default 64 MiB) is `parse`, with the size in the detail. In
+   CPython's zipfile, a plain `read()` decompresses up to 1 GiB (deflate), or without limit (bzip2,
+   LZMA), before trimming to the declared size, and a corrupt LZMA stream raises outside the zip
+   errors; hence the compression allow-list, and the member is read with
+   `read(<declared size>)`, which zipfile passes to zlib as its output limit, so memory stays near
+   the declared size, within the cap (pinned by a `tracemalloc` test, so a Python change that drops
+   the bound fails CI). zipfile returns no more than the declared size and checks the CRC over it,
+   so a header that understates the size is refused when the CRC does not match. **Accepted
+   residual:** with a CRC forged over the shorter content, the member reads as that prefix. The md5
+   against GDELT's listing is what the file is trusted on, and #392 fetches the listing over HTTPS,
+   so whoever could forge that could forge arbitrary rows; decompressing the raw stream ourselves
+   to close it (rebuilding part of zipfile) was declined (round-1 scope ruling on PR #406, owner
+   approved 2026-12-17). Every row malformed is `parse`. Nothing in the bytes raises.
 5. **Return type.** `FetchResult` gains `dropped` (the API clients leave it empty); there is no
    wrapper type, so #392's download failures and parse results share one shape. GKG's `no_brand`
    count is not the collector's `articles_no_brand` (for #391).
