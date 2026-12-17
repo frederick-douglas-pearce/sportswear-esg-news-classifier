@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-16: A parser turns one GDELT GKG file into article records (#390, D074)
+
+- **Parser**: `src/data_collection/gkg_parser.py`'s `parse_gkg_file(data, expected_md5)` reads one GKG 2.1 zip from memory and returns a `FetchResult`: the brand-matched web articles as `ArticleData`, or the failure that refused the file. No network, no database; fetching, state and saving are #392's, and nothing calls it yet.
+- **Matching**: the title, and each entry of `V1ORGANIZATIONS` and `V2.1ALLNAMES` one name at a time, against `brand_match.COLLECTION_PATTERNS` (`collection_brands_in_text`): the scraped-text patterns with Columbia Sportswear and Brooks Running counted only by their full names. Each collection pattern is one of the brand's `BRAND_PATTERNS`, so the scraped-text test stays at least as wide. Altra Running keeps its bare "Altra" (owner).
+- **Records**: `article_id` is md5(url), as on the DOC path; `language` `en`, `country` empty, `published_at` the file's `V2.1DATE`. `raw_response` is `{"source": "gdelt_gkg", "gkg_record_id", "gkg_date", "matched_by": {"title", "organizations", "all_names"}}`, so #398 can compare the matchers.
+- **Refused or counted**: an md5 mismatch is the new `checksum` failure class; an unreadable zip, a member count other than one, an unexpected member name, a member compressed other than stored or deflate, or a declared unzipped size over `GKG_MAX_UNCOMPRESSED_BYTES` (default 64 MiB) is `parse`, and the member is read no further than its declared size, so memory stays within the cap; a malformed row (field count, an unstorable URL or title) is counted in `unparseable`, and a file of only malformed rows is `parse`; non-web, untitled and brandless rows are counted in the new `FetchResult.dropped`.
+
 ### 2026-12-16: Brand patterns no longer match "lining" or a lowercase "on cloud"/"on running" (#397, D073)
 
 - **Li-Ning**: a separator is required between "Li" and "Ning" (a space or a hyphen form), or the run-together `LiNing` in that casing, so "lining" no longer matches ("relining", which never matched, is now tested too).

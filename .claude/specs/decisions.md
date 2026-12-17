@@ -4948,7 +4948,9 @@ included, at INFO.
 
 **Amendment (2026-12-16, PR #401 round-1 scope ruling, owner approved).**
 - §1: #392's bulk path *is to* reuse `FetchFailure`/`FetchResult` and add `checksum`; nothing in
-  the tree uses them for file fetches yet.
+  the tree uses them for file fetches yet. *(Amended by D074 §4, #390: `checksum` is added by
+  #390's parser, `gkg_parser.parse_gkg_file`, which returns `FetchResult`; #392's download is to
+  return `http_error` or `transport`.)*
 - §2: `--max-calls` and `api_calls_made` count fetches, as before; a retried NewsData fetch counts
   once and makes two HTTP requests (the SDK made up to five, uncounted). A retry that recovers is
   invisible to the run's stats (only a WARNING line records it), so whether one retry is enough
@@ -5008,3 +5010,79 @@ Run-together "Lining"/"LINING" as the brand no longer matches (collection's key 
 - For #390/#388: collection patterns come from `brand_match`, with any stricter subset defined there
   rather than in the GKG parser, so collection stays within the gate; #390 extends the differential
   test to its matcher and carries the title-case residual to its gate.
+
+## D074: The Bulk GDELT Path Matches Titles and Extracted Names With Strict Patterns, and Records Provenance in raw_response (#390, for #388)
+
+**Date:** 2026-12-16. **Status:** accepted (architect pass at #390's plan, review on #390
+issuecomment-7796286134; the owner approved the plan 2026-12-16 and declined the architect's minor
+recommendation on Altra Running). Rules #388's epic-wide questions once; #391, #392, #393 and #398
+read it. Amends D072 §1's attribution of `checksum`.
+
+**Context.** GDELT's DOC API refuses this host (#387), so #388 moves GDELT to the bulk GKG 2.1
+files. #389's spike read real files: one tab-separated member a zip, 27 fields a row, a
+`<PAGE_TITLE>` in `V2EXTRASXML` on nearly every row (some with HTML entities), `V2.1DATE` the
+file's processing stamp, no source-country field. Bare "Columbia" and "Brooks" match places and
+people in titles; the extracted-names lists (`V1ORGANIZATIONS`, `V2.1ALLNAMES`) find articles whose
+title names no brand, mostly passing mentions, which the owner keeps for now in place of the DOC
+API's full-text search (#398 decides from labeled data).
+
+**Decision.**
+1. **Matching.** `src/data_collection/gkg_parser.py` matches the title, and each entry of the
+   organizations and all-names lists one name at a time, with `brand_match.COLLECTION_PATTERNS`
+   (`collection_brands_in_text`): `BRAND_PATTERNS` with Columbia Sportswear and Brooks Running
+   counted only by their full names. Each collection pattern is one of the brand's
+   `BRAND_PATTERNS` (tested), so the scraped-text test is never narrower than what the bulk path
+   collected (D044, D073); a separate differential test covers the bulk matcher, since the
+   collection extractors' test requires lowercase "on running" to be extracted. Altra Running
+   keeps its bare `\bAltra\b` (owner: the press names the brand "Altra", and a full-name rule
+   would lose those stories; no Altra false positive is known). Anta, Vans, Converse and Black
+   Diamond are not narrowed: Vans, Converse and Black Diamond have no longer form, and requiring
+   "Anta Sports" would also drop the press's plain "Anta"; the FP classifier and #398 handle their
+   false positives. The title-case On Running residual D073 hands here is accepted;
+   #398 reports On Running separately. A lowercase organizations entry does not name On Running;
+   an all-names entry in the source's casing does.
+2. **Provenance.** No migration. A bulk row's `raw_response` is `{"source": "gdelt_gkg",
+   "gkg_record_id", "gkg_date", "matched_by": {"title", "organizations", "all_names"}}`, each a
+   list of brands, so #398 can ask "organizations only" (the raw row is not stored).
+   `gkg_parser.GKG_SOURCE` is the one spelling of the source; #391's run-source vocabulary reuses
+   it. A run's source (what a run did) and an article's provenance (which source inserted the row)
+   are different fields. `raw_response` is `json`, which `->`, `->>` and
+   `json_array_elements_text` read.
+3. **Rows.** A row that is not a web article, has no title, or names no brand is left out and
+   counted (`FetchResult.dropped`: `non_web`, `no_title`, `no_brand`). A row without 27 fields, or
+   whose URL is not a storable http(s) URL, or whose title holds a control character or is too long
+   for the unique `lower(title)` index, is malformed (`unparseable`): a value that fails an INSERT
+   aborts the collector's shared session. Optional fields that would not store become None.
+   `language` is `en`, `country` is empty, `published_at` is `V2.1DATE`. `article_id` is md5(url),
+   the DOC rule, so a URL stored from the DOC path collides. No within-file dedupe: the collector
+   dedupes by id and title.
+4. **Failures.** An md5 mismatch is a new `FetchFailure.CHECKSUM`, added here (D072 §1 said #392
+   would add it); it counts toward all-fetches-failed. An unreadable zip, a member count other than
+   one, a member not named with 14 ASCII digits and `.gkg.csv`, a member compressed other than
+   stored or deflate, or a declared unzipped size over `settings.gkg_max_uncompressed_bytes`
+   (`GKG_MAX_UNCOMPRESSED_BYTES`, default 64 MiB) is `parse`, with the size in the detail. In
+   CPython's zipfile, a plain `read()` decompresses up to 1 GiB (deflate), or without limit (bzip2,
+   LZMA), before trimming to the declared size, and a corrupt LZMA stream raises outside the zip
+   errors; hence the compression allow-list, and the member is read with
+   `read(<declared size> + 1)`, which zipfile passes to zlib as its output limit, so memory stays
+   near the declared size, within the cap (pinned by
+   `tests/test_gkg_parser.py::test_decompression_stays_bounded_when_a_header_understates_the_size`,
+   so a Python change that drops the bound fails CI). zipfile returns no more than the declared
+   size and checks the CRC over it, so a header that understates the size is refused when the CRC
+   does not match; the extra byte makes the check run at a declared size of 0 too (`read(0)`
+   returns nothing unchecked). **Accepted
+   residual:** with a CRC forged over the shorter content, the member reads as that prefix. The md5
+   against GDELT's listing is what the file is trusted on, and #392 fetches the listing over HTTPS,
+   so whoever could forge that could forge arbitrary rows; decompressing the raw stream ourselves
+   to close it (rebuilding part of zipfile) was declined (round-1 scope ruling on PR #406, owner
+   approved 2026-12-17). Every row malformed is `parse`. Nothing in the bytes raises.
+5. **Return type.** `FetchResult` gains `dropped` (the API clients leave it empty); there is no
+   wrapper type, so #392's download failures and parse results share one shape. GKG's `no_brand`
+   count is not the collector's `articles_no_brand` (for #391).
+
+**Consequences.**
+- #392: fetch `lastupdate.txt` and `masterfilelist.txt` over HTTPS (or the md5 is no integrity
+  check), cap a download at its listed size, rule whether an oversize file is retried or marked
+  processed, and pass parser output through the collector's filters.
+- #393 deletes the DOC client and the test comparing `article_id_for_url` with it; the literal-md5
+  test stays.

@@ -13,6 +13,12 @@ article's own brand string could fail the check. ``tests/test_brand_match.py`` c
 brand in ``BRANDS``, with one exception (D073, amending D044): On Running counts only with "On"
 written "On" or "ON". In any other casing ("on running", "on Running") it is an English
 phrase, not a mention, so its patterns reject it although collection extracts it.
+
+The bulk GDELT path (#390, D074) matches brands in GKG titles and extracted names with
+``collection_brands_in_text``, which reads ``COLLECTION_PATTERNS``: ``BRAND_PATTERNS`` with the
+bare "Columbia" and "Brooks" fallbacks left out, since in a title they also match places and
+people ("Columbia County", "Garth Brooks", #389). Each collection pattern is one of the brand's ``BRAND_PATTERNS``, so the
+scraped-text test is never narrower than what that path collected.
 """
 
 import re
@@ -101,6 +107,16 @@ BRAND_PATTERNS: dict[str, list[str]] = {
 }
 
 
+# The bulk GDELT path's patterns (#390, D074): each brand's BRAND_PATTERNS, except that Columbia
+# Sportswear and Brooks Running count only by their full names. Every entry is one of the brand's
+# BRAND_PATTERNS (tests/test_brand_match.py), so collection is never wider than the scraped-text test.
+_COLLECTION_FULL_NAME_ONLY: dict[str, list[str]] = {
+    "Columbia Sportswear": [r"\bColumbia\s+Sportswear\b"],
+    "Brooks Running": [r"\bBrooks\s+Running\b"],
+}
+COLLECTION_PATTERNS: dict[str, list[str]] = {**BRAND_PATTERNS, **_COLLECTION_FULL_NAME_ONLY}
+
+
 def brands_in_text(text: str | None, brands: list[str]) -> list[str]:
     """The brands, of those given, that ``text`` names, in the order given.
 
@@ -115,9 +131,23 @@ def brands_in_text(text: str | None, brands: list[str]) -> list[str]:
 def brand_span(text: str | None, brand: str) -> str | None:
     """The first span of ``text`` that names ``brand`` by its patterns, or None (``brands_in_text``'s
     test for one brand, returning what matched so a reader can see a lenient match)."""
+    return _span(text, brand, BRAND_PATTERNS)
+
+
+def collection_brands_in_text(text: str | None, brands: list[str]) -> list[str]:
+    """The brands, of those given, that ``text`` names by ``COLLECTION_PATTERNS``, in the order
+    given: the bulk GDELT path's brand test for a title or an extracted name (#390, D074)."""
+    if not text:
+        return []
+    return [brand for brand in brands if _span(text, brand, COLLECTION_PATTERNS) is not None]
+
+
+def _span(text: str | None, brand: str, table: dict[str, list[str]]) -> str | None:
+    """The first span of ``text`` that one of ``brand``'s patterns in ``table`` matches, or None.
+    A brand ``table`` does not list matches its own name at word boundaries."""
     if not text:
         return None
-    for pattern in BRAND_PATTERNS.get(brand, [rf"\b{re.escape(brand)}\b"]):
+    for pattern in table.get(brand, [rf"\b{re.escape(brand)}\b"]):
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             return match.group(0)

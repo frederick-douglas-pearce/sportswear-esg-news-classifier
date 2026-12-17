@@ -152,6 +152,7 @@ Each API call ("fetch") either returns articles or fails with one class (`src/da
 | `http_error` | Any other non-success status, and a NewsData 200 whose body reports an error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse` |
 | `transport` | The request did not complete: timeout, connection refused or dropped |
 | `parse` | The body is not the expected JSON shape, or every item it returned failed to parse |
+| `checksum` | Bulk GKG files only: the file's md5 is not the one GDELT lists for it (#390, D074; the parser returns it, #392 wires it into collection) |
 
 A GDELT body with no `articles` key is an empty result, not a failure. Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
 

@@ -8,11 +8,13 @@ import pytest
 from src.data_collection.api_client import NewsDataClient
 from src.data_collection.brand_match import (
     BRAND_PATTERNS,
+    COLLECTION_PATTERNS,
     CONSENT_NOTICE_MARKERS,
     brand_mentions,
     brand_span,
     brands_in_article_text,
     brands_in_text,
+    collection_brands_in_text,
     is_consent_notice_paragraph,
     without_consent_notice,
 )
@@ -107,6 +109,77 @@ def test_collection_still_extracts_what_the_listed_brands_reject(extract, brand)
     text = f"report: {brand.lower()} said"
     assert brand in extract(text)
     assert brands_in_article_text(text, [brand]) == []
+
+
+# The bulk GDELT path's matcher (#390, D074). Not in EXTRACTORS: those extract lowercase
+# "on running", which COLLECTION_PATTERNS reject as BRAND_PATTERNS do (D073).
+@pytest.mark.parametrize("brand", BRANDS)
+def test_collection_patterns_are_each_one_of_the_brands_patterns(brand):
+    """Strict is a subset of lenient by construction: every collection pattern is one of the
+    brand's BRAND_PATTERNS, so the scraped-text test never rejects what the bulk path collected."""
+    assert set(COLLECTION_PATTERNS[brand]) <= set(BRAND_PATTERNS[brand])
+    assert COLLECTION_PATTERNS[brand]
+
+
+def test_collection_patterns_narrow_only_columbia_and_brooks():
+    narrowed = {brand for brand in BRANDS if COLLECTION_PATTERNS[brand] != BRAND_PATTERNS[brand]}
+    assert narrowed == {"Columbia Sportswear", "Brooks Running"}
+
+
+@pytest.mark.parametrize("brand_test", BRAND_TESTS)
+@pytest.mark.parametrize("brand", BRANDS)
+def test_matches_whatever_the_bulk_path_collected(brand, brand_test):
+    """Differential: every brand the bulk path's matcher finds in a text, the scraped-text test
+    finds in the same text."""
+    for text in _agreement_texts(brand):
+        collected = collection_brands_in_text(text, BRANDS)
+        assert brand in collected
+        assert set(collected) <= set(brand_test(text, BRANDS))
+
+
+@pytest.mark.parametrize(
+    "text, brand",
+    [
+        ("Columbia County approves budget", "Columbia Sportswear"),
+        ("Columbia University study", "Columbia Sportswear"),
+        ("Garth Brooks adds tour dates", "Brooks Running"),
+        ("Brake lining recall", "Li-Ning"),
+        ("Data stored on cloud servers", "On Running"),
+    ],
+)
+def test_collection_rejects_what_brand_patterns_reject_and_bare_columbia_and_brooks(text, brand):
+    assert collection_brands_in_text(text, [brand]) == []
+
+
+@pytest.mark.parametrize(
+    "text, brand",
+    [
+        ("Columbia County approves budget", "Columbia Sportswear"),
+        ("Garth Brooks adds tour dates", "Brooks Running"),
+    ],
+)
+def test_scraped_text_test_keeps_bare_columbia_and_brooks(text, brand):
+    assert brands_in_text(text, [brand]) == [brand]
+
+
+@pytest.mark.parametrize(
+    "text, brand",
+    [
+        ("Columbia Sportswear raises guidance", "Columbia Sportswear"),
+        ("COLUMBIA  SPORTSWEAR cuts jobs", "Columbia Sportswear"),
+        ("Brooks Running opens a plant", "Brooks Running"),
+        ("Altra unveils a trail shoe", "Altra Running"),
+        ("Arc’teryx store opens", "Arc'teryx"),
+    ],
+)
+def test_collection_brand_forms_match(text, brand):
+    assert collection_brands_in_text(text, [brand]) == [brand]
+
+
+def test_collection_brands_in_given_order_and_empty_text():
+    assert collection_brands_in_text("Puma and Nike", ["Nike", "Puma"]) == ["Nike", "Puma"]
+    assert collection_brands_in_text("", BRANDS) == []
+    assert collection_brands_in_text(None, BRANDS) == []
 
 
 def test_every_tracked_brand_has_patterns():
