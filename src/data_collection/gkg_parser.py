@@ -143,15 +143,16 @@ def _read_member(data: bytes, cap: int) -> bytes:
                 raise _Refused(f"member compression method {info.compress_type} is not stored or deflate")
             if info.file_size > cap:
                 raise _Refused(f"member declares {info.file_size} bytes unzipped, over the cap of {cap}")
-            # Read at most the declared size: zipfile passes the size asked for to zlib as its output
-            # limit, so memory stays near the declared size (within the cap) however far the data
-            # would expand. A plain read() decompresses up to 1 GiB before trimming. zipfile returns
-            # no more than the declared size and checks the CRC over what it returns, so a header
-            # that understates the size with a CRC of the shorter content reads as that prefix: an
-            # accepted residual, since the md5 against GDELT's listing is what the file is trusted on
-            # (D074 §4).
+            # Ask for one byte past the declared size: zipfile passes the size asked for to zlib as
+            # its output limit, so memory stays near the declared size (within the cap) however far
+            # the data would expand, where a plain read() decompresses up to 1 GiB before trimming.
+            # zipfile returns no more than the declared size and checks the CRC over what it
+            # returns; the extra byte makes it read, and so check, even when the declared size is
+            # 0 (read(0) returns b"" unchecked). A header that understates the size with a CRC of
+            # the shorter content reads as that prefix: an accepted residual, since the md5 against
+            # GDELT's listing is what the file is trusted on (D074 §4).
             with archive.open(info) as member:
-                return member.read(info.file_size)
+                return member.read(info.file_size + 1)
     except _Refused:
         raise
     except _ZIP_ERRORS as e:

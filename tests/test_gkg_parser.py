@@ -378,6 +378,14 @@ def test_a_member_whose_header_understates_its_size_is_refused():
     assert "unreadable zip" in result.detail
 
 
+def test_a_member_declaring_size_zero_is_still_crc_checked():
+    # read(0) would return b"" without checking the CRC, passing the whole file as empty
+    data = _set_header_field(gkg_zip(*(row(url=f"https://example.com/{i}") for i in range(20))), 22, 24, 4, 0)
+    result = parse(data)
+    assert result.failure == FetchFailure.PARSE
+    assert "unreadable zip" in result.detail
+
+
 def test_the_default_cap_comes_from_settings(monkeypatch):
     import src.data_collection.gkg_parser as gkg_parser
 

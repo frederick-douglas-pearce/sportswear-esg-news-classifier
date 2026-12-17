@@ -5064,10 +5064,13 @@ API's full-text search (#398 decides from labeled data).
    CPython's zipfile, a plain `read()` decompresses up to 1 GiB (deflate), or without limit (bzip2,
    LZMA), before trimming to the declared size, and a corrupt LZMA stream raises outside the zip
    errors; hence the compression allow-list, and the member is read with
-   `read(<declared size>)`, which zipfile passes to zlib as its output limit, so memory stays near
-   the declared size, within the cap (pinned by a `tracemalloc` test, so a Python change that drops
-   the bound fails CI). zipfile returns no more than the declared size and checks the CRC over it,
-   so a header that understates the size is refused when the CRC does not match. **Accepted
+   `read(<declared size> + 1)`, which zipfile passes to zlib as its output limit, so memory stays
+   near the declared size, within the cap (pinned by
+   `tests/test_gkg_parser.py::test_decompression_stays_bounded_when_a_header_understates_the_size`,
+   so a Python change that drops the bound fails CI). zipfile returns no more than the declared
+   size and checks the CRC over it, so a header that understates the size is refused when the CRC
+   does not match; the extra byte makes the check run at a declared size of 0 too (`read(0)`
+   returns nothing unchecked). **Accepted
    residual:** with a CRC forged over the shorter content, the member reads as that prefix. The md5
    against GDELT's listing is what the file is trusted on, and #392 fetches the listing over HTTPS,
    so whoever could forge that could forge arbitrary rows; decompressing the raw stream ourselves
