@@ -9,14 +9,21 @@ wiping production data. To use a different test database:
     TEST_DATABASE_URL=postgresql://... RUN_DB_TESTS=1 pytest tests/test_database.py
 """
 
+import hashlib
 import os
 import pytest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+from sqlalchemy import text
 
 from src.data_collection.database import Database
 from src.data_collection.api_client import ArticleData
+from src.data_collection.fetch_failures import GKG_SOURCE, FetchFailure, FetchResult, SourceRunMetrics, fetch_unit
+from src.data_collection.gkg_parser import parse_gkg_file
 from src.data_collection.models import Article, CollectionRun, Base
+from tests.test_gkg_parser import gkg_zip, row
 
 
 def pytest_configure(config):
@@ -220,18 +227,24 @@ class TestCollectionRun:
     """Tests for collection run tracking."""
 
     def test_create_collection_run(self, test_db):
-        """Should create a new collection run."""
+        """Should create a new collection run with its source and mode."""
         with test_db.get_session() as session:
-            run = test_db.create_collection_run(session)
+            run = test_db.create_collection_run(session, source="newsdata")
 
             assert run.id is not None
             assert run.status == "running"
             assert run.started_at is not None
+            assert run.source == "newsdata"
+            assert run.run_mode == "live"
 
     def test_complete_collection_run(self, test_db):
         """Should update collection run with final statistics."""
+        metrics = SourceRunMetrics()
+        for _ in range(10):
+            metrics.record(FetchResult(articles=[MagicMock()] * 5))
+
         with test_db.get_session() as session:
-            run = test_db.create_collection_run(session)
+            run = test_db.create_collection_run(session, source="gdelt")
             run_id = run.id
 
         with test_db.get_session() as session:
@@ -239,7 +252,7 @@ class TestCollectionRun:
             test_db.complete_collection_run(
                 session,
                 run,
-                api_calls=10,
+                metrics=metrics,
                 articles_fetched=50,
                 articles_duplicates=5,
                 articles_scraped=45,
@@ -257,6 +270,196 @@ class TestCollectionRun:
             assert run.articles_scrape_failed == 3
             assert run.status == "success"
             assert run.completed_at is not None
+
+
+def _write_run(test_db, source, metrics, run_mode="live", **counts):
+    """Create and complete one run through the database API; return its id."""
+    with test_db.get_session() as session:
+        run_id = test_db.create_collection_run(session, source=source, run_mode=run_mode).id
+    with test_db.get_session() as session:
+        test_db.complete_collection_run(
+            session,
+            session.get(CollectionRun, run_id),
+            metrics=metrics,
+            articles_fetched=counts.get("articles_fetched", 0),
+            articles_duplicates=0,
+            articles_scraped=counts.get("articles_scraped", 0),
+            articles_scrape_failed=0,
+            status=counts.get("status", "success"),
+        )
+    return run_id
+
+
+@requires_postgres
+class TestSourceRunRecord:
+    """#391 AC1/AC2/AC5: each run's record, written and read back, with its own unit."""
+
+    def test_a_newsdata_run(self, test_db):
+        metrics = SourceRunMetrics()
+        metrics.record(FetchResult(articles=[MagicMock(), MagicMock()], retried=True))
+        metrics.record(FetchResult(failure=FetchFailure.TRANSPORT, retried=True))
+        metrics.record(FetchResult(failure=FetchFailure.RATE_LIMITED))
+        metrics.record(FetchResult(articles=[MagicMock()], unparseable=1))
+
+        run_id = _write_run(test_db, "newsdata", metrics, articles_fetched=2)
+
+        with test_db.get_session() as session:
+            run = session.get(CollectionRun, run_id)
+            assert run.source == "newsdata"
+            assert run.run_mode == "live"
+            assert fetch_unit(run.source) == "call"
+            assert run.api_calls_made == 4
+            assert run.fetches_attempted == 4
+            assert run.fetches_succeeded == 2
+            assert run.fetch_failures == {"transport": 1, "rate_limited": 1}
+            assert run.fetches_retried == 2
+            assert run.retries_recovered == 1
+            assert run.articles_returned == 3
+            assert run.articles_unparseable == 1
+            assert run.articles_dropped == {}
+            assert run.articles_fetched == 2
+            assert run.started_at.tzinfo is not None
+            assert run.completed_at.tzinfo is not None
+
+    def test_a_gkg_run_faked_from_parsed_files(self, test_db):
+        """No GKG collector exists until #392: its files are parsed and recorded as it will."""
+        good = gkg_zip(row(), row(url="https://www.example.com/a", title="Rain expected"), row(collection="2"))
+        unreadable = b"not a zip"
+        metrics = SourceRunMetrics()
+        metrics.record(parse_gkg_file(good, hashlib.md5(good).hexdigest()))
+        metrics.record(parse_gkg_file(good, "0" * 32))
+        metrics.record(parse_gkg_file(unreadable, hashlib.md5(unreadable).hexdigest()))
+
+        run_id = _write_run(test_db, GKG_SOURCE, metrics, run_mode="backfill", articles_fetched=1)
+
+        with test_db.get_session() as session:
+            run = session.get(CollectionRun, run_id)
+            assert run.source == "gdelt_gkg"
+            assert run.run_mode == "backfill"
+            assert fetch_unit(run.source) == "file"
+            assert run.api_calls_made is None
+            assert run.fetches_attempted == 3
+            assert run.fetches_succeeded == 1
+            assert run.fetch_failures == {"checksum": 1, "parse": 1}
+            assert run.articles_returned == 1
+            assert run.articles_dropped == {"no_brand": 1, "non_web": 1}
+            assert run.fetches_retried == 0
+
+    def test_a_run_never_completed_has_its_source_and_no_counts(self, test_db):
+        with test_db.get_session() as session:
+            run_id = test_db.create_collection_run(session, source="gdelt").id
+
+        with test_db.get_session() as session:
+            run = session.get(CollectionRun, run_id)
+            assert run.source == "gdelt"
+            assert run.status == "running"
+            assert run.fetches_attempted is None
+            assert run.fetch_failures is None
+
+
+MIGRATION_010 = Path(__file__).resolve().parent.parent / "migrations" / "010_collection_run_source_metrics.sql"
+MIGRATION_010_COLUMNS = [
+    "source",
+    "run_mode",
+    "fetches_attempted",
+    "fetches_succeeded",
+    "fetch_failures",
+    "fetches_retried",
+    "retries_recovered",
+    "articles_returned",
+    "articles_unparseable",
+    "articles_dropped",
+]
+
+
+def _schema_of(conn, schema):
+    """collection_runs' columns and indexes in one schema, comparable across schemas."""
+    columns = conn.execute(
+        text(
+            "SELECT column_name, data_type, character_maximum_length, is_nullable, column_default "
+            "FROM information_schema.columns WHERE table_schema = :s AND table_name = 'collection_runs' "
+            "ORDER BY column_name"
+        ),
+        {"s": schema},
+    ).fetchall()
+    indexes = conn.execute(
+        text("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = :s AND tablename = 'collection_runs'"),
+        {"s": schema},
+    ).fetchall()
+    return columns, sorted((name, definition.replace(f"{schema}.", "")) for name, definition in indexes)
+
+
+@requires_postgres
+class TestMigration010MatchesTheModel:
+    """#391 AC1: migration 010 over a pre-010 table builds what create_all builds."""
+
+    def test_migrated_schema_equals_create_all(self, test_db):
+        with test_db.engine.begin() as conn:
+            for schema in ("t391_migrated", "t391_model"):
+                conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+                conn.execute(text(f"CREATE SCHEMA {schema}"))
+                conn.execute(text(f"SET LOCAL search_path TO {schema}, public"))
+                CollectionRun.__table__.create(conn)
+            try:
+                # Back to the table as it stood before 010: no new columns or index, naive timestamps
+                conn.execute(text("SET LOCAL search_path TO t391_migrated, public"))
+                conn.execute(text("DROP INDEX ix_collection_runs_source_started_at"))
+                for column in MIGRATION_010_COLUMNS:
+                    conn.execute(text(f"ALTER TABLE collection_runs DROP COLUMN {column}"))
+                conn.execute(
+                    text(
+                        "ALTER TABLE collection_runs "
+                        "ALTER COLUMN started_at TYPE TIMESTAMP WITHOUT TIME ZONE, "
+                        "ALTER COLUMN completed_at TYPE TIMESTAMP WITHOUT TIME ZONE"
+                    )
+                )
+                conn.execute(text("INSERT INTO collection_runs (id, started_at, completed_at) "
+                                  "VALUES (gen_random_uuid(), '2026-12-01 06:00:00', '2026-12-01 06:05:00')"))
+                # psycopg2 interpolates nothing when no parameters are passed, so the migration's
+                # format() placeholders reach the server as written
+                conn.connection.cursor().execute(MIGRATION_010.read_text())
+                # Applied twice, as a re-run would: it must change nothing
+                conn.connection.cursor().execute(MIGRATION_010.read_text())
+
+                assert _schema_of(conn, "t391_migrated") == _schema_of(conn, "t391_model")
+                assert {c for c in MIGRATION_010_COLUMNS} <= {c.name for c in CollectionRun.__table__.columns}
+                started, completed, source = conn.execute(
+                    text("SELECT started_at, completed_at, source FROM collection_runs")
+                ).one()
+                assert started == datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc)
+                assert completed == datetime(2026, 12, 1, 6, 5, tzinfo=timezone.utc)
+                assert source is None
+            finally:
+                conn.execute(text("SET LOCAL search_path TO public"))
+                for schema in ("t391_migrated", "t391_model"):
+                    conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+
+
+@requires_postgres
+class TestDailyLabelingCollectionCount:
+    """#391 AC4: daily_labeling's 24-hour count counts runs, one row per run, whatever the source."""
+
+    def test_counts_each_run_in_the_last_24_hours(self, test_db):
+        from src.agent.workflows import daily_labeling
+
+        with test_db.get_session() as session:
+            session.query(CollectionRun).delete()
+
+        metrics = SourceRunMetrics()
+        metrics.record(FetchResult())
+        recent_newsdata = _write_run(test_db, "newsdata", metrics, articles_fetched=3, articles_scraped=2)
+        recent_gkg = _write_run(test_db, GKG_SOURCE, metrics, articles_fetched=4)
+        old = _write_run(test_db, "gdelt", metrics, articles_fetched=100)
+        with test_db.get_session() as session:
+            session.get(CollectionRun, old).started_at = datetime.now(timezone.utc) - timedelta(hours=30)
+
+        with patch.object(daily_labeling, "db", test_db):
+            stats = daily_labeling.check_collection_status(MagicMock(), {})
+
+        assert recent_newsdata and recent_gkg
+        assert stats["collection_runs_24h"] == 2
+        assert stats["articles_fetched_24h"] == 7
+        assert stats["articles_scraped_24h"] == 2
 
 
 @requires_postgres

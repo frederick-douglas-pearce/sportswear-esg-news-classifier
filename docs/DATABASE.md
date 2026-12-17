@@ -31,7 +31,31 @@ Stores article metadata from API + full scraped content + future embeddings:
 
 ## Collection Runs Table
 
-Logs each daily collection run with statistics for monitoring.
+Logs each collection run with statistics for monitoring. A run fetches from one source, and from
+migration `010_collection_run_source_metrics.sql` (#391, D075) its row records which and what its
+fetches returned. Every column 010 adds is nullable with no default: NULL means not recorded (a row
+written before 010, or a run killed before it completed). `init_db()` does not add columns to an
+existing table, so apply 010 before the first run of the code that writes them. A dry run writes no
+row.
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `started_at`, `completed_at` | DateTime (tz) | Time-zone aware from 010; earlier values were UTC and are read as UTC |
+| `status` | String | `running`, `success`, `partial` (errors recorded) or `failed` (the run raised) |
+| `source` | String | The fetch path: `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (bulk GKG files). Not the CLI flag, and not an article's provenance (`raw_response["source"]`, D074) |
+| `run_mode` | String | `live`, or `backfill` for a run given a start date (`gdelt_backfill.py`, `--start-date`), which reads past news and is not part of a live source's health record |
+| `fetches_attempted` | Integer | Fetches made: calls for `newsdata` and `gdelt`, files for `gdelt_gkg` (`fetch_failures.SOURCE_UNITS`). A retried fetch counts once |
+| `fetches_succeeded` | Integer | Fetches with a usable result; plus the sum of `fetch_failures`, equals `fetches_attempted` |
+| `fetch_failures` | JSONB | Failed fetches by class (`rate_limited`, `http_error`, `transport`, `parse`, `checksum`) |
+| `fetches_retried`, `retries_recovered` | Integer | Retried fetches (NewsData, once on a transport failure or a 5xx, D072), and those whose retry succeeded |
+| `articles_returned` | Integer | Articles successful fetches returned, before the collector's filters |
+| `articles_unparseable` | Integer | Items the source returned that could not be parsed |
+| `articles_dropped` | JSONB | Items left out by rule, by reason (the GKG parser's `non_web`, `no_title`, `no_brand`); not the collector's no-brand filter |
+| `articles_fetched` | Integer | Articles inserted as new rows |
+| `articles_duplicates` | Integer | Articles already stored under their ID |
+| `api_calls_made` | Integer | Superseded by `fetches_attempted`: from 010 the same count for call runs, NULL for file runs |
+| `articles_scraped`, `articles_scrape_failed` | Integer | The run's scrape phase over the shared pending queue, whatever source inserted the articles; not a measure of the run's source |
+| `error_message` | Text | A `partial` run's first five errors, a `failed` run's exception |
 
 ## Labeling Tables
 
@@ -129,8 +153,12 @@ docker exec esg_news_db psql -U postgres -d esg_news -c "SELECT COUNT(*) as scra
 docker exec esg_news_db psql -U postgres -d esg_news -c "
 SELECT
     started_at::date as date,
+    source,
+    run_mode,
     status,
-    api_calls_made,
+    fetches_attempted,
+    fetches_succeeded,
+    fetch_failures,
     articles_fetched,
     articles_duplicates,
     articles_scraped,

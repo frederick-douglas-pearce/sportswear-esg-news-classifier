@@ -33,6 +33,16 @@ with engine.connect() as conn:
     print(f'\nCOLLECTION (Last 7 days)')
     print(f'  Runs: {row.runs}, Fetched: {row.fetched}, Scraped: {row.scraped}, Failed: {row.failed}')
 
+    # Live runs per source (#391; rows before migration 010 have no source)
+    for r in conn.execute(text('''
+        SELECT source, COUNT(*) AS runs, SUM(fetches_attempted) AS attempted,
+               SUM(fetches_succeeded) AS succeeded, SUM(articles_fetched) AS new
+        FROM collection_runs
+        WHERE started_at >= NOW() - INTERVAL '7 days' AND source IS NOT NULL AND run_mode = 'live'
+        GROUP BY source ORDER BY source
+    ''')):
+        print(f'  {r.source}: {r.runs} runs, {r.succeeded}/{r.attempted} fetches succeeded, {r.new} new')
+
     # Labeling status
     print('\nLABELING STATUS')
     total = conn.execute(text('SELECT COUNT(*) FROM articles')).scalar()

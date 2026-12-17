@@ -4,6 +4,15 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-17: Each collection run records its source and its fetches (#391, D075)
+
+- **Migration**: `migrations/010_collection_run_source_metrics.sql` adds `source`, `run_mode`, `fetches_attempted`, `fetches_succeeded`, `fetch_failures` (JSONB by class), `fetches_retried`, `retries_recovered`, `articles_returned`, `articles_unparseable` and `articles_dropped` (JSONB by reason) to `collection_runs`, nullable with no default (NULL: not recorded), with an index on `(source, started_at)`, and makes `started_at` and `completed_at` time-zone aware (stored values read as UTC). Apply it before the first run of this code: `init_db()` does not add columns to an existing table. The model declares the same columns, and a database-tier test applies 010 to a pre-010 table and compares the result with what `create_all` builds.
+- **Source**: `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (`fetch_failures.SOURCE_UNITS`, which also gives each source's fetch unit: calls, or files for `gdelt_gkg`), written when the run is created, so a run that raises still has it. It names the fetch path, not the CLI flag, and is a different field from an article's provenance (D074 §2). `run_mode` is `backfill` for a run given a start date (`gdelt_backfill.py`, `--start-date`) and `live` otherwise.
+- **Counting**: `SourceRunMetrics.record` (`fetch_failures.py`) counts each fetch's `FetchResult` once; `CollectionStats.api_calls`, `fetch_failures` and `articles_unparseable` read from it, so `api_calls` is this run's calls, not the client's lifetime counter. `FetchResult.retried` marks a retried NewsData fetch, and the run counts retried fetches and recovered retries (D072 §2's open question). `api_calls_made` is written from the same count for call runs and NULL for file runs.
+- **Exception path**: the run's stats are owned by `collect_daily_news`, so a run that raises writes the counts it reached with status `failed`; an article counts as new only once its session commits.
+- **Dry run**: `--dry-run` writes no `collection_runs` row (it wrote one whose new-article count was articles it would have saved).
+- **Readers**: `daily_labeling`'s 24-hour count is unchanged (one row per run), tested against PostgreSQL; `queries/collection_queries.sql`, `docs/COLLECTION.md` and the `esg-status` skill show live runs per source.
+
 ### 2026-12-16: A parser turns one GDELT GKG file into article records (#390, D074)
 
 - **Parser**: `src/data_collection/gkg_parser.py`'s `parse_gkg_file(data, expected_md5)` reads one GKG 2.1 zip from memory and returns a `FetchResult`: the brand-matched web articles as `ArticleData`, or the failure that refused the file. No network, no database; fetching, state and saving are #392's, and nothing calls it yet.

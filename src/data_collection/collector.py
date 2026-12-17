@@ -1,6 +1,5 @@
 """Main collection orchestrator for ESG news data."""
 
-import dataclasses
 import logging
 import random
 from dataclasses import dataclass, field
@@ -11,7 +10,9 @@ from urllib.parse import urlparse
 from .api_client import NewsDataClient
 from .config import BLOCKED_DOMAINS, settings
 from .database import Database, db
+from .fetch_failures import SourceRunMetrics
 from .gdelt_client import GDELTClient
+from .models import CollectionRun
 from .scraper import ArticleScraper
 
 logger = logging.getLogger(__name__)
@@ -63,21 +64,36 @@ def is_blocked_domain(url: str | None, source_url: str | None) -> bool:
 
 @dataclass
 class CollectionStats:
-    """Statistics from a collection run."""
+    """Statistics from a collection run.
 
-    api_calls: int = 0
-    articles_fetched: int = 0
+    The run's fetches are counted once, in `metrics` (#391, D075); `api_calls`, `fetch_failures`
+    and `articles_unparseable` read from it.
+    """
+
+    articles_fetched: int = 0  # Rows inserted as new (a dry run: articles it would have saved)
     articles_duplicates: int = 0
     articles_duplicate_title: int = 0  # Same title from different sources
     articles_no_brand: int = 0  # Filtered out - no tracked brand mentioned
     articles_blocked_domain: int = 0  # Filtered out - from blocked source
     articles_scraped: int = 0
     articles_scrape_failed: int = 0
-    # Failed fetches by FetchFailure value, and articles a source returned that could not be
-    # parsed (#387, D072)
-    fetch_failures: dict[str, int] = field(default_factory=dict)
-    articles_unparseable: int = 0
+    metrics: SourceRunMetrics = field(default_factory=SourceRunMetrics)
     errors: list[str] = field(default_factory=list)
+
+    @property
+    def api_calls(self) -> int:
+        """This run's fetches (a retried fetch counts once)."""
+        return self.metrics.attempted
+
+    @property
+    def fetch_failures(self) -> dict[str, int]:
+        """Failed fetches by FetchFailure value (#387, D072)."""
+        return self.metrics.failures
+
+    @property
+    def articles_unparseable(self) -> int:
+        """Articles a source returned that could not be parsed."""
+        return self.metrics.unparseable
 
 
 # How many of a run's errors collection_runs.error_message holds
@@ -93,13 +109,18 @@ def error_message_for(errors: list[str]) -> str | None:
     return f"{shown} (+{hidden} more)" if hidden > 0 else shown
 
 
-def all_fetches_failed_error(source: str, calls: int, fetch_failures: dict[str, int]) -> str:
+def run_mode_for(start_datetime: datetime | None) -> str:
+    """A run given a start date reads past news: `backfill`; any other run is `live` (D075 §6)."""
+    return "backfill" if start_datetime is not None else "live"
+
+
+def all_fetches_failed_error(source: str, metrics: SourceRunMetrics) -> str:
     """The error a run records when every one of its source's fetches failed.
 
-    Its prefix names the source, which collection_runs has no column for until #391.
+    Its prefix names the source, which collection_runs.source also records (#391).
     """
-    breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(fetch_failures.items()))
-    return f"{source}: all {calls} calls failed ({breakdown})"
+    breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(metrics.failures.items()))
+    return f"{source}: all {metrics.attempted} calls failed ({breakdown})"
 
 
 class NewsCollector:
@@ -132,6 +153,7 @@ class NewsCollector:
         start_datetime: datetime | None = None,
         end_datetime: datetime | None = None,
         timespan: str | None = None,
+        stats: CollectionStats | None = None,
     ) -> CollectionStats:
         """
         Phase 1: Collect article metadata from API (NewsData.io or GDELT).
@@ -143,16 +165,18 @@ class NewsCollector:
             start_datetime: For GDELT - start of date range (overrides timespan)
             end_datetime: For GDELT - end of date range
             timespan: For GDELT - relative time window (e.g., "6h", "1w")
+            stats: The run's stats, counted into as the phase goes, so a caller holding them
+                still has the counts reached when this raises (default: new stats)
 
         Returns:
             CollectionStats with results
         """
         max_calls = max_calls or settings.max_api_calls_per_day
-        stats = CollectionStats()
-        # This run's fetches, counted here: the client's api_calls_made is cumulative over its
-        # life and reset by hand in gdelt_backfill.py
-        calls_made = 0
-        calls_failed = 0
+        stats = stats if stats is not None else CollectionStats()
+        # This run's fetches are counted in stats.metrics; the client's api_calls_made, which
+        # the max_calls check reads, is cumulative over its life and reset by hand in
+        # gdelt_backfill.py
+        metrics = stats.metrics
 
         # In-memory deduplication to track articles seen this run
         seen_article_ids: set[str] = set()
@@ -194,12 +218,8 @@ class NewsCollector:
             else:
                 result = self.api_client.search_news(query, category=category)
 
-            stats.api_calls = self.api_client.api_calls_made
-            calls_made += 1
-            stats.articles_unparseable += result.unparseable
+            metrics.record(result)
             if result.failure is not None:
-                calls_failed += 1
-                stats.fetch_failures[result.failure.value] = stats.fetch_failures.get(result.failure.value, 0) + 1
                 continue
 
             articles = result.articles
@@ -256,25 +276,28 @@ class NewsCollector:
                     )
                 continue
 
+            # Counted into the stats only once the session has committed: a commit that fails
+            # rolls back every insert it held, and a run that raises writes the counts it
+            # reached (D075 §10)
+            saved = {"new": 0, "duplicate_id": 0, "duplicate_title": 0}
             with self.db.get_session() as session:
                 for article_data in allowed_articles:
                     try:
                         _, status = self.db.upsert_article(session, article_data)
-                        if status == "new":
-                            stats.articles_fetched += 1
-                        elif status == "duplicate_id":
-                            stats.articles_duplicates += 1
-                        elif status == "duplicate_title":
-                            stats.articles_duplicate_title += 1
+                        if status in saved:
+                            saved[status] += 1
                     except Exception as e:
                         error_msg = f"Failed to save article {article_data.article_id}: {e}"
                         logger.warning(error_msg)
                         stats.errors.append(error_msg)
+            stats.articles_fetched += saved["new"]
+            stats.articles_duplicates += saved["duplicate_id"]
+            stats.articles_duplicate_title += saved["duplicate_title"]
 
-        if calls_made == 0:
+        if metrics.attempted == 0:
             logger.warning(f"{self.source}: no API call was made this run")
-        elif calls_failed == calls_made:
-            error_msg = all_fetches_failed_error(self.source, calls_made, stats.fetch_failures)
+        elif metrics.failed == metrics.attempted:
+            error_msg = all_fetches_failed_error(self.source, metrics)
             logger.error(error_msg)
             stats.errors.append(error_msg)
 
@@ -282,7 +305,8 @@ class NewsCollector:
             f"API collection complete: {stats.api_calls} calls, "
             f"{stats.articles_fetched} new, {stats.articles_duplicates} dup ID, "
             f"{stats.articles_duplicate_title} dup title, {stats.articles_no_brand} no brand, "
-            f"{stats.articles_blocked_domain} blocked, {calls_failed} failed calls {stats.fetch_failures}, "
+            f"{stats.articles_blocked_domain} blocked, {metrics.failed} failed calls {stats.fetch_failures}, "
+            f"{metrics.retried} retried ({metrics.recovered} recovered), "
             f"{stats.articles_unparseable} unparseable"
         )
         return stats
@@ -291,6 +315,7 @@ class NewsCollector:
         self,
         limit: int = 100,
         dry_run: bool = False,
+        stats: CollectionStats | None = None,
     ) -> CollectionStats:
         """
         Phase 2: Scrape full content for pending articles.
@@ -298,11 +323,12 @@ class NewsCollector:
         Args:
             limit: Maximum articles to scrape
             dry_run: If True, don't save to database
+            stats: The run's stats, counted into (default: new stats)
 
         Returns:
             CollectionStats with results
         """
-        stats = CollectionStats()
+        stats = stats if stats is not None else CollectionStats()
 
         with self.db.get_session() as session:
             pending = self.db.get_articles_pending_scrape(session, limit=limit)
@@ -374,69 +400,61 @@ class NewsCollector:
 
         Note: The API source is determined by the `source` parameter passed to __init__.
 
+        A run given a start date reads past news, so its collection_runs row is a `backfill`
+        run; any other run is `live` (D075 §6). A dry run writes no collection_runs row (D075
+        §11). A run that raises records the counts it reached, with status `failed`.
+
         Returns:
             Combined CollectionStats
         """
         self.db.init_db()
 
-        with self.db.get_session() as session:
-            run = self.db.create_collection_run(session)
-            run_id = run.id
+        run_id = None
+        if not dry_run:
+            run_mode = run_mode_for(start_datetime)
+            with self.db.get_session() as session:
+                run = self.db.create_collection_run(session, source=self.source, run_mode=run_mode)
+                run_id = run.id
 
+        stats = CollectionStats()
         try:
-            api_stats = self.collect_from_api(
+            self.collect_from_api(
                 max_calls=max_calls,
                 dry_run=dry_run,
                 brand_only=brand_only,
                 start_datetime=start_datetime,
                 end_datetime=end_datetime,
                 timespan=timespan,
+                stats=stats,
             )
-            scrape_stats = self.scrape_pending_articles(limit=scrape_limit, dry_run=dry_run)
+            self.scrape_pending_articles(limit=scrape_limit, dry_run=dry_run, stats=stats)
 
-            # Every API-phase field carries over, so a field added to CollectionStats is not
-            # dropped here
-            combined = dataclasses.replace(
-                api_stats,
-                articles_scraped=scrape_stats.articles_scraped,
-                articles_scrape_failed=scrape_stats.articles_scrape_failed,
-                errors=api_stats.errors + scrape_stats.errors,
-            )
+            status = "success" if not stats.errors else "partial"
+            if run_id is not None:
+                self._complete_run(run_id, stats, status=status, error_message=error_message_for(stats.errors))
 
-            status = "success" if not combined.errors else "partial"
-
-            with self.db.get_session() as session:
-                run = session.query(type(run)).get(run_id)
-                if run:
-                    self.db.complete_collection_run(
-                        session,
-                        run,
-                        combined.api_calls,
-                        combined.articles_fetched,
-                        combined.articles_duplicates,
-                        combined.articles_scraped,
-                        combined.articles_scrape_failed,
-                        status=status,
-                        error_message=error_message_for(combined.errors),
-                    )
-
-            logger.info(f"Daily collection complete: {combined}")
-            return combined
+            logger.info(f"Daily collection complete: {stats}")
+            return stats
 
         except Exception as e:
             logger.error(f"Collection failed: {e}")
-            with self.db.get_session() as session:
-                run = session.query(type(run)).get(run_id)
-                if run:
-                    self.db.complete_collection_run(
-                        session,
-                        run,
-                        self.api_client.api_calls_made,
-                        0,
-                        0,
-                        0,
-                        0,
-                        status="failed",
-                        error_message=str(e),
-                    )
+            if run_id is not None:
+                self._complete_run(run_id, stats, status="failed", error_message=str(e))
             raise
+
+    def _complete_run(self, run_id, stats: CollectionStats, status: str, error_message: str | None) -> None:
+        """Write the run's stats and status to its collection_runs row."""
+        with self.db.get_session() as session:
+            run = session.get(CollectionRun, run_id)
+            if run:
+                self.db.complete_collection_run(
+                    session,
+                    run,
+                    metrics=stats.metrics,
+                    articles_fetched=stats.articles_fetched,
+                    articles_duplicates=stats.articles_duplicates,
+                    articles_scraped=stats.articles_scraped,
+                    articles_scrape_failed=stats.articles_scrape_failed,
+                    status=status,
+                    error_message=error_message,
+                )

@@ -5086,3 +5086,80 @@ API's full-text search (#398 decides from labeled data).
   processed, and pass parser output through the collector's filters.
 - #393 deletes the DOC client and the test comparing `article_id_for_url` with it; the literal-md5
   test stays.
+
+## D075: Each Collection Run Records Its Source and Per-Source Fetch Metrics on collection_runs (#391, for #388)
+
+**Date:** 2026-12-17. **Status:** accepted (architect pass at #391's plan, review on #391
+issuecomment-7801774314; the owner approved the plan 2026-12-17, adopted item 11 and `run_mode` in
+#391, and added item 12).
+
+**Context.** `collection_runs` had no source column and no failure counts. GDELT's DOC API failed
+for months while its runs looked like quiet news days (#387), and a run's source showed only in the
+`<source>: all <n> calls failed` prefix of `error_message` (D072 §4). D072 §2 left open whether
+NewsData's single retry is enough, and a retry that recovers was visible only in a WARNING line.
+#396 will flag a degrading source from these records: a failure rate over a span, a no-yield streak
+(including no run at all), and yield below a trailing baseline. #392 adds the bulk GKG path, which
+fetches files rather than making calls. #394 backfills from historical files. D074 §2 ruled that a
+run's source and an article's provenance are different fields.
+
+**Decision.**
+1. **Shape.** The new fields are columns on `collection_runs`, one row per run and one source per
+   run. A command that ever collects several sources writes one row per source. A per-source child
+   table was rejected: no current or planned run spans sources, and it would add a join to every
+   read and a second write on the exception path.
+2. **Source.** `source` is one of `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg`
+   (`gkg_parser.GKG_SOURCE`). It names the fetch path, not the CLI flag: a bulk run says `gdelt_gkg`
+   even if #392 exposes it as `--source gdelt`. It is written when the run is created, so a run that
+   raises still has it; `create_collection_run` requires and validates it. Rows written before
+   migration 010 keep `source` NULL, meaning unknown, and are not backfilled. Once #393 deletes the
+   DOC client, `gdelt` remains only on historical rows and is not renamed.
+3. **Unit.** A source's fetch unit (`call` for `newsdata` and `gdelt`, `file` for `gdelt_gkg`) is
+   derived from one mapping in code, which is also the source vocabulary. It is not stored.
+4. **Counts.** New columns: `fetches_attempted`, `fetches_succeeded`, `fetch_failures` (JSONB,
+   `FetchFailure` value → count), `fetches_retried`, `retries_recovered`, `articles_returned`
+   (articles a source returned on successful fetches, before the collector's filters),
+   `articles_unparseable` and `articles_dropped` (JSONB, `FetchResult.dropped` summed by reason),
+   kept separate from the collector's `articles_no_brand` (D074 §5). `articles_fetched` keeps its
+   meaning: rows inserted as new. Invariants: `fetches_succeeded + sum(fetch_failures) =
+   fetches_attempted` and `retries_recovered <= fetches_retried <= fetches_attempted`. A poll that
+   finds no new file adds nothing to `fetches_attempted` (D072). Every new column is nullable with no
+   SQL default, so NULL means not recorded (migration 008's rule): `complete_collection_run` writes
+   every count, `0` and `{}` included, and a run killed before it completed keeps NULL. With no
+   default on either side, `create_all` and migration 010 build the same schema.
+5. **`api_calls_made`.** Kept for existing readers. Call-unit runs write it from the same count as
+   `fetches_attempted`, not from the client's lifetime counter; file runs write NULL.
+   `fetches_attempted` supersedes it.
+6. **Run mode.** `run_mode` is `live` or `backfill`, written when the run is created, so a backfill
+   does not enter a live source's baseline or streak. `collect_daily_news` derives it: a run given a
+   start date (`gdelt_backfill.py`, `--start-date`) is `backfill` (`collector.run_mode_for`). #394's
+   mode writes `backfill`.
+7. **Scrape stats.** `articles_scraped` and `articles_scrape_failed` stay run-level. They count the
+   shared pending-scrape queue and are not a measure of a source's health.
+8. **Retries.** `FetchResult.retried` is set on the final result of a fetch that was retried. A
+   recovered retry is a retried fetch with no failure. A retried fetch counts once in
+   `fetches_attempted` (D072 §2 amendment).
+9. **One counting seam.** `SourceRunMetrics` in `fetch_failures.py` turns each `FetchResult` into run
+   counts through `record(result)`. `CollectionStats` holds one and reads its failure, unparseable
+   and call counts from it, with no second count. #392's file loop records through it and writes
+   through `create_collection_run` and `complete_collection_run`.
+10. **Exception path.** The caller owns the run's metrics, so a run that raises writes the counts it
+    reached, with status `failed`. An article counts as new only after its session commits.
+11. **Dry run.** `--dry-run` writes no `collection_runs` row (owner): a dry run's `articles_fetched`
+    counted articles it would have saved, which a reader of these records would take for yield.
+12. **Timestamps.** `started_at` and `completed_at` become `TIMESTAMP WITH TIME ZONE` in migration
+    010 (owner). The model declared `started_at` time-zone aware while tables built before it hold
+    `timestamp without time zone`, and `completed_at` was naive in both. Both were written from UTC
+    clocks under a UTC session, so the conversion reads stored values as UTC
+    (`USING ... AT TIME ZONE 'UTC'`).
+
+**Consequences.**
+- `daily_labeling`'s 24-hour run count still counts one row per run; dry runs no longer count.
+- #392 records through `SourceRunMetrics` with source `gdelt_gkg`, and does not derive processed-file
+  state from these run-level counts, which cannot say which files a run processed.
+- #394 writes `run_mode = 'backfill'`.
+- #396 reads live rows per source; treats a NULL source as unknown and a stale `running` row as a
+  failed run; normalizes yield per fetch; and keeps its own list of expected sources, which drops
+  `gdelt` after #393.
+- A new failure class or drop reason needs no migration.
+- A further run field is added to both a later migration and the model; the DB-tier test compares
+  the two schemas.

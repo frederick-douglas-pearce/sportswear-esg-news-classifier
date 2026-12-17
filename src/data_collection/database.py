@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .api_client import ArticleData
 from .config import settings
+from .fetch_failures import RUN_MODES, SourceRunMetrics, fetch_unit
 from .text_normalize import normalize_text
 from .models import (
     Article,
@@ -149,9 +150,22 @@ class Database:
                 article.labeling_status = 'unlabelable'
                 article.labeling_error = scrape_failure_reason(status, error)
 
-    def create_collection_run(self, session: Session) -> CollectionRun:
-        """Create a new collection run record."""
-        run = CollectionRun(started_at=datetime.now(timezone.utc), status="running")
+    def create_collection_run(self, session: Session, source: str, run_mode: str = "live") -> CollectionRun:
+        """Create a new collection run record, with its source and mode written from the start.
+
+        Written at creation so a run that raises, or is killed, still says what it was fetching
+        (D075 §2). A ValueError names a source outside `SOURCE_UNITS` or a mode outside
+        `RUN_MODES`.
+        """
+        fetch_unit(source)
+        if run_mode not in RUN_MODES:
+            raise ValueError(f"unknown run mode {run_mode!r}; expected one of {list(RUN_MODES)}")
+        run = CollectionRun(
+            started_at=datetime.now(timezone.utc),
+            status="running",
+            source=source,
+            run_mode=run_mode,
+        )
         session.add(run)
         session.flush()
         return run
@@ -160,7 +174,7 @@ class Database:
         self,
         session: Session,
         run: CollectionRun,
-        api_calls: int,
+        metrics: SourceRunMetrics,
         articles_fetched: int,
         articles_duplicates: int,
         articles_scraped: int,
@@ -168,9 +182,21 @@ class Database:
         status: str = "success",
         error_message: str | None = None,
     ) -> None:
-        """Update collection run with final statistics."""
+        """Update collection run with final statistics.
+
+        The fetch columns come from the run's `metrics`. `api_calls_made` is written from the
+        same count for a source whose unit is a call and NULL for one that reads files (D075 §5).
+        """
         run.completed_at = datetime.now(timezone.utc)
-        run.api_calls_made = api_calls
+        run.api_calls_made = metrics.attempted if fetch_unit(run.source) == "call" else None
+        run.fetches_attempted = metrics.attempted
+        run.fetches_succeeded = metrics.succeeded
+        run.fetch_failures = dict(metrics.failures)
+        run.fetches_retried = metrics.retried
+        run.retries_recovered = metrics.recovered
+        run.articles_returned = metrics.returned
+        run.articles_unparseable = metrics.unparseable
+        run.articles_dropped = dict(metrics.dropped)
         run.articles_fetched = articles_fetched
         run.articles_duplicates = articles_duplicates
         run.articles_scraped = articles_scraped

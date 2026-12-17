@@ -478,8 +478,9 @@ class TestClientReuse:
 
         assert first.errors == []
         assert second.errors == [f"gdelt: all {queries} calls failed (rate_limited={queries})"]
-        # api_calls is the client's cumulative count; gdelt_backfill.py resets it by hand
-        assert second.api_calls == 2 * queries
+        # api_calls counts this run's calls (D075 §5), not the client's cumulative api_calls_made
+        assert second.api_calls == queries
+        assert client.api_calls_made == 2 * queries
 
 
 class TestCombinedStats:

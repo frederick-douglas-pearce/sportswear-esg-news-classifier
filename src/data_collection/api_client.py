@@ -154,6 +154,7 @@ class NewsDataClient:
             )
             self._sleep(self.retry_delay)
             result = self._fetch(params)
+            result.retried = True
         if result.failure is not None:
             log_failure("newsdata", result)
         return result
