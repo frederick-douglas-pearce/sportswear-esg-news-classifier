@@ -21,10 +21,11 @@ failed" (D072).
 
 A collection run records one source's fetches (#391, D075): `SourceRunMetrics.record` turns each
 `FetchResult` into the run's counts, which `collection_runs` stores beside the run's `source` and
-`run_mode`. `SOURCE_UNITS` is the run-source vocabulary and each source's fetch unit. A source
-names the fetch path, not a CLI flag: the bulk path is `gdelt_gkg` whatever `collect_news.py`
-calls it. It is a different field from an article's provenance (D074 §2), though the bulk path
-spells both `GKG_SOURCE`.
+`run_mode`. `SOURCE_UNITS` is the run-source vocabulary and each source's fetch unit. A run's
+source names the fetch path, and the caller creating the run passes it: `collect_daily_news`
+writes `NewsCollector.source`, which is the fetch path for both call sources, and a run on the
+bulk path passes `gdelt_gkg` whatever its CLI flag (#392). It is a different field from an
+article's provenance (D074 §2), though the bulk path spells both `GKG_SOURCE`.
 """
 
 from __future__ import annotations
@@ -108,6 +109,8 @@ class SourceRunMetrics:
     `attempted` and `recovered <= retried <= attempted`. `returned` counts the articles successful
     fetches returned, before the collector's filters; `unparseable` and `dropped` are summed from
     every result (a fetch that failed because none of its items parsed still reports them).
+    A fetch that raised returned no result, so it is not recorded: the run ends with status
+    `failed`, its exception in `error_message` (D075 §4).
     """
 
     attempted: int = 0

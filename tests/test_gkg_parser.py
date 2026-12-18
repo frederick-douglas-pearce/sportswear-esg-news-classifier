@@ -642,7 +642,7 @@ def test_checksum_is_its_own_class_with_its_own_value():
 
 
 def test_stored_source_is_the_literal_gdelt_gkg():
-    # #391 and #398 read this string from stored rows; compare the literal, not the constant
+    # #398 reads this string from stored rows; compare the literal, not the constant
     [article] = parse(gkg_zip(row())).articles
     assert article.raw_response["source"] == "gdelt_gkg"
 

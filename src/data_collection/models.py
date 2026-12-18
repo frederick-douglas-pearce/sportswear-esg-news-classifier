@@ -160,8 +160,9 @@ class CollectionRun(Base):
     """Log of each data collection run.
 
     One run fetches from one source (D075). The source and fetch columns come from migration 010
-    (#391): every one is nullable with no default, so NULL on a row means not recorded (rows
-    written before 010, and a run killed before it completed). The scrape columns count the
+    (#391): every one is nullable with no default, so NULL on a row means not recorded. A row
+    written before 010 has NULL in every one; a run killed before it completed keeps its `source`
+    and `run_mode` (written at creation) and has NULL counts. The scrape columns count the
     shared pending-scrape queue, not the run's source.
     """
 
@@ -173,8 +174,8 @@ class CollectionRun(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     started_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     completed_at = Column(DateTime(timezone=True))
-    # Superseded by fetches_attempted; written from the same count for call-unit runs, NULL for
-    # file runs
+    # Superseded by fetches_attempted; written at completion from the same count for call-unit
+    # runs, NULL for file runs (a run killed before it completed keeps the insert default 0)
     api_calls_made = Column(Integer, default=0)
     articles_fetched = Column(Integer, default=0)  # Rows inserted as new
     articles_duplicates = Column(Integer, default=0)

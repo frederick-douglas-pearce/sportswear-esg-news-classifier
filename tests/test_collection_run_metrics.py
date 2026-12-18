@@ -1,18 +1,22 @@
 """Each collection run records its source and its fetches' counts (#391, D075).
 
-Clients run for real against an httpx MockTransport and the database is a mock; the
-RUN_DB_TESTS tier in tests/test_database.py writes and reads the same records in PostgreSQL.
+Clients run for real against an httpx MockTransport and the database is a mock. The
+RUN_DB_TESTS tier in tests/test_database.py writes hand-built metrics through the Database API
+and reads them back; no database test runs the collector end to end (#392's plan).
 """
 
 from contextlib import contextmanager
+from datetime import datetime
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 
 from src.data_collection import gkg_parser
-from src.data_collection.collector import CollectionStats, run_mode_for
+from src.data_collection.collector import CollectionStats, NewsCollector, run_mode_for
 from src.data_collection.database import Database
+from src.data_collection.models import CollectionRun
+from src.data_collection.scraper import ScrapeResult
 from src.data_collection.fetch_failures import (
     GKG_SOURCE,
     RUN_MODES,
@@ -118,6 +122,11 @@ class TestSourceVocabulary:
             Database.create_collection_run(MagicMock(), session, source=source, run_mode=run_mode)
 
         session.add.assert_not_called()
+
+    def test_create_collection_run_requires_the_run_mode(self):
+        """No default: a caller that leaves it out is refused, not recorded as live (D075 §6)."""
+        with pytest.raises(TypeError):
+            Database.create_collection_run(MagicMock(), MagicMock(), source="gdelt_gkg")
 
     def test_run_modes(self):
         assert RUN_MODES == ("live", "backfill")
@@ -263,3 +272,107 @@ class TestRunThatRaises:
         assert kwargs["metrics"].succeeded == 1
         assert database.upsert_article.call_count == 1
         assert kwargs["articles_fetched"] == 0
+
+
+def ok_gdelt(request, n):
+    return httpx.Response(200, json=ok_body("gdelt", [article("gdelt")]))
+
+
+def collector_with(database, scraper, respond=ok_gdelt):
+    client, _ = make_client("gdelt", respond)
+    return NewsCollector(database=database, api_client=client, scraper=scraper, source="gdelt")
+
+
+def pending(n):
+    return [MagicMock(url=f"https://news.example.com/{i}", article_id=f"a{i}", brands_mentioned=["Nike"]) for i in range(n)]
+
+
+class TestRunLifecycle:
+    def test_the_run_created_is_the_run_completed(self):
+        database = saving_database()
+
+        collector_with(database, MagicMock()).collect_daily_news()
+
+        session = database.get_session.return_value.__enter__.return_value
+        created = database.create_collection_run.return_value
+        session.get.assert_called_with(CollectionRun, created.id)
+        assert database.complete_collection_run.call_args.args[1] is session.get.return_value
+
+    def test_a_run_given_a_start_date_is_a_backfill_whoever_calls(self):
+        """gdelt_backfill.py calls collect_daily_news with a start date, not through collect_news.py."""
+        database = saving_database()
+
+        collector_with(database, MagicMock()).collect_daily_news(
+            start_datetime=datetime(2026, 12, 1), end_datetime=datetime(2026, 12, 2)
+        )
+
+        assert created_run(database) == ("gdelt", "backfill")
+
+    def test_a_run_with_no_start_date_is_live(self):
+        database = saving_database()
+
+        collector_with(database, MagicMock()).collect_daily_news()
+
+        assert created_run(database) == ("gdelt", "live")
+
+
+class TestScrapePhaseReachesTheRecord:
+    def test_scrape_counts_are_written(self):
+        database = saving_database()
+        database.get_articles_pending_scrape.return_value = pending(2)
+        scraper = MagicMock()
+        scraper.scrape_with_delay.side_effect = [
+            ScrapeResult(success=True, content="Nike text", status="success"),
+            ScrapeResult(success=False, status="failed", error="Content too short or empty"),
+        ]
+
+        collector_with(database, scraper).collect_daily_news()
+
+        kwargs = database.complete_collection_run.call_args.kwargs
+        assert kwargs["articles_scraped"] == 1
+        assert kwargs["articles_scrape_failed"] == 1
+        assert kwargs["status"] == "success"  # a failed scrape records no error
+
+    def test_a_scrape_phase_that_raises_keeps_the_api_counts(self):
+        database = saving_database()
+        database.get_articles_pending_scrape.return_value = pending(2)
+        scraper = MagicMock()
+        scraper.scrape_with_delay.side_effect = [
+            ScrapeResult(success=True, content="Nike text", status="success"),
+            RuntimeError("scraper bug"),
+        ]
+
+        with pytest.raises(RuntimeError):
+            collector_with(database, scraper).collect_daily_news()
+
+        kwargs = database.complete_collection_run.call_args.kwargs
+        assert kwargs["status"] == "failed"
+        assert kwargs["metrics"].succeeded > 0
+        assert kwargs["articles_fetched"] == 1
+        # the session holding the one successful update rolled back, so it is not counted
+        assert kwargs["articles_scraped"] == 0
+        assert kwargs["articles_scrape_failed"] == 0
+
+    def test_scrapes_whose_session_did_not_commit_are_not_counted(self):
+        database = saving_database()
+        database.get_articles_pending_scrape.return_value = pending(3)
+        scraper = MagicMock()
+        scraper.scrape_with_delay.return_value = ScrapeResult(success=True, content="Nike text", status="success")
+
+        @contextmanager
+        def get_session():
+            # The commit of the session in which articles were scraped fails
+            scrapes_before = scraper.scrape_with_delay.call_count
+            yield MagicMock()
+            if scraper.scrape_with_delay.call_count > scrapes_before:
+                raise RuntimeError("commit failed")
+
+        database.get_session.side_effect = get_session
+
+        with pytest.raises(RuntimeError):
+            collector_with(database, scraper).collect_daily_news()
+
+        kwargs = database.complete_collection_run.call_args.kwargs
+        assert scraper.scrape_with_delay.call_count == 3
+        assert kwargs["status"] == "failed"
+        assert kwargs["articles_scraped"] == 0

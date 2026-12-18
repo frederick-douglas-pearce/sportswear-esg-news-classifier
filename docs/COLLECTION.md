@@ -196,7 +196,7 @@ with engine.connect() as conn:
     row = result.fetchone()
     print(f'Last 7 days: {row.runs} runs, {row.fetched} fetched, {row.scraped} scraped, {row.failed} failed')
 
-    # Live runs per source (rows before migration 010 have no source)
+    # Live runs per source (rows before migration 010 have no source; needs migration 010 applied)
     for r in conn.execute(text('''
         SELECT source, COUNT(*) AS runs, SUM(fetches_attempted) AS attempted,
                SUM(fetches_succeeded) AS succeeded, SUM(articles_fetched) AS new

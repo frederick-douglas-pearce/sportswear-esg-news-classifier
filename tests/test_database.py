@@ -229,7 +229,7 @@ class TestCollectionRun:
     def test_create_collection_run(self, test_db):
         """Should create a new collection run with its source and mode."""
         with test_db.get_session() as session:
-            run = test_db.create_collection_run(session, source="newsdata")
+            run = test_db.create_collection_run(session, source="newsdata", run_mode="live")
 
             assert run.id is not None
             assert run.status == "running"
@@ -244,7 +244,7 @@ class TestCollectionRun:
             metrics.record(FetchResult(articles=[MagicMock()] * 5))
 
         with test_db.get_session() as session:
-            run = test_db.create_collection_run(session, source="gdelt")
+            run = test_db.create_collection_run(session, source="gdelt", run_mode="live")
             run_id = run.id
 
         with test_db.get_session() as session:
@@ -347,7 +347,7 @@ class TestSourceRunRecord:
 
     def test_a_run_never_completed_has_its_source_and_no_counts(self, test_db):
         with test_db.get_session() as session:
-            run_id = test_db.create_collection_run(session, source="gdelt").id
+            run_id = test_db.create_collection_run(session, source="gdelt", run_mode="live").id
 
         with test_db.get_session() as session:
             run = session.get(CollectionRun, run_id)
@@ -358,18 +358,33 @@ class TestSourceRunRecord:
 
 
 MIGRATION_010 = Path(__file__).resolve().parent.parent / "migrations" / "010_collection_run_source_metrics.sql"
-MIGRATION_010_COLUMNS = [
-    "source",
-    "run_mode",
-    "fetches_attempted",
-    "fetches_succeeded",
-    "fetch_failures",
-    "fetches_retried",
-    "retries_recovered",
-    "articles_returned",
-    "articles_unparseable",
-    "articles_dropped",
-]
+
+# collection_runs as it stood before migration 010, frozen as literal DDL (not built from the
+# model, so a column the model gains and 010 does not add makes the comparison fail).
+# {started_at} is the type started_at had: naive on a table older than the model's
+# DateTime(timezone=True), aware on one create_all built from that model.
+PRE_010_DDL = """
+CREATE TABLE collection_runs (
+    id UUID NOT NULL,
+    started_at {started_at} NOT NULL,
+    completed_at TIMESTAMP WITHOUT TIME ZONE,
+    api_calls_made INTEGER,
+    articles_fetched INTEGER,
+    articles_duplicates INTEGER,
+    articles_scraped INTEGER,
+    articles_scrape_failed INTEGER,
+    status VARCHAR(20),
+    error_message TEXT,
+    notes TEXT,
+    PRIMARY KEY (id)
+)
+"""
+
+# Values written as UTC wall time into the naive columns
+STORED_STARTED = "2026-12-01 06:00:00"
+STORED_COMPLETED = "2026-12-01 06:05:00"
+STARTED_UTC = datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc)
+COMPLETED_UTC = datetime(2026, 12, 1, 6, 5, tzinfo=timezone.utc)
 
 
 def _schema_of(conn, schema):
@@ -389,46 +404,60 @@ def _schema_of(conn, schema):
     return columns, sorted((name, definition.replace(f"{schema}.", "")) for name, definition in indexes)
 
 
+def _apply_migration_010(conn):
+    """Run 010's text as psql would; psycopg2 interpolates nothing when no parameters are passed,
+    so the migration's format() placeholders reach the server as written."""
+    conn.connection.cursor().execute(MIGRATION_010.read_text())
+
+
 @requires_postgres
 class TestMigration010MatchesTheModel:
-    """#391 AC1: migration 010 over a pre-010 table builds what create_all builds."""
+    """#391 AC1: migration 010 over the frozen pre-010 table builds what create_all builds, and
+    reads stored timestamps as UTC under a session that is not UTC (D075 §12)."""
 
-    def test_migrated_schema_equals_create_all(self, test_db):
+    @pytest.mark.parametrize(
+        "started_at_type",
+        ["TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP WITH TIME ZONE"],
+        ids=["both-naive", "started-aware"],
+    )
+    def test_migrated_schema_equals_create_all(self, test_db, started_at_type):
         with test_db.engine.begin() as conn:
             for schema in ("t391_migrated", "t391_model"):
                 conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
                 conn.execute(text(f"CREATE SCHEMA {schema}"))
-                conn.execute(text(f"SET LOCAL search_path TO {schema}, public"))
-                CollectionRun.__table__.create(conn)
             try:
-                # Back to the table as it stood before 010: no new columns or index, naive timestamps
+                # A session whose zone is not UTC: a conversion that relied on the session's
+                # zone, or re-converted an aware column, would shift the stored instants
+                conn.execute(text("SET LOCAL TIME ZONE 'America/Los_Angeles'"))
+                conn.execute(text("SET LOCAL search_path TO t391_model, public"))
+                CollectionRun.__table__.create(conn)
+
                 conn.execute(text("SET LOCAL search_path TO t391_migrated, public"))
-                conn.execute(text("DROP INDEX ix_collection_runs_source_started_at"))
-                for column in MIGRATION_010_COLUMNS:
-                    conn.execute(text(f"ALTER TABLE collection_runs DROP COLUMN {column}"))
-                conn.execute(
-                    text(
-                        "ALTER TABLE collection_runs "
-                        "ALTER COLUMN started_at TYPE TIMESTAMP WITHOUT TIME ZONE, "
-                        "ALTER COLUMN completed_at TYPE TIMESTAMP WITHOUT TIME ZONE"
+                conn.execute(text(PRE_010_DDL.format(started_at=started_at_type)))
+                if started_at_type == "TIMESTAMP WITH TIME ZONE":
+                    # An aware column holds the instant itself
+                    conn.execute(
+                        text("INSERT INTO collection_runs (id, started_at, completed_at) "
+                             "VALUES (gen_random_uuid(), :s, :c)"),
+                        {"s": STARTED_UTC, "c": STORED_COMPLETED},
                     )
-                )
-                conn.execute(text("INSERT INTO collection_runs (id, started_at, completed_at) "
-                                  "VALUES (gen_random_uuid(), '2026-12-01 06:00:00', '2026-12-01 06:05:00')"))
-                # psycopg2 interpolates nothing when no parameters are passed, so the migration's
-                # format() placeholders reach the server as written
-                conn.connection.cursor().execute(MIGRATION_010.read_text())
-                # Applied twice, as a re-run would: it must change nothing
-                conn.connection.cursor().execute(MIGRATION_010.read_text())
+                else:
+                    conn.execute(
+                        text("INSERT INTO collection_runs (id, started_at, completed_at) "
+                             "VALUES (gen_random_uuid(), :s, :c)"),
+                        {"s": STORED_STARTED, "c": STORED_COMPLETED},
+                    )
+
+                for _ in range(2):  # applied twice, as a re-run would: the second changes nothing
+                    _apply_migration_010(conn)
+                    started, completed, source = conn.execute(
+                        text("SELECT started_at, completed_at, source FROM collection_runs")
+                    ).one()
+                    assert started == STARTED_UTC
+                    assert completed == COMPLETED_UTC
+                    assert source is None
 
                 assert _schema_of(conn, "t391_migrated") == _schema_of(conn, "t391_model")
-                assert {c for c in MIGRATION_010_COLUMNS} <= {c.name for c in CollectionRun.__table__.columns}
-                started, completed, source = conn.execute(
-                    text("SELECT started_at, completed_at, source FROM collection_runs")
-                ).one()
-                assert started == datetime(2026, 12, 1, 6, 0, tzinfo=timezone.utc)
-                assert completed == datetime(2026, 12, 1, 6, 5, tzinfo=timezone.utc)
-                assert source is None
             finally:
                 conn.execute(text("SET LOCAL search_path TO public"))
                 for schema in ("t391_migrated", "t391_model"):

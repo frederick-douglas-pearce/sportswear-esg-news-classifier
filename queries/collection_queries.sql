@@ -66,9 +66,9 @@ ORDER BY date DESC
 LIMIT 14;
 
 -- Live runs per source per day (#391, D075; rows before migration 010 have no source)
--- Fetch success rate, retries and yield; a backfill run is left out
+-- Fetch success rate, retries and yield; a backfill run is left out; days in UTC
 SELECT
-    started_at::date AS date,
+    (started_at AT TIME ZONE 'UTC')::date AS date,
     source,
     COUNT(*) AS runs,
     SUM(fetches_attempted) AS attempted,
@@ -80,7 +80,7 @@ SELECT
     SUM(articles_fetched) AS new_articles
 FROM collection_runs
 WHERE source IS NOT NULL AND run_mode = 'live'
-GROUP BY started_at::date, source
+GROUP BY (started_at AT TIME ZONE 'UTC')::date, source
 ORDER BY date DESC, source
 LIMIT 28;
 

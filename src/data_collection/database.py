@@ -150,12 +150,14 @@ class Database:
                 article.labeling_status = 'unlabelable'
                 article.labeling_error = scrape_failure_reason(status, error)
 
-    def create_collection_run(self, session: Session, source: str, run_mode: str = "live") -> CollectionRun:
+    def create_collection_run(self, session: Session, *, source: str, run_mode: str) -> CollectionRun:
         """Create a new collection run record, with its source and mode written from the start.
 
+        Both are required, so no caller records a backfill as `live` by omission (D075 §6).
         Written at creation so a run that raises, or is killed, still says what it was fetching
-        (D075 §2). A ValueError names a source outside `SOURCE_UNITS` or a mode outside
-        `RUN_MODES`.
+        (D075 §2). `source` is the fetch path: a run on the bulk path passes `gdelt_gkg`
+        whatever its CLI flag (#392). A ValueError names a source outside `SOURCE_UNITS` or a
+        mode outside `RUN_MODES`.
         """
         fetch_unit(source)
         if run_mode not in RUN_MODES:

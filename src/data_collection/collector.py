@@ -323,13 +323,18 @@ class NewsCollector:
         Args:
             limit: Maximum articles to scrape
             dry_run: If True, don't save to database
-            stats: The run's stats, counted into (default: new stats)
+            stats: The run's stats, counted into once the phase's session has committed
+                (default: new stats)
 
         Returns:
             CollectionStats with results
         """
         stats = stats if stats is not None else CollectionStats()
 
+        # Counted into the stats only once the session has committed: the scrape phase's updates
+        # share one session, and a commit that fails rolls back every update it held (D075 §10)
+        scraped = 0
+        scrape_failed = 0
         with self.db.get_session() as session:
             pending = self.db.get_articles_pending_scrape(session, limit=limit)
             logger.info(f"Found {len(pending)} articles pending scrape")
@@ -339,7 +344,7 @@ class NewsCollector:
 
                 if dry_run:
                     logger.info(f"[DRY RUN] Would scrape: {article.url}")
-                    stats.articles_scraped += 1
+                    scraped += 1
                     continue
 
                 # Pass expected brands for validation
@@ -353,7 +358,7 @@ class NewsCollector:
                         result.content,
                         "success",
                     )
-                    stats.articles_scraped += 1
+                    scraped += 1
                 else:
                     # result.content is None except for a scrape skipped because the content
                     # names none of the article's brands outside a cookie notice (#227, #273):
@@ -366,7 +371,9 @@ class NewsCollector:
                         result.status,
                         result.error,
                     )
-                    stats.articles_scrape_failed += 1
+                    scrape_failed += 1
+        stats.articles_scraped += scraped
+        stats.articles_scrape_failed += scrape_failed
 
         scraper_stats = self.scraper.get_stats()
         logger.info(

@@ -5090,8 +5090,9 @@ API's full-text search (#398 decides from labeled data).
 ## D075: Each Collection Run Records Its Source and Per-Source Fetch Metrics on collection_runs (#391, for #388)
 
 **Date:** 2026-12-17. **Status:** accepted (architect pass at #391's plan, review on #391
-issuecomment-7801774314; the owner approved the plan 2026-12-17, adopted item 11 and `run_mode` in
-#391, and added item 12).
+issuecomment-7801774314; the owner approved the plan 2026-12-17, adopted §11 (the architect's
+dry-run recommendation) and `run_mode` in #391, and added §12; amended by PR #407's round-1 scope
+ruling, which the owner accepted 2026-12-17).
 
 **Context.** `collection_runs` had no source column and no failure counts. GDELT's DOC API failed
 for months while its runs looked like quiet news days (#387), and a run's source showed only in the
@@ -5110,7 +5111,10 @@ run's source and an article's provenance are different fields.
 2. **Source.** `source` is one of `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg`
    (`gkg_parser.GKG_SOURCE`). It names the fetch path, not the CLI flag: a bulk run says `gdelt_gkg`
    even if #392 exposes it as `--source gdelt`. It is written when the run is created, so a run that
-   raises still has it; `create_collection_run` requires and validates it. Rows written before
+   raises still has it; `create_collection_run` requires and validates it. The caller creating the
+   run passes it: `collect_daily_news` writes `NewsCollector.source`, which equals the fetch path
+   for both call sources, and a run on the bulk path passes `gdelt_gkg` whatever its CLI flag
+   (#392). Rows written before
    migration 010 keep `source` NULL, meaning unknown, and are not backfilled. Once #393 deletes the
    DOC client, `gdelt` remains only on historical rows and is not renamed.
 3. **Unit.** A source's fetch unit (`call` for `newsdata` and `gdelt`, `file` for `gdelt_gkg`) is
@@ -5124,15 +5128,19 @@ run's source and an article's provenance are different fields.
    fetches_attempted` and `retries_recovered <= fetches_retried <= fetches_attempted`. A poll that
    finds no new file adds nothing to `fetches_attempted` (D072). Every new column is nullable with no
    SQL default, so NULL means not recorded (migration 008's rule): `complete_collection_run` writes
-   every count, `0` and `{}` included, and a run killed before it completed keeps NULL. With no
-   default on either side, `create_all` and migration 010 build the same schema.
+   every count, `0` and `{}` included, and a run killed before it completed keeps its `source` and
+   `run_mode` with NULL counts. With no default on either side, `create_all` and migration 010
+   build the same schema. A fetch that raised returned no result and is not counted: the run ends
+   with status `failed` and its exception in `error_message` (owner, PR #407 round 1).
 5. **`api_calls_made`.** Kept for existing readers. Call-unit runs write it from the same count as
-   `fetches_attempted`, not from the client's lifetime counter; file runs write NULL.
+   `fetches_attempted`, not from the client's lifetime counter; file runs write NULL. Both are
+   written when the run completes; a run killed before it completed keeps the insert default 0.
    `fetches_attempted` supersedes it.
 6. **Run mode.** `run_mode` is `live` or `backfill`, written when the run is created, so a backfill
    does not enter a live source's baseline or streak. `collect_daily_news` derives it: a run given a
-   start date (`gdelt_backfill.py`, `--start-date`) is `backfill` (`collector.run_mode_for`). #394's
-   mode writes `backfill`.
+   start date (`gdelt_backfill.py`, `--start-date`) is `backfill` (`collector.run_mode_for`).
+   `create_collection_run` takes `run_mode` keyword-only with no default, so a caller that leaves
+   it out is refused rather than recorded as `live`; #394's mode passes `backfill`.
 7. **Scrape stats.** `articles_scraped` and `articles_scrape_failed` stay run-level. They count the
    shared pending-scrape queue and are not a measure of a source's health.
 8. **Retries.** `FetchResult.retried` is set on the final result of a fetch that was retried. A
@@ -5143,23 +5151,36 @@ run's source and an article's provenance are different fields.
    and call counts from it, with no second count. #392's file loop records through it and writes
    through `create_collection_run` and `complete_collection_run`.
 10. **Exception path.** The caller owns the run's metrics, so a run that raises writes the counts it
-    reached, with status `failed`. An article counts as new only after its session commits.
+    reached, with status `failed`. An article counts as new, and a scrape as scraped or failed,
+    only after its session commits.
 11. **Dry run.** `--dry-run` writes no `collection_runs` row (owner): a dry run's `articles_fetched`
     counted articles it would have saved, which a reader of these records would take for yield.
 12. **Timestamps.** `started_at` and `completed_at` become `TIMESTAMP WITH TIME ZONE` in migration
     010 (owner). The model declared `started_at` time-zone aware while tables built before it hold
     `timestamp without time zone`, and `completed_at` was naive in both. Both were written from UTC
-    clocks under a UTC session, so the conversion reads stored values as UTC
-    (`USING ... AT TIME ZONE 'UTC'`).
+    clocks, and production's server TimeZone is UTC, so the conversion reads stored values as UTC
+    (`USING ... AT TIME ZONE 'UTC'`); migration 010's header lists the checks the owner runs before
+    applying it. Only a column still naive is converted, and the migration fails unless both end up
+    aware. A reader's `::date` on these columns takes its day from the session's zone (UTC by
+    default); the queries this change adds use `(started_at AT TIME ZONE 'UTC')::date`.
 
 **Consequences.**
-- `daily_labeling`'s 24-hour run count still counts one row per run; dry runs no longer count.
+- `daily_labeling`'s 24-hour counts are deliberately updated: still one row per run, but a dry run
+  writes no row, and a failed run now contributes the articles it committed and scraped (it wrote
+  zeros before).
 - #392 records through `SourceRunMetrics` with source `gdelt_gkg`, and does not derive processed-file
   state from these run-level counts, which cannot say which files a run processed.
 - #394 writes `run_mode = 'backfill'`.
-- #396 reads live rows per source; treats a NULL source as unknown and a stale `running` row as a
-  failed run; normalizes yield per fetch; and keeps its own list of expected sources, which drops
-  `gdelt` after #393.
+- #396 reads live rows per source; treats a NULL source as unknown, a stale `running` row as a
+  failed run, and a `failed` run as a failure whatever its counts say; normalizes yield per fetch;
+  does not read the scrape columns as source health; and keeps its own list of expected sources,
+  which drops `gdelt` after #393.
 - A new failure class or drop reason needs no migration.
-- A further run field is added to both a later migration and the model; the DB-tier test compares
-  the two schemas.
+- Applied to production before the code that writes the new columns reaches the collector (the
+  new code fails at its first INSERT on an unmigrated table; the code before it runs unchanged on a
+  migrated one). A check that names the missing migration at startup is deferred to a follow-up
+  issue about recording applied migrations.
+- The DB-tier test applies 010 to a frozen copy of the pre-010 table, under a session that is not
+  UTC, and compares the result with what `create_all` builds from the model. A further run field
+  needs a later migration, the model change, and its own comparison against a frozen pre-migration
+  table.
