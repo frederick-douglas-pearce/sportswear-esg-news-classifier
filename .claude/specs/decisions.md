@@ -5270,8 +5270,10 @@ sources, and to keep every hardening item in #411.
   never changes. Deleting a `refused` row re-queues it while its stamp is inside the window; older
   stamps are #394's. Every live run reads the master list's tail for the window; a failed read is
   a run error and the run still reads the newest file. `GKG_CATCHUP_MAX_DAYS` must be 1 to 30
-  (the run is refused otherwise). The ceiling error is unchanged. A file that keeps failing is
-  retried every run; the owner may set it `refused` by hand; a cap on attempts is left to #410.
+  (the run is refused otherwise), as must a file bound and a stale limit of at least 1. The
+  window's start uses the oldest live row in the table, not only the rows a run loads. The
+  ceiling error is unchanged. A file that keeps failing is retried by later live runs within the
+  retry share; the owner may set it `refused` by hand; a cap on attempts is left to #410.
 - **§3.** A live run holds a PostgreSQL advisory lock across reading files and judging days; a
   second live run records a run error and reads nothing. Backfill runs do not take it. Residual: a
   live run's claim of a new stamp a backfill holds waits for it, then skips it if it was resolved.
@@ -5279,13 +5281,15 @@ sources, and to keep every hardening item in #411.
   not a file failure, on the API sources too (the title check behind it is #412). If marking a
   raised file `failed` itself fails, the run raises.
 - **§4.** A file listed over `GKG_MAX_UNCOMPRESSED_BYTES` plus zip overhead is `refused` without
-  being downloaded. A download failure is `rate_limited`, `http_error` or `transport`, never
+  being downloaded. Only a unique violation counts as a duplicate article; any other integrity
+  error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or `transport`, never
   `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
-  Every request asks for the body uncompressed and refuses another encoding; every read must
-  finish within 5 minutes; TLS verification is set explicitly.
+  Every request asks for the body uncompressed and refuses another encoding; every body must be
+  read within 5 minutes of its first byte; TLS verification is set explicitly.
 - **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
   complete before the run. Accepted residual: a day whose completing run ends before judging it
-  is left unjudged (#396 covers yield).
+  is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even
+  when the run then raises; a failed run's `error_message` is the exception followed by them.
 - **§6.** Filtering is not pure: it adds to the seen sets the caller passes, which the bulk path
   copies and keeps only once a file commits.
 - **Counting (D075 §4 per file).** A file counts as one fetch, in its result's class, once its

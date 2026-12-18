@@ -199,7 +199,8 @@ def save_articles(
     Each upsert runs in its own savepoint. One that violates a unique index (an id or a title
     stored meanwhile, or a title that matches a stored one only once normalized) is rolled back to
     its savepoint and counted as the duplicate the index names, so the batch goes on (D076
-    amendment, M7). Any other exception is rolled back to its savepoint too and goes to
+    amendment §3). Any other exception, another integrity error (NOT NULL, CHECK, foreign key)
+    included, is rolled back to its savepoint too and goes to
     `on_error`, the rest still saved, or, with no handler, propagates, so the caller can roll the
     whole batch back (D076 §3). The caller adds the counts to its stats only once its session has
     committed (D075 §10).
@@ -211,6 +212,11 @@ def save_articles(
             _, status = database.upsert_article(session, article_data)
         except IntegrityError as e:
             savepoint.rollback()
+            if not is_unique_violation(e):
+                if on_error is None:
+                    raise
+                on_error(article_data, e)
+                continue
             status = duplicate_status(e)
             logger.info(f"Article {article_data.article_id} conflicts with a stored row ({status}); counted as a duplicate")
         except Exception as e:
@@ -224,6 +230,15 @@ def save_articles(
         if status in saved:
             saved[status] += 1
     return saved
+
+
+# PostgreSQL's SQLSTATE for a unique violation
+UNIQUE_VIOLATION = "23505"
+
+
+def is_unique_violation(error: IntegrityError) -> bool:
+    """Whether an integrity error is a unique-index violation, the one kind that means a duplicate."""
+    return getattr(error.orig, "pgcode", None) == UNIQUE_VIOLATION
 
 
 def duplicate_status(error: IntegrityError) -> str:
@@ -316,8 +331,8 @@ def run_lifecycle(
 
     Creates the run's row with its source and mode (none on a dry run, D075 §11), calls
     `body(stats, run_id)`, and completes the row: `success`, or `partial` when the body recorded
-    errors, or `failed` with the exception's text, writing the counts reached, before re-raising
-    (D075 §10). Both collectors call it, each passing its own source (D076 §6).
+    errors, or `failed` with the exception's text followed by any errors recorded before it,
+    writing the counts reached, before re-raising (D075 §10). Both collectors call it, each passing its own source (D076 §6).
     """
     database.init_db()
 
@@ -338,7 +353,8 @@ def run_lifecycle(
     except Exception as e:
         logger.error(f"Collection failed: {e}")
         if run_id is not None:
-            complete_run(database, run_id, stats, status="failed", error_message=str(e))
+            # The exception first, then any errors the run had recorded before it raised
+            complete_run(database, run_id, stats, status="failed", error_message=error_message_for([str(e), *stats.errors]))
         raise
 
 

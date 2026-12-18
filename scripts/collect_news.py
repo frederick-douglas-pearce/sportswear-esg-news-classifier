@@ -23,8 +23,9 @@ Exit codes:
     0  success; some calls may have failed (counted by class in the summary)
     1  configuration error, or collection raised
     2  errors recorded: every call of the source failed, or an article failed to save;
-       gdelt_gkg also: a file failed or was refused, the file list could not be read, a stale
-       feed, a catch-up skip, or a completed UTC day with no brand-matched article (D076)
+       gdelt_gkg also: another live run holds the live lock, a file failed or was refused, the
+       file list could not be read, a stale feed, a catch-up skip, or a completed UTC day with no
+       brand-matched article (D076)
        (uv and argparse also exit 2 on their own errors)
 
 Examples:

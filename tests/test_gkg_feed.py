@@ -416,7 +416,8 @@ def test_since_widens_the_range_until_it_reaches_the_stamp():
 
 
 def test_since_refuses_a_tail_that_never_reaches_the_stamp():
-    # More listings after the stamp than the largest tail holds (three lines, about 270 bytes, a slot)
+    # More listings after the stamp than the largest tail holds (FakeGdelt's three lines a slot are
+    # shorter than GDELT's, under 270 bytes)
     stamps = stamps_from("20261001000000", TAIL_MAX_BYTES // 250)
     fake = FakeGdelt({s: b"x" for s in stamps}, filler=10)
     with pytest.raises(ListingError, match="do not reach"):

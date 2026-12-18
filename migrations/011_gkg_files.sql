@@ -4,7 +4,8 @@
 --              processed (its articles were saved in the same transaction), refused (the parser
 --              refused it, or its listed size is over the parser's limit; not retried, deleting
 --              the row re-queues it while its stamp is inside the live window) or failed
---              (download, md5, or an exception while the file was read or saved; retried every run).
+--              (download, md5, or an exception while the file was read or saved; retried by
+--              later live runs, at most a quarter of each run's files).
 --
 -- init_db() (create_all) builds the same table from the model, so the bulk path creates it if
 -- this migration was not applied; tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds
@@ -40,7 +41,7 @@ COMMENT ON TABLE gkg_files IS
 COMMENT ON COLUMN gkg_files.stamp IS
     'The file''s 14-digit UTC stamp (YYYYMMDDHHMMSS), as GDELT names it; sorts as time';
 COMMENT ON COLUMN gkg_files.status IS
-    'processed, refused (not retried; deleting the row re-queues it inside the live window) or failed (retried every run)';
+    'processed, refused (not retried; deleting the row re-queues it inside the live window) or failed (retried by later live runs, at most a quarter of each run''s files)';
 COMMENT ON COLUMN gkg_files.failure IS
     'The FetchFailure class of the last failure, or error for an exception while the file was read or saved; NULL when processed';
 COMMENT ON COLUMN gkg_files.articles_returned IS

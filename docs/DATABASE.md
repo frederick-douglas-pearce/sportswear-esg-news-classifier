@@ -69,7 +69,7 @@ its `processed` row commit in one transaction. Apply 011 before the bulk path ru
 |--------|------|-------------|
 | `stamp` | String(14), PK | The file's UTC stamp, `YYYYMMDDHHMMSS`; sorts as time |
 | `url`, `size`, `md5` | Text, BigInteger, String | As GDELT listed the file; a `failed` file is retried from them |
-| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried every run, at most a quarter of a run's files) |
+| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried by later live runs, at most a quarter of each run's files) |
 | `failure` | String | The last failure's class (`rate_limited`, `http_error`, `transport`, `checksum`, `parse`), or `error` for an exception while the file was read or saved; NULL when processed |
 | `attempts` | Integer | Times a run read the file |
 | `articles_returned` | Integer | Brand-matched articles the parser returned, before the collector's filters; NULL unless processed |

@@ -10,7 +10,7 @@ resolved. A file's articles and its ``processed`` row commit in one transaction,
 mid-file leaves neither and the next run reads the file again. Each article is saved in its own
 savepoint, and one that violates a unique index (an id or title stored meanwhile, or a title that
 matches a stored one only after normalization) counts as a duplicate, so it never fails its file
-(D076 amendment, M7). A run claims a file before downloading it: a new stamp by inserting its row,
+(D076 amendment §3). A run claims a file before downloading it: a new stamp by inserting its row,
 a ``failed`` one by locking its row with SKIP LOCKED. A claim on a new stamp that another
 transaction holds (a backfill's, #394) waits for it and then skips the file if it was resolved.
 
@@ -21,7 +21,8 @@ so a long backfill never stops the live path. A dry run takes no lock and writes
 
 Which files (D076 §2, amended): every listed file with no row from the window's start through the
 newest listed file, plus the live ``failed`` rows. The window starts at the later of the catch-up
-ceiling (``GKG_CATCHUP_MAX_DAYS`` before now, 1 to ``MAX_CATCHUP_DAYS``) and the oldest live row,
+ceiling (``GKG_CATCHUP_MAX_DAYS`` before now, 1 to ``MAX_CATCHUP_DAYS``) and the oldest live row in
+the table,
 so any file missing below the newest one is read on a later run and a first live run starts at the
 newest listed file (#394 backfills history). Retries take at most a quarter of the run's
 ``max_files`` (at least one), oldest first; new files fill the rest, oldest first; the remainder
@@ -36,7 +37,8 @@ nothing. Either way an exception is a file error.
 Run errors (exit 2), written ahead of file errors: the live lock held by another run; a listing
 that could not be read (the run still reads the newest listed file); a stale feed (the newest
 listed file older than ``gkg_stale_after_minutes``); a catch-up skip; a UTC day completed by this
-run whose processed files returned no brand-matched article; then each failed or refused file. A
+run whose processed files returned no brand-matched article; then each failed or refused file.
+They are kept on the run, and logged, even when the run then raises. A
 run that finds no new file on a fresh feed records no fetch and no error. Nothing is written to
 disk: each file is held in memory while it is read.
 """
@@ -130,7 +132,7 @@ class RunPlan:
 
 
 def retry_slots(max_files: int) -> int:
-    """How many of a run's files may be retries: a quarter, at least one (D076 amendment, M2)."""
+    """How many of a run's files may be retries: a quarter, at least one (D076 amendment §2)."""
     return max(1, max_files // 4) if max_files > 0 else 0
 
 
@@ -147,11 +149,14 @@ def plan_run(
     max_files: int,
     stale_after: timedelta,
     ceiling: timedelta,
+    oldest_live: str | None = None,
 ) -> RunPlan:
     """The files a live run reads, oldest first (module docstring; D076 §2, §4, §5).
 
-    `rows` must hold every `failed` row, the newest live row, and every row stamped after it or
-    within a day before the window (`load_rows`).
+    `rows` must hold every `failed` row and every row stamped from the window's start (or from the
+    newest live row, if that is earlier) on, as `load_rows` loads them. `oldest_live` is the oldest
+    live row's stamp in the whole table (`oldest_live_stamp`); without it, the oldest live row in
+    `rows` stands in, which is the table's oldest only when `rows` reaches back that far.
     """
     errors: list[str] = []
     retries = sorted(
@@ -173,6 +178,7 @@ def plan_run(
                 f"{int(age.total_seconds() // 60)} minutes old (limit {int(stale_after.total_seconds() // 60)})"
             )
         live = sorted(stamp for stamp, row in rows.items() if row.run_mode == "live")
+        first_live = oldest_live if oldest_live is not None else (live[0] if live else None)
         if not live:
             new = [latest]
         else:
@@ -183,7 +189,7 @@ def plan_run(
                     f"(the newest live file is older than {ceiling.days} days)"
                 )
             # Exclusive: the window starts after the ceiling, and no earlier than the oldest live row
-            lower = max(floor, previous_slot(live[0]))
+            lower = max(floor, previous_slot(first_live))
             try:
                 listed = merge_listings(feed.since(lower), [latest])
             except ListingError as e:
@@ -245,6 +251,11 @@ def zero_match_error(rows: dict[str, StateRow], day: date) -> str | None:
     return None
 
 
+def oldest_live_stamp(session) -> str | None:
+    """The oldest live gkg_files row's stamp, where the live window may start at the earliest."""
+    return session.query(func.min(GkgFile.stamp)).filter(GkgFile.run_mode == "live").scalar()
+
+
 def load_rows(session, since_stamp: str) -> dict[str, StateRow]:
     """The gkg_files rows stamped at or after `since_stamp`, every `failed` row, and the newest live row."""
     newest_live = session.query(func.max(GkgFile.stamp)).filter(GkgFile.run_mode == "live").scalar()
@@ -298,14 +309,19 @@ class GkgCollector:
     ) -> CollectionStats:
         """Read the files due, then scrape; one live collection run of source `gdelt_gkg`.
 
-        A catch-up ceiling outside 1 to MAX_CATCHUP_DAYS raises ValueError before any run starts:
-        the master list's tail is not read past that many days.
+        A catch-up ceiling outside 1 to MAX_CATCHUP_DAYS (the master list's tail is not read past
+        that many days), a stale limit under one minute, or a file bound under one raises
+        ValueError before any run starts.
         """
         if not 1 <= settings.gkg_catchup_max_days <= MAX_CATCHUP_DAYS:
             raise ValueError(
                 f"GKG_CATCHUP_MAX_DAYS is {settings.gkg_catchup_max_days}; it must be 1 to {MAX_CATCHUP_DAYS}"
             )
+        if settings.gkg_stale_after_minutes < 1:
+            raise ValueError(f"GKG_STALE_AFTER_MINUTES is {settings.gkg_stale_after_minutes}; it must be at least 1")
         max_files = settings.gkg_max_files_per_run if max_files is None else max_files
+        if max_files < 1:
+            raise ValueError(f"the run's file bound (GKG_MAX_FILES_PER_RUN or --max-files) is {max_files}; it must be at least 1")
 
         def body(stats: CollectionStats, run_id) -> None:
             self._read_files(stats, run_id, max_files=max_files, dry_run=dry_run)
@@ -348,7 +364,21 @@ class GkgCollector:
         ceiling = timedelta(days=settings.gkg_catchup_max_days)
         with self.db.get_session() as session:
             rows = load_rows(session, stamp_at(now - ceiling - timedelta(days=1)))
-        plan = plan_run(rows, self.feed, now, max_files=max_files, stale_after=stale_after, ceiling=ceiling)
+            oldest_live = oldest_live_stamp(session)
+        plan = plan_run(
+            rows, self.feed, now, max_files=max_files, stale_after=stale_after, ceiling=ceiling, oldest_live=oldest_live
+        )
+        run_errors = list(plan.errors)
+        file_errors: list[str] = []
+        try:
+            self._read_planned(stats, run_id, plan, run_errors, file_errors, stale_after=stale_after, dry_run=dry_run)
+        finally:
+            # Kept whether or not the run raised: a skipped span or a stale feed is recorded only here
+            for error in run_errors + file_errors:
+                logger.error(error)
+            stats.errors.extend(run_errors + file_errors)
+
+    def _read_planned(self, stats, run_id, plan: RunPlan, run_errors, file_errors, *, stale_after, dry_run) -> None:
         logger.info(
             f"{GKG_SOURCE}: {len(plan.candidates)} files to read"
             + (f", {plan.remainder} left for a later run" if plan.remainder else "")
@@ -361,8 +391,6 @@ class GkgCollector:
                 + ")"
             )
 
-        run_errors = list(plan.errors)
-        file_errors: list[str] = []
         seen_ids: set[str] = set()
         seen_titles: set[str] = set()
         touched: set[str] = set()
@@ -392,9 +420,6 @@ class GkgCollector:
                 else:
                     logger.info(f"{GKG_SOURCE}: {day.isoformat()} complete with brand-matched articles")
 
-        for error in run_errors + file_errors:
-            logger.error(error)
-        stats.errors.extend(run_errors + file_errors)
         logger.info(
             f"{GKG_SOURCE} collection: {metrics.attempted} files, {metrics.failed} failed {dict(metrics.failures)}, "
             f"{metrics.retried} retried ({metrics.recovered} recovered), {metrics.returned} brand-matched, "

@@ -17,7 +17,7 @@ and is read under these rules (D076 §4):
   md5 is refused.
 - Every body is requested and read as sent (``Accept-Encoding: identity``; a reply with another
   ``Content-Encoding`` is refused before its body is read), so each byte cap bounds memory, and
-  every read must finish within ``READ_DEADLINE_SECONDS``.
+  every body must be read within ``READ_DEADLINE_SECONDS`` of its first byte.
 
 A listing that cannot be read raises ``ListingError`` with a failure class; it is a run error,
 never a file fetch (D072: a poll is not a fetch). ``download`` returns a file's bytes or a
@@ -55,16 +55,17 @@ GKG_TIMEOUT_SECONDS = 60.0
 GKG_RETRY_DELAY_SECONDS = 10.0
 
 # The master list's tail is read from this many bytes and doubled until it reaches the stamp
-# asked for. A day of listings is about 26 KB (three lines a slot, about 270 bytes), so the start
-# covers about five days, past the default catch-up ceiling of 3, and the cap about eighty, past
-# the largest ceiling settings allow (MAX_CATCHUP_DAYS, tested in
+# asked for. A day of listings is about 31 KB (three lines a slot, about 330 bytes with 8-digit
+# sizes), so the start covers about four days, past the default catch-up ceiling of 3, and the cap
+# about sixty-five, past the largest ceiling settings allow (MAX_CATCHUP_DAYS, tested in
 # tests/test_gkg_feed.py::test_the_largest_tail_covers_the_largest_ceiling)
 TAIL_START_BYTES = 128 * 1024
 TAIL_MAX_BYTES = 2 * 1024 * 1024
 MAX_CATCHUP_DAYS = 30
 
-# The longest any one listing read or file download may take, end to end (httpx's timeout bounds
-# each wait for a byte, not the whole transfer)
+# The longest a body may take to read, from its first byte, checked as each chunk arrives (httpx's
+# timeout bounds each wait for a byte, not the whole transfer; connecting and the headers are
+# bounded by that timeout alone)
 READ_DEADLINE_SECONDS = 300.0
 
 # The longest listing file read whole (lastupdate.txt is three lines)

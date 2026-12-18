@@ -107,8 +107,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   neither and a later run reads the file again), `refused` (the parser refused it, or its listed
   size is over what the parser reads; not read again: deleting its row re-queues it while its
   stamp is inside the window, for example after raising `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed`
-  (download, md5, or an exception while the file was read or saved; retried every run until it
-  succeeds; a file that keeps failing can be set `refused` by hand after inspection). Each article
+  (download, md5, or an exception while the file was read or saved; retried by later live runs,
+  within the retry share, until it succeeds; a file that keeps failing can be set `refused` by hand after inspection). Each article
   is saved in its own savepoint: one that conflicts with a stored id or title counts as a duplicate
   and never fails its file.
 - **One live run at a time.** A live run holds a database advisory lock while it reads files and
@@ -119,7 +119,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
   parser's size limit is refused without being downloaded; each download asks for the body
-  uncompressed, stops past its listed size, must finish within 5 minutes, and is retried once on a
+  uncompressed, stops past its listed size, must have its body read within 5 minutes of the first
+  byte, and is retried once on a
   transport failure or a 5xx. Files are held in memory and dropped; nothing is written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).

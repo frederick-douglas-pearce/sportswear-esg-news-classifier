@@ -408,25 +408,36 @@ def test_scrape_only_with_the_bulk_source_scrapes_without_an_api_client():
     assert scrape.call_args.kwargs == {"limit": 7, "dry_run": False}
 
 
-# The catch-up ceiling's bound (D076 amendment, M6)
+# The catch-up ceiling's bound and the other run settings (D076 amendment §2)
 
 
-@pytest.mark.parametrize("days", [0, 31, -1])
-def test_a_ceiling_outside_its_bound_refuses_the_run_before_it_starts(days, monkeypatch):
+@pytest.mark.parametrize(
+    "days, files, stale, max_files, refused",
+    [
+        (0, 48, 90, None, "GKG_CATCHUP_MAX_DAYS"),
+        (31, 48, 90, None, "GKG_CATCHUP_MAX_DAYS"),
+        (-1, 48, 90, None, "GKG_CATCHUP_MAX_DAYS"),
+        (3, 0, 90, None, "GKG_MAX_FILES_PER_RUN"),
+        (3, -4, 90, None, "GKG_MAX_FILES_PER_RUN"),
+        (3, 48, 90, 0, "--max-files"),
+        (3, 48, 0, None, "GKG_STALE_AFTER_MINUTES"),
+    ],
+)
+def test_run_settings_outside_their_bounds_refuse_the_run_before_it_starts(days, files, stale, max_files, refused, monkeypatch):
     from src.data_collection import gkg_collector
 
     monkeypatch.setattr(
         gkg_collector,
         "settings",
-        SimpleNamespace(gkg_catchup_max_days=days, gkg_max_files_per_run=48, gkg_stale_after_minutes=90),
+        SimpleNamespace(gkg_catchup_max_days=days, gkg_max_files_per_run=files, gkg_stale_after_minutes=stale),
     )
     database = MagicMock()
-    with pytest.raises(ValueError, match="GKG_CATCHUP_MAX_DAYS"):
-        gkg_collector.GkgCollector(database=database, feed=MagicMock(), scraper=MagicMock()).collect()
+    with pytest.raises(ValueError, match=refused):
+        gkg_collector.GkgCollector(database=database, feed=MagicMock(), scraper=MagicMock()).collect(max_files=max_files)
     assert not database.create_collection_run.called and not database.init_db.called
 
 
-# A listed size no parseable file can have (D076 amendment, M5)
+# A listed size no parseable file can have (D076 amendment §4)
 
 
 def test_a_file_listed_over_the_size_limit_is_refused_without_a_request():
@@ -441,3 +452,51 @@ def test_a_file_listed_over_the_size_limit_is_refused_without_a_request():
     assert fake.requests == []
     collector._fetch(GkgListing(listing.stamp, size_limit(), listing.md5, listing.url))
     assert fake.file_requests(listing.stamp) == 1  # at the limit, it is downloaded
+
+
+# Only a unique violation is a duplicate article (D076 amendment §4)
+
+
+def integrity_error(pgcode, constraint=None):
+    from sqlalchemy.exc import IntegrityError
+
+    orig = SimpleNamespace(pgcode=pgcode, diag=SimpleNamespace(constraint_name=constraint))
+    return IntegrityError("INSERT", {}, orig)
+
+
+def test_a_unique_violation_is_counted_as_the_duplicate_its_index_names():
+    from src.data_collection.collector import save_articles
+
+    database = MagicMock()
+    database.upsert_article.side_effect = [integrity_error("23505", "ix_articles_title_lower"), integrity_error("23505", "articles_pkey"), (None, "new")]
+    saved = save_articles(database, MagicMock(), [MagicMock(), MagicMock(), MagicMock()])
+    assert saved == {"new": 1, "duplicate_id": 1, "duplicate_title": 1}
+
+
+@pytest.mark.parametrize("pgcode", ["23502", "23514", "23503", None])
+def test_another_integrity_error_takes_the_error_path(pgcode):
+    from sqlalchemy.exc import IntegrityError
+
+    from src.data_collection.collector import save_articles
+
+    database = MagicMock()
+    database.upsert_article.side_effect = integrity_error(pgcode)
+    session = MagicMock()
+    with pytest.raises(IntegrityError):
+        save_articles(database, session, [MagicMock()])
+    assert session.begin_nested.return_value.rollback.called
+    errors = []
+    database.upsert_article.side_effect = [integrity_error(pgcode), (None, "new")]
+    saved = save_articles(database, session, [MagicMock(), MagicMock()], on_error=lambda a, e: errors.append(e))
+    assert len(errors) == 1 and saved["new"] == 1 and saved["duplicate_id"] == 0
+
+
+def test_plan_run_uses_the_tables_oldest_live_row_for_the_window():
+    listed = stamps_from("20261218000000", 8)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    rows = rows_of(state(listed[5]))  # the only live row loaded; the table's oldest is listed[1]
+    without = plan(rows, fake, fresh(listed[-1]))
+    with_oldest = plan_run(rows, fake.feed(), fresh(listed[-1]), max_files=48, stale_after=STALE, ceiling=CEILING, oldest_live=listed[1])
+    assert stamps(without) == listed[6:]
+    # The window now starts just before listed[1]; listed[1] itself has no row in `rows`, so it is due too
+    assert stamps(with_oldest) == listed[1:5] + listed[6:]

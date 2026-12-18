@@ -212,7 +212,8 @@ class GkgFile(Base):
     One row per listed stamp: `processed` (its articles were saved in the same transaction),
     `refused` (the parser refused it, or its listed size is over the parser's limit; not retried,
     deleting the row re-queues it while its stamp is inside the live window) or `failed` (download,
-    md5, or an exception while the file was read or saved; retried every run). Built by migration
+    md5, or an exception while the file was read or saved; retried by later live runs, at most a
+    quarter of each run's files). Built by migration
     011 and by `init_db`, identically
     (tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds).
     """

@@ -543,7 +543,7 @@ def test_migration_011_builds_what_the_model_builds(database):
                 conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
 
 
-# The candidate window (D076 amendment, M1) and load_rows' clauses
+# The candidate window (D076 amendment §2) and load_rows' clauses
 
 
 def test_a_refused_row_deleted_inside_the_window_is_read_again(database):
@@ -587,7 +587,7 @@ def test_an_outage_longer_than_the_window_reports_the_skip_and_reads_from_the_ce
     assert downloads(fake) == later
 
 
-# Per-article conflicts (D076 amendment, M7)
+# Per-article conflicts (D076 amendment §3)
 
 
 def test_a_title_matching_a_stored_one_only_once_normalized_is_a_duplicate_not_a_file_failure(database):
@@ -622,7 +622,7 @@ def test_save_articles_keeps_the_rest_of_a_batch_after_a_conflict(database):
     assert len(article_urls(database)) == 2
 
 
-# The live lock (D076 amendment, M8 option A)
+# The live lock (D076 amendment §3)
 
 
 def test_a_live_run_while_another_holds_the_live_lock_reads_nothing_and_errors(database):
@@ -654,7 +654,7 @@ def test_a_run_releases_the_live_lock(database):
         other.close()
 
 
-# Counting (M9), one transaction per file (M11), retries passed through
+# Counting (D076 amendment, counting), one transaction per file (D076 §1), retries passed through
 
 
 def test_a_file_whose_save_raised_after_its_download_counts_as_a_fetch(database, caplog):
@@ -696,7 +696,7 @@ def test_a_recovered_retry_is_recorded_on_the_run(database):
     assert (record.fetches_retried, record.retries_recovered, record.status) == (1, 1, "success")
 
 
-# Claims and outcomes under another run (ge.5, ge.9, ge.10, ge.14)
+# Claims and outcomes under another run (D076 §3 and its amendment)
 
 
 def test_a_new_stamp_another_transaction_holds_is_skipped_once_it_resolves(database):
@@ -721,7 +721,9 @@ def test_a_new_stamp_another_transaction_holds_is_skipped_once_it_resolves(datab
     other.close()
     worker.join(30)
     assert done.is_set() and downloads(fake) == []
-    assert result["stats"].metrics.attempted == 0
+    assert result["stats"].metrics.attempted == 0 and result["stats"].errors == []
+    row = files_table(database)[LISTED[1]]
+    assert (row.status, row.run_mode, row.attempts) == ("processed", "backfill", 1)  # the other run's row, untouched
 
 
 def test_a_retry_another_run_resolved_after_planning_is_skipped(database):
@@ -779,3 +781,67 @@ def test_a_rolled_back_file_does_not_hide_its_articles_from_a_later_file(databas
         run(database, fake)
     assert "https://news.example.com/shared" in article_urls(database)
     assert files_table(database)[LISTED[2]].status == "processed"
+
+
+# Round-2 fixes: the window's start from the whole table, errors kept when a run raises, the lock held while reading
+
+
+def test_the_window_starts_at_the_tables_oldest_live_row_not_the_oldest_loaded(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)  # tracking began at LISTED[0]
+    later = stamps_from("20261223000000", 8)  # five days on, past the ceiling and the loaded rows
+    fake.files = {s: gkg_file(s) for s in later}
+    fake.master_status = 200  # the recovery run cannot read the master list
+    stats = run(database, fake)
+    assert any("could not read the file list" in e for e in stats.errors)
+    assert files_table(database)[later[-1]].status == "processed"
+
+    fake.master_status = 206
+    fake.files.update({s: gkg_file(s) for s in stamps_from("20261223020000", 1)})
+    fake.requests.clear()
+    run(database, fake)
+    assert downloads(fake) == later[:-1] + ["20261223020000"]  # the files below the recovery run's file
+
+
+def test_a_run_that_raises_keeps_the_errors_it_had_recorded(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files.update({LISTED[1]: gkg_file(LISTED[1]), LISTED[2]: gkg_file(LISTED[2])})
+    fake.listed_md5[LISTED[1]] = "f" * 32  # a recorded file error before the raise
+    late = stamp_time(LISTED[2]) + timedelta(hours=3)  # and a stale feed
+    real_read = GkgCollector._read
+
+    def raise_on_second(self, candidate, *args):
+        if candidate.listing.stamp == LISTED[2]:
+            raise RuntimeError("database went away")
+        return real_read(self, candidate, *args)
+
+    with patch.object(GkgCollector, "_read", raise_on_second), pytest.raises(RuntimeError):
+        collector(database, fake, late).collect(scrape_limit=0)
+    record = runs(database)[-1]
+    assert record.status == "failed"
+    assert record.error_message.startswith("database went away; ")
+    assert "stale feed" in record.error_message and f"file {LISTED[1]} checksum" in record.error_message
+
+
+def test_the_live_lock_is_held_while_files_are_read(database):
+    from src.data_collection.gkg_collector import LIVE_LOCK_KEY
+
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    bound = collector(database, fake, fresh(LISTED[0]))
+    real_download = bound.feed.download
+    seen = {}
+
+    def download_and_probe(listing):
+        other = database.engine.connect()
+        try:
+            seen["free"] = other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LIVE_LOCK_KEY}).scalar()
+            if seen["free"]:
+                other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LIVE_LOCK_KEY})
+        finally:
+            other.close()
+        return real_download(listing)
+
+    bound.feed.download = download_and_probe
+    bound.collect(scrape_limit=0)
+    assert seen == {"free": False}
