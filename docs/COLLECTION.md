@@ -65,6 +65,51 @@ uv run python scripts/collect_news.py --max-calls 100 --scrape-limit 50
 uv run python scripts/collect_news.py -v
 ```
 
+## GDELT Bulk GKG Files
+
+GDELT's DOC API refuses this host (#387), so GDELT is read from its bulk Global Knowledge Graph
+files instead (#388). GDELT publishes one GKG file every 15 minutes; `--source gdelt_gkg` reads the
+files published since the last run, each once, oldest first (#392, D076):
+
+```bash
+# Read the new GKG files, then scrape (exit 2 on any recorded error)
+uv run python scripts/collect_news.py --source gdelt_gkg
+
+# List the files a run would read, download and parse them, and log the articles it would save; writes nothing
+uv run python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
+```
+
+`--source gdelt` stays the DOC API until #393 moves the cron to the bulk path.
+
+- **Which files.** The newest file comes from `lastupdate.txt`; after a missed run, the files since
+  the last one read come from the tail of `masterfilelist.txt` (about 130 MB whole, so it is read
+  with HTTP Range requests). A first live run reads only the newest file (#394 backfills history).
+  At most `GKG_MAX_FILES_PER_RUN` (48, `--max-files`) a run; the rest are read next run. A live run
+  whose last file is older than `GKG_CATCHUP_MAX_DAYS` (3) skips to that limit and records the
+  skipped span as an error.
+- **State.** Each file read gets a `gkg_files` row ([DATABASE.md](DATABASE.md#gkg-files-table)):
+  `processed` (its articles were saved in the same transaction, so a run killed mid-file leaves
+  neither and the next run reads the file again), `refused` (the parser refused it, an oversize file
+  included; never read again, and deleting its row re-queues it, for example after raising
+  `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed` (download, md5, or an error while saving; read again
+  every run until it succeeds). Two runs at once never read the same file: each claims a file
+  before downloading it.
+- **Integrity.** Listings are read over HTTPS only, with no redirects, from `data.gdeltproject.org`;
+  a file is trusted on its md5 against them (D074 §4). Each download stops past its listed size
+  and is retried once on a transport failure or a 5xx. Files are held in memory and dropped;
+  nothing is written to disk.
+- **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
+  title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
+- **Run errors** (exit 2, `partial`, run-level errors listed first): a file that failed or was
+  refused; a file list that could not be read; a stale feed (the newest listed file older than
+  `GKG_STALE_AFTER_MINUTES`, 90); a catch-up skip; and a UTC day this run completed whose processed
+  files returned no brand-matched article. A day is judged once, when a later file has been read,
+  none of its files is `failed`, tracking began before it, and no gap between its files is longer
+  than the stale limit. No new file on a fresh feed is a clean run with no fetch. A run that misses
+  its schedule cannot report itself: that is `run_audit`'s and #396's.
+
+The defaults are to be checked against the path in operation (#410).
+
 ## GDELT Historical Backfill
 
 To collect 3 months of historical data from GDELT in weekly batches:
@@ -132,9 +177,10 @@ uv run python scripts/collect_news.py --scrape-only --scrape-limit 50
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--source SOURCE` | API source: `newsdata` or `gdelt` | `newsdata` |
+| `--source SOURCE` | `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (bulk GKG files) | `newsdata` |
 | `--dry-run` | Don't save to database, just show what would be done | False |
-| `--max-calls N` | Maximum API calls to make | 200 |
+| `--max-calls N` | Maximum API calls to make (not with `gdelt_gkg`) | 200 |
+| `--max-files N` | `gdelt_gkg` only: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`) |
 | `--scrape-only` | Only scrape pending articles, skip API collection | False |
 | `--scrape-limit N` | Maximum articles to scrape | 100 |
 | `--timespan SPAN` | GDELT only: relative time window (e.g., `6h`, `1d`, `1w`, `3m`) | `3m` |
@@ -152,7 +198,7 @@ Each API call ("fetch") either returns articles or fails with one class (`src/da
 | `http_error` | Any other non-success status, and a NewsData 200 whose body reports an error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse` |
 | `transport` | The request did not complete: timeout, connection refused or dropped |
 | `parse` | The body is not the expected JSON shape, or every item it returned failed to parse |
-| `checksum` | Bulk GKG files only: the file's md5 is not the one GDELT lists for it (#390, D074; the parser returns it, #392 wires it into collection) |
+| `checksum` | Bulk GKG files only: the file's md5 is not the one GDELT lists for it (#390, D074) |
 
 A GDELT body with no `articles` key is an empty result, not a failure. Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
 
@@ -166,7 +212,7 @@ The run's summary prints failed calls by class, retried calls (and how many reco
 |------|------|--------------------------|
 | 0 | Success, including a run where only some calls failed (counted, not errors) | `success` |
 | 1 | Configuration error (before any run starts), or the run raised: an exception other than an HTTP request error, an unreadable or wrongly shaped body, or an item that fails to parse. One raised in the API phase ends the run before the scrape phase | `failed`; no row for a configuration error, under `--scrape-only`, or when the run's row was never created |
-| 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`), or an article failed to save | `partial` |
+| 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`; `files` for `gdelt_gkg`), or an article failed to save; for `gdelt_gkg` also the run errors listed under [GDELT Bulk GKG Files](#gdelt-bulk-gkg-files) | `partial` |
 
 uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text and the counts it reached. A dry run whose every call failed also exits 2; a dry run writes no `collection_runs` row (#391). The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
 

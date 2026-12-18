@@ -2,15 +2,18 @@
 
 import logging
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 from urllib.parse import urlparse
 
-from .api_client import NewsDataClient
+from sqlalchemy.orm import Session
+
+from .api_client import ArticleData, NewsDataClient
 from .config import BLOCKED_DOMAINS, settings
 from .database import Database, db
-from .fetch_failures import SourceRunMetrics
+from .fetch_failures import SourceRunMetrics, fetch_unit
 from .gdelt_client import GDELTClient
 from .models import CollectionRun
 from .scraper import ArticleScraper
@@ -114,13 +117,227 @@ def run_mode_for(start_datetime: datetime | None) -> str:
     return "backfill" if start_datetime is not None else "live"
 
 
+# How a run's log and errors name its source's fetch unit (fetch_failures.SOURCE_UNITS): no fetch
+# made, and many
+_UNIT_WORDS = {"call": ("no API call was made", "calls"), "file": ("no file was read", "files")}
+
+
 def all_fetches_failed_error(source: str, metrics: SourceRunMetrics) -> str:
     """The error a run records when every one of its source's fetches failed.
 
-    Its prefix names the source, which collection_runs.source also records (#391).
+    Its prefix names the source, which collection_runs.source also records (#391); the unit is
+    the source's (calls or files, #392).
     """
     breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(metrics.failures.items()))
-    return f"{source}: all {metrics.attempted} calls failed ({breakdown})"
+    return f"{source}: all {metrics.attempted} {_UNIT_WORDS[fetch_unit(source)][1]} failed ({breakdown})"
+
+
+def no_fetch_message(source: str) -> str:
+    """The warning a run logs when it made no fetch of its source."""
+    return f"{source}: {_UNIT_WORDS[fetch_unit(source)][0]} this run"
+
+
+@dataclass
+class FilterCounts:
+    """What `filter_articles` left out of one batch, by reason."""
+
+    duplicate_id: int = 0
+    duplicate_title: int = 0
+    no_brand: int = 0
+    blocked_domain: int = 0
+
+    def add_to(self, stats: CollectionStats) -> None:
+        stats.articles_duplicates += self.duplicate_id
+        stats.articles_duplicate_title += self.duplicate_title
+        stats.articles_no_brand += self.no_brand
+        stats.articles_blocked_domain += self.blocked_domain
+
+
+def filter_articles(
+    articles: list[ArticleData], seen_ids: set[str], seen_titles: set[str]
+) -> tuple[list[ArticleData], FilterCounts]:
+    """The articles of one batch the collector would save, and what it left out.
+
+    In order: an id or a normalized title already seen this run, no tracked brand, a blocked
+    domain. Adds the ids and titles it keeps to `seen_ids` and `seen_titles`; a caller that may
+    roll the batch back passes copies and keeps them only once the batch has committed (D076 §6).
+    Touches no database and no stats: the caller adds the counts.
+    """
+    counts = FilterCounts()
+    allowed = []
+    for article in articles:
+        if article.article_id in seen_ids:
+            counts.duplicate_id += 1
+            continue
+        seen_ids.add(article.article_id)
+        normalized = normalize_title(article.title)
+        if normalized and normalized in seen_titles:
+            counts.duplicate_title += 1
+            continue
+        if normalized:
+            seen_titles.add(normalized)
+        if not article.brands_mentioned:
+            counts.no_brand += 1
+        elif is_blocked_domain(article.url, article.source_url):
+            counts.blocked_domain += 1
+            logger.debug(f"Blocked domain: {article.source_url or article.url}")
+        else:
+            allowed.append(article)
+    return allowed, counts
+
+
+def save_articles(
+    database: Database,
+    session: Session,
+    articles: list[ArticleData],
+    on_error: Callable[[ArticleData, Exception], None] | None = None,
+) -> dict[str, int]:
+    """Upsert `articles` in `session`, which the caller commits; the counts by upsert status.
+
+    The caller adds the counts to its stats only once its session has committed (D075 §10). An
+    exception from one upsert goes to `on_error` and the rest are still saved, or, with no
+    handler, propagates, so the caller can roll the whole batch back (D076 §3).
+    """
+    saved = {"new": 0, "duplicate_id": 0, "duplicate_title": 0}
+    for article_data in articles:
+        try:
+            _, status = database.upsert_article(session, article_data)
+        except Exception as e:
+            if on_error is None:
+                raise
+            on_error(article_data, e)
+            continue
+        if status in saved:
+            saved[status] += 1
+    return saved
+
+
+def add_saved(stats: CollectionStats, saved: dict[str, int]) -> None:
+    """Count a committed batch's upserts into the run's stats."""
+    stats.articles_fetched += saved["new"]
+    stats.articles_duplicates += saved["duplicate_id"]
+    stats.articles_duplicate_title += saved["duplicate_title"]
+
+
+def scrape_pending(
+    database: Database,
+    scraper: ArticleScraper,
+    limit: int = 100,
+    dry_run: bool = False,
+    stats: CollectionStats | None = None,
+) -> CollectionStats:
+    """Scrape full content for pending articles, oldest first, from every source.
+
+    Counts go into the stats only once the phase's session has committed: its updates share one
+    session, and a commit that fails rolls back every update it held (D075 §10).
+    """
+    stats = stats if stats is not None else CollectionStats()
+
+    scraped = 0
+    scrape_failed = 0
+    with database.get_session() as session:
+        pending = database.get_articles_pending_scrape(session, limit=limit)
+        logger.info(f"Found {len(pending)} articles pending scrape")
+
+        for article in pending:
+            logger.debug(f"Scraping: {article.url}")
+
+            if dry_run:
+                logger.info(f"[DRY RUN] Would scrape: {article.url}")
+                scraped += 1
+                continue
+
+            # Pass expected brands for validation
+            expected_brands = article.brands_mentioned or []
+            result = scraper.scrape_with_delay(article.url, expected_brands)
+
+            if result.success:
+                database.update_article_content(
+                    session,
+                    article.article_id,
+                    result.content,
+                    "success",
+                )
+                scraped += 1
+            else:
+                # result.content is None except for a scrape skipped because the content
+                # names none of the article's brands outside a cookie notice (#227, #273):
+                # stored, so the row could be re-checked without a re-fetch if the brand
+                # patterns widen (no tool does yet)
+                database.update_article_content(
+                    session,
+                    article.article_id,
+                    result.content,
+                    result.status,
+                    result.error,
+                )
+                scrape_failed += 1
+    stats.articles_scraped += scraped
+    stats.articles_scrape_failed += scrape_failed
+
+    scraper_stats = scraper.get_stats()
+    logger.info(
+        f"Scraping complete: {stats.articles_scraped} success, "
+        f"{stats.articles_scrape_failed} failed, "
+        f"{scraper_stats.get('brand_validation_warnings', 0)} brand validation warnings"
+    )
+    return stats
+
+
+def run_lifecycle(
+    database: Database,
+    *,
+    source: str,
+    run_mode: str,
+    dry_run: bool,
+    body: Callable[[CollectionStats, object | None], None],
+) -> CollectionStats:
+    """Run `body` as one collection run of `source`, recorded in collection_runs.
+
+    Creates the run's row with its source and mode (none on a dry run, D075 §11), calls
+    `body(stats, run_id)`, and completes the row: `success`, or `partial` when the body recorded
+    errors, or `failed` with the exception's text, writing the counts reached, before re-raising
+    (D075 §10). Both collectors call it, each passing its own source (D076 §6).
+    """
+    database.init_db()
+
+    run_id = None
+    if not dry_run:
+        with database.get_session() as session:
+            run = database.create_collection_run(session, source=source, run_mode=run_mode)
+            run_id = run.id
+
+    stats = CollectionStats()
+    try:
+        body(stats, run_id)
+        status = "success" if not stats.errors else "partial"
+        if run_id is not None:
+            complete_run(database, run_id, stats, status=status, error_message=error_message_for(stats.errors))
+        logger.info(f"Collection run complete: {stats}")
+        return stats
+    except Exception as e:
+        logger.error(f"Collection failed: {e}")
+        if run_id is not None:
+            complete_run(database, run_id, stats, status="failed", error_message=str(e))
+        raise
+
+
+def complete_run(database: Database, run_id, stats: CollectionStats, status: str, error_message: str | None) -> None:
+    """Write the run's stats and status to its collection_runs row."""
+    with database.get_session() as session:
+        run = session.get(CollectionRun, run_id)
+        if run:
+            database.complete_collection_run(
+                session,
+                run,
+                metrics=stats.metrics,
+                articles_fetched=stats.articles_fetched,
+                articles_duplicates=stats.articles_duplicates,
+                articles_scraped=stats.articles_scraped,
+                articles_scrape_failed=stats.articles_scrape_failed,
+                status=status,
+                error_message=error_message,
+            )
 
 
 class NewsCollector:
@@ -226,76 +443,33 @@ class NewsCollector:
             if not articles:
                 continue
 
-            # Filter out articles already seen this run (by ID)
-            new_articles = []
-            for article in articles:
-                if article.article_id in seen_article_ids:
-                    stats.articles_duplicates += 1
-                else:
-                    seen_article_ids.add(article.article_id)
-                    new_articles.append(article)
-
-            # Filter out duplicate titles (same article from different sources)
-            unique_articles = []
-            for article in new_articles:
-                normalized = normalize_title(article.title)
-                if normalized and normalized in seen_titles:
-                    stats.articles_duplicate_title += 1
-                else:
-                    if normalized:
-                        seen_titles.add(normalized)
-                    unique_articles.append(article)
-
-            # Filter out articles that don't mention any tracked brand
-            branded_articles = []
-            for article in unique_articles:
-                if article.brands_mentioned:
-                    branded_articles.append(article)
-                else:
-                    stats.articles_no_brand += 1
-
-            # Filter out articles from blocked domains
-            allowed_articles = []
-            for article in branded_articles:
-                if is_blocked_domain(article.url, article.source_url):
-                    stats.articles_blocked_domain += 1
-                    logger.debug(f"Blocked domain: {article.source_url or article.url}")
-                else:
-                    allowed_articles.append(article)
+            allowed_articles, counts = filter_articles(articles, seen_article_ids, seen_titles)
+            counts.add_to(stats)
 
             if dry_run:
                 stats.articles_fetched += len(allowed_articles)
-                if allowed_articles or unique_articles:
-                    dup_id = len(articles) - len(new_articles)
-                    dup_title = len(new_articles) - len(unique_articles)
-                    no_brand = len(unique_articles) - len(branded_articles)
-                    blocked = len(branded_articles) - len(allowed_articles)
+                if allowed_articles or counts.no_brand or counts.blocked_domain:
                     logger.info(
                         f"[DRY RUN] Would save {len(allowed_articles)} articles "
-                        f"({dup_id} dup ID, {dup_title} dup title, {no_brand} no brand, {blocked} blocked)"
+                        f"({counts.duplicate_id} dup ID, {counts.duplicate_title} dup title, "
+                        f"{counts.no_brand} no brand, {counts.blocked_domain} blocked)"
                     )
                 continue
+
+            def record_error(article_data, e):
+                error_msg = f"Failed to save article {article_data.article_id}: {e}"
+                logger.warning(error_msg)
+                stats.errors.append(error_msg)
 
             # Counted into the stats only once the session has committed: a commit that fails
             # rolls back every insert it held, and a run that raises writes the counts it
             # reached (D075 §10)
-            saved = {"new": 0, "duplicate_id": 0, "duplicate_title": 0}
             with self.db.get_session() as session:
-                for article_data in allowed_articles:
-                    try:
-                        _, status = self.db.upsert_article(session, article_data)
-                        if status in saved:
-                            saved[status] += 1
-                    except Exception as e:
-                        error_msg = f"Failed to save article {article_data.article_id}: {e}"
-                        logger.warning(error_msg)
-                        stats.errors.append(error_msg)
-            stats.articles_fetched += saved["new"]
-            stats.articles_duplicates += saved["duplicate_id"]
-            stats.articles_duplicate_title += saved["duplicate_title"]
+                saved = save_articles(self.db, session, allowed_articles, on_error=record_error)
+            add_saved(stats, saved)
 
         if metrics.attempted == 0:
-            logger.warning(f"{self.source}: no API call was made this run")
+            logger.warning(no_fetch_message(self.source))
         elif metrics.failed == metrics.attempted:
             error_msg = all_fetches_failed_error(self.source, metrics)
             logger.error(error_msg)
@@ -329,59 +503,7 @@ class NewsCollector:
         Returns:
             CollectionStats with results
         """
-        stats = stats if stats is not None else CollectionStats()
-
-        # Counted into the stats only once the session has committed: the scrape phase's updates
-        # share one session, and a commit that fails rolls back every update it held (D075 §10)
-        scraped = 0
-        scrape_failed = 0
-        with self.db.get_session() as session:
-            pending = self.db.get_articles_pending_scrape(session, limit=limit)
-            logger.info(f"Found {len(pending)} articles pending scrape")
-
-            for article in pending:
-                logger.debug(f"Scraping: {article.url}")
-
-                if dry_run:
-                    logger.info(f"[DRY RUN] Would scrape: {article.url}")
-                    scraped += 1
-                    continue
-
-                # Pass expected brands for validation
-                expected_brands = article.brands_mentioned or []
-                result = self.scraper.scrape_with_delay(article.url, expected_brands)
-
-                if result.success:
-                    self.db.update_article_content(
-                        session,
-                        article.article_id,
-                        result.content,
-                        "success",
-                    )
-                    scraped += 1
-                else:
-                    # result.content is None except for a scrape skipped because the content
-                    # names none of the article's brands outside a cookie notice (#227, #273):
-                    # stored, so the row could be re-checked without a re-fetch if the brand
-                    # patterns widen (no tool does yet)
-                    self.db.update_article_content(
-                        session,
-                        article.article_id,
-                        result.content,
-                        result.status,
-                        result.error,
-                    )
-                    scrape_failed += 1
-        stats.articles_scraped += scraped
-        stats.articles_scrape_failed += scrape_failed
-
-        scraper_stats = self.scraper.get_stats()
-        logger.info(
-            f"Scraping complete: {stats.articles_scraped} success, "
-            f"{stats.articles_scrape_failed} failed, "
-            f"{scraper_stats.get('brand_validation_warnings', 0)} brand validation warnings"
-        )
-        return stats
+        return scrape_pending(self.db, self.scraper, limit=limit, dry_run=dry_run, stats=stats)
 
     def collect_daily_news(
         self,
@@ -414,17 +536,7 @@ class NewsCollector:
         Returns:
             Combined CollectionStats
         """
-        self.db.init_db()
-
-        run_id = None
-        if not dry_run:
-            run_mode = run_mode_for(start_datetime)
-            with self.db.get_session() as session:
-                run = self.db.create_collection_run(session, source=self.source, run_mode=run_mode)
-                run_id = run.id
-
-        stats = CollectionStats()
-        try:
+        def body(stats: CollectionStats, run_id) -> None:
             self.collect_from_api(
                 max_calls=max_calls,
                 dry_run=dry_run,
@@ -436,32 +548,10 @@ class NewsCollector:
             )
             self.scrape_pending_articles(limit=scrape_limit, dry_run=dry_run, stats=stats)
 
-            status = "success" if not stats.errors else "partial"
-            if run_id is not None:
-                self._complete_run(run_id, stats, status=status, error_message=error_message_for(stats.errors))
-
-            logger.info(f"Daily collection complete: {stats}")
-            return stats
-
-        except Exception as e:
-            logger.error(f"Collection failed: {e}")
-            if run_id is not None:
-                self._complete_run(run_id, stats, status="failed", error_message=str(e))
-            raise
-
-    def _complete_run(self, run_id, stats: CollectionStats, status: str, error_message: str | None) -> None:
-        """Write the run's stats and status to its collection_runs row."""
-        with self.db.get_session() as session:
-            run = session.get(CollectionRun, run_id)
-            if run:
-                self.db.complete_collection_run(
-                    session,
-                    run,
-                    metrics=stats.metrics,
-                    articles_fetched=stats.articles_fetched,
-                    articles_duplicates=stats.articles_duplicates,
-                    articles_scraped=stats.articles_scraped,
-                    articles_scrape_failed=stats.articles_scrape_failed,
-                    status=status,
-                    error_message=error_message,
-                )
+        return run_lifecycle(
+            self.db,
+            source=self.source,
+            run_mode=run_mode_for(start_datetime),
+            dry_run=dry_run,
+            body=body,
+        )

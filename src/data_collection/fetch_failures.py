@@ -15,9 +15,10 @@ The classes are what a client can observe from its HTTP exchange:
 - `checksum`: a bulk GKG file whose md5 is not the one GDELT lists for it (#390, D074).
 
 The bulk GKG path reuses them for file fetches: its parser (`gkg_parser.parse_gkg_file`, #390)
-returns `checksum` or `parse`, and #392's download is to return `http_error` or `transport`. A
-poll that finds no new file is not a fetch failure and must never count toward "every fetch
-failed" (D072).
+returns `checksum` or `parse`, and its download (`gkg_feed.GkgFeed.download`, #392) returns
+`http_error` or `transport`. A poll that finds no new file is not a fetch failure and must never
+count toward "every fetch failed" (D072); a file list that cannot be read is a run error, not a
+fetch (D076 §4).
 
 A collection run records one source's fetches (#391, D075): `SourceRunMetrics.record` turns each
 `FetchResult` into the run's counts, which `collection_runs` stores beside the run's `source` and

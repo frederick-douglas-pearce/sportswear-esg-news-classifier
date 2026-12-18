@@ -7,7 +7,9 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     JSON,
+    BigInteger,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -198,6 +200,43 @@ class CollectionRun(Base):
 
     def __repr__(self) -> str:
         return f"<CollectionRun(id={self.id!r}, status={self.status!r})>"
+
+
+# What the bulk path decided about one GKG file (#392, D076)
+GKG_FILE_STATUSES = ("processed", "refused", "failed")
+
+
+class GkgFile(Base):
+    """One GKG file the bulk GDELT path has resolved (#392, D076).
+
+    One row per listed stamp: `processed` (its articles were saved in the same transaction),
+    `refused` (the parser refused it, never retried; deleting the row re-queues it) or `failed`
+    (download, md5 or an error while saving; retried every run). Built by migration 011 and by
+    `init_db`, identically (tested).
+    """
+
+    __tablename__ = "gkg_files"
+    __table_args__ = (
+        CheckConstraint("status IN ('processed', 'refused', 'failed')", name="ck_gkg_files_status"),
+        CheckConstraint("run_mode IN ('live', 'backfill')", name="ck_gkg_files_run_mode"),
+        Index("ix_gkg_files_processed_at", "processed_at"),
+    )
+
+    stamp = Column(String(14), primary_key=True)  # YYYYMMDDHHMMSS, UTC; sorts as time
+    url = Column(Text, nullable=False)
+    size = Column(BigInteger, nullable=False)
+    md5 = Column(String(32), nullable=False)
+    status = Column(String(10), nullable=False)
+    failure = Column(String(20))  # FetchFailure value, or "error" for an exception while saving
+    attempts = Column(Integer, nullable=False)
+    articles_returned = Column(Integer)  # the parser's brand-matched articles, before the filters
+    rows_unparseable = Column(Integer)
+    run_id = Column(UUID(as_uuid=True), ForeignKey("collection_runs.id"))
+    run_mode = Column(String(10), nullable=False)
+    processed_at = Column(DateTime(timezone=True))  # when this row was last resolved
+
+    def __repr__(self) -> str:
+        return f"<GkgFile(stamp={self.stamp}, status={self.status})>"
 
 
 # =============================================================================

@@ -5188,3 +5188,68 @@ run's source and an article's provenance are different fields.
   UTC, and compares the result with what `create_all` builds from the model. A further run field
   needs a later migration, the model change, and its own comparison against a frozen pre-migration
   table.
+
+## D076: The Bulk GDELT Path Tracks Each GKG File in a gkg_files Table, Committed With Its Articles (#392, for #388)
+
+**Date:** 2026-12-18. **Status:** accepted (architect pass at #392's plan, approve with changes;
+the owner approved the plan 2026-12-18, kept the one download retry, and accepted the defaults
+pending measurement in operation, #410). Amends D075 §5 for file-unit runs.
+
+**Context.** #392 fetches GKG files on a schedule and must catch up after missed runs without
+gaps or double work. #389 measured about 120–140 brand-matched rows a day, 0–4 already stored,
+210–470 MB a day zipped; GDELT keeps every file online. `masterfilelist.txt` is about 130 MB and
+its host serves byte ranges (checked 2026-12-18). D074 trusts a file on its md5 only if the
+listing came over HTTPS.
+
+**Decision.**
+1. **State.** A `gkg_files` table (migration 011, `IF NOT EXISTS`, identical to what `init_db`
+   builds): one row per listed stamp the path has resolved, `status` `processed`, `refused` or
+   `failed`, with the listing's url, size and md5, the failure class, attempts, articles returned,
+   the run and its mode. A file's articles and its `processed` row commit in one transaction. Not
+   derived from `collection_runs` (D075).
+2. **Selection.** Listed stamps newer than the newest live row, plus every `failed` row, oldest
+   first, at most 48 a run (`GKG_MAX_FILES_PER_RUN`, `--max-files`). `processed` is final;
+   `refused` (the parser's `parse`, including oversize) is not retried, and deleting its row
+   re-queues it. A download failure or md5 mismatch is `failed` and retried every run until it
+   succeeds. The first live run anchors at the current file. A horizon older than 3 days
+   (`GKG_CATCHUP_MAX_DAYS`) is a run error naming the skipped span; the run continues from now
+   minus 3 days.
+3. **Containment and concurrency.** An exception in a file's body rolls back that file, marks it
+   `failed` and moves on. A run claims a stamp before downloading it (insert on conflict do
+   nothing; skip-locked for a retry); a stamp another run holds is skipped and not counted. No
+   global lock.
+4. **Listing.** HTTPS only, no HTTP fallback, no redirects, TLS verified, host pinned to
+   `data.gdeltproject.org`. `lastupdate.txt` for the newest file; the tail of `masterfilelist.txt`
+   by Range requests for catch-up, a 206 with a consistent `Content-Range` required (a 200 is
+   refused). A stamp listed with conflicting size or md5 is refused. A failed listing fetch is a
+   run error, not a file fetch (D072). Each download is capped at its listed size, held in memory,
+   retried once on transport or 5xx (owner's call at the plan gate).
+5. **Run errors (exit 2).** A failed or refused file; a listing failure; a stale feed (newest
+   listed file older than 90 minutes at run start, `GKG_STALE_AFTER_MINUTES`); a catch-up skip; a
+   zero-match day: a UTC day judged once, by the run that completes it (a later stamp is in the
+   table, none of the day's rows is `failed`, and the day is not cut by the anchor or a skip),
+   when its `processed` rows returned no article. No new file on a fresh feed is not an error and
+   records no fetch. Run-level errors are written ahead of file errors in `error_message`.
+   "Not cut" is read from the table: a row is stamped before the day (tracking began before it),
+   and no two consecutive rows from the last one before the day to the first one after it are
+   more than the stale span apart (a skip or an outage); a few missing GDELT slots do not stop a
+   day being judged. The run that completes a day is the one for which it is complete with its
+   own rows and was not with them taken as `failed`.
+6. **Shared code.** Filtering (pure), saving (counts returned, added after the caller's commit,
+   D075 §10), scraping and the run lifecycle are module-level functions both collectors call. The
+   run source is a lifecycle argument; the clients carry none.
+7. **CLI.** `collect_news.py --source gdelt_gkg` until #393 switches the cron.
+8. **Unchanged.** Scrape order and caps; no cross-source URL dedup beyond the md5(url) id and the
+   title check.
+9. **Disk.** Nothing is written to disk; one file in memory at a time; no retention window, since
+   GDELT keeps every file online.
+10. **Amends D075 §5.** A file-unit run writes `api_calls_made` NULL at creation. The all-failed
+    error and the no-fetch log line word the unit from `fetch_unit`.
+
+**Consequences.**
+- #394 writes `gkg_files` rows through the same per-file path (resumable; live and backfill never
+  process a stamp twice), finds gaps by set difference, and must keep its rows from crowding
+  NewsData's out of the `created_at`-ordered scrape queue.
+- #393's cron switch is `--source gdelt_gkg` with `--max-files`; deleting the DOC client does not
+  touch the bulk path.
+- A missed run cannot report itself; liveness stays with `run_audit` and #396.
