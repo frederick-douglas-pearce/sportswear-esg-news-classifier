@@ -5132,7 +5132,7 @@ run's source and an article's provenance are different fields.
    `run_mode` with NULL counts. With no default on either side, `create_all` and migration 010
    build the same schema. A fetch that raised returned no result and is not counted: the run ends
    with status `failed` and its exception in `error_message` (owner, PR #407 round 1).
-5. **`api_calls_made`.** Kept for existing readers. Call-unit runs write it from the same count as
+5. **`api_calls_made`.** *(Amended by D076 §10, #392: a file-unit run writes `api_calls_made` NULL at creation.)* Kept for existing readers. Call-unit runs write it from the same count as
    `fetches_attempted`, not from the client's lifetime counter; file runs write NULL. Both are
    written when the run completes; a run killed before it completed keeps the insert default 0.
    `fetches_attempted` supersedes it.
@@ -5253,3 +5253,42 @@ listing came over HTTPS.
 - #393's cron switch is `--source gdelt_gkg` with `--max-files`; deleting the DOC client does not
   touch the bulk path.
 - A missed run cannot report itself; liveness stays with `run_audit` and #396.
+
+**Amendment (2026-12-18, PR #411 round-1 scope ruling, approved by the owner).** Code review
+found that §2's horizon left files below the newest row unread for good, and that §3's claims
+about overlapping runs did not hold. The owner chose the live lock (option A), a retry share of a
+quarter (to be measured, #410), the savepoint per article including its change to the API
+sources, and to keep every hardening item in #411.
+- **Context.** #389 reported about 120 brand-matched titles a day under the lenient patterns, 54
+  under the strict ones, and about 84 more found by extracted names only (not "120–140").
+- **§1.** The migration and the model are compared in
+  `tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds`.
+- **§2.** A live run reads every listed file with no row from the window's start (the later of
+  `GKG_CATCHUP_MAX_DAYS` before now and the oldest live row) through the newest listed file, plus
+  the live `failed` rows. Retries take at most a quarter of the run's files (at least one), oldest
+  first; new files fill the rest. A row's `run_mode` is that of the run that first claimed it and
+  never changes. Deleting a `refused` row re-queues it while its stamp is inside the window; older
+  stamps are #394's. Every live run reads the master list's tail for the window; a failed read is
+  a run error and the run still reads the newest file. `GKG_CATCHUP_MAX_DAYS` must be 1 to 30
+  (the run is refused otherwise). The ceiling error is unchanged. A file that keeps failing is
+  retried every run; the owner may set it `refused` by hand; a cap on attempts is left to #410.
+- **§3.** A live run holds a PostgreSQL advisory lock across reading files and judging days; a
+  second live run records a run error and reads nothing. Backfill runs do not take it. Residual: a
+  live run's claim of a new stamp a backfill holds waits for it, then skips it if it was resolved.
+  Each article is saved in its own savepoint; a unique violation counts as the duplicate it names,
+  not a file failure, on the API sources too (the title check behind it is #412). If marking a
+  raised file `failed` itself fails, the run raises.
+- **§4.** A file listed over `GKG_MAX_UNCOMPRESSED_BYTES` plus zip overhead is `refused` without
+  being downloaded. A download failure is `rate_limited`, `http_error` or `transport`, never
+  `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
+  Every request asks for the body uncompressed and refuses another encoding; every read must
+  finish within 5 minutes; TLS verification is set explicitly.
+- **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
+  complete before the run. Accepted residual: a day whose completing run ends before judging it
+  is left unjudged (#396 covers yield).
+- **§6.** Filtering is not pure: it adds to the seen sets the caller passes, which the bulk path
+  copies and keeps only once a file commits.
+- **Counting (D075 §4 per file).** A file counts as one fetch, in its result's class, once its
+  download and parse returned, even if its transaction then raised; one that raised before that
+  counts nothing. Either way it is a file error.
+- **Dry run.** A dry run writes no rows; `init_db` may create a missing table (#408).

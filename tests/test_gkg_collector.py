@@ -71,12 +71,49 @@ def test_a_missed_run_catches_up_in_order():
     assert stamps(result) == listed[3:]
 
 
-def test_the_next_slot_is_read_from_lastupdate_alone():
+def test_every_live_run_reads_the_master_tail_for_its_window():
     listed = stamps_from("20261218000000", 2)
     fake = FakeGdelt({s: gkg_file(s) for s in listed})
     result = plan(rows_of(state(listed[0])), fake, fresh(listed[-1]))
     assert stamps(result) == [listed[1]]
-    assert not any("masterfilelist" in str(r.url) for r in fake.requests)
+    assert any("masterfilelist" in str(r.url) for r in fake.requests)
+
+
+def test_a_file_missing_below_the_newest_row_inside_the_window_is_read():
+    listed = stamps_from("20261218000000", 6)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    rows = rows_of(state(listed[0]), state(listed[1]), state(listed[3]), state(listed[4]))
+    result = plan(rows, fake, fresh(listed[-1]))
+    assert stamps(result) == [listed[2], listed[5]]
+    assert [c.retry for c in result.candidates] == [False, False]
+
+
+def test_a_refused_row_deleted_inside_the_window_is_read_again():
+    listed = stamps_from("20261218000000", 4)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    rows = rows_of(state(listed[0]), state(listed[2]), state(listed[3]))  # listed[1] was refused, its row deleted
+    assert stamps(plan(rows, fake, fresh(listed[-1]))) == [listed[1]]
+
+
+def test_a_master_list_lagging_lastupdate_leaves_its_files_for_a_later_run():
+    listed = stamps_from("20261218000000", 5)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    original = fake.master_text
+    fake.master_text = lambda: original().replace(fake.line(listed[2]).encode() + b"\n", b"").replace(
+        fake.line(listed[3]).encode() + b"\n", b""
+    )
+    first = plan(rows_of(state(listed[0])), fake, fresh(listed[-1]))
+    assert stamps(first) == [listed[1], listed[4]]
+    fake.master_text = original
+    rows = rows_of(state(listed[0]), state(listed[1]), state(listed[4]))
+    assert stamps(plan(rows, fake, fresh(listed[-1]))) == [listed[2], listed[3]]
+
+
+def test_a_file_before_the_first_live_row_is_not_read():
+    listed = stamps_from("20261218000000", 6)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    result = plan(rows_of(state(listed[3])), fake, fresh(listed[-1]))
+    assert stamps(result) == listed[4:]
 
 
 def test_no_new_file_on_a_fresh_feed_is_neither_a_candidate_nor_an_error():
@@ -100,6 +137,39 @@ def test_failed_rows_are_retried_oldest_first_even_behind_the_newest_row():
     result = plan(rows, fake, fresh(listed[-1]))
     assert stamps(result) == [listed[1], listed[4], listed[5]]
     assert [c.retry for c in result.candidates] == [True, False, False]
+
+
+def test_retries_are_taken_oldest_first_whatever_order_the_rows_come_in():
+    listed = stamps_from("20261218000000", 10)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    rows = rows_of(*[state(s, "failed") for s in reversed(listed[1:9])], state(listed[0]), state(listed[9]))
+    result = plan(rows, fake, fresh(listed[-1]), max_files=8)
+    assert stamps(result) == listed[1:3]  # a quarter of 8, oldest first
+    assert result.remainder == 6
+
+
+def test_retries_take_at_most_a_quarter_of_the_run_so_new_files_are_read():
+    listed = stamps_from("20261218000000", 60)
+    fake = FakeGdelt({s: b"x" for s in listed})
+    rows = rows_of(state(listed[0]), *[state(s, "failed") for s in listed[1:50]])
+    result = plan(rows, fake, fresh(listed[-1]), max_files=48)
+    retried = [c.listing.stamp for c in result.candidates if c.retry]
+    assert retried == listed[1:13] and len(result.candidates) == 22  # 12 retries and the 10 new files
+    assert [c.listing.stamp for c in result.candidates if not c.retry] == listed[50:]
+
+
+@pytest.mark.parametrize("max_files, slots", [(1, 1), (3, 1), (4, 1), (8, 2), (48, 12)])
+def test_retry_slots(max_files, slots):
+    from src.data_collection.gkg_collector import retry_slots
+
+    assert retry_slots(max_files) == slots
+
+
+def test_a_backfill_failed_row_is_not_a_live_retry():
+    listed = stamps_from("20261218000000", 3)
+    fake = FakeGdelt({s: gkg_file(s) for s in listed})
+    rows = rows_of(state(listed[0]), state(listed[1], "failed", run_mode="backfill"), state(listed[2]))
+    assert plan(rows, fake, fresh(listed[-1])).candidates == []
 
 
 def test_processed_and_refused_rows_are_not_read_again():
@@ -160,12 +230,12 @@ def test_a_listing_failure_is_a_run_error_and_failed_rows_are_still_retried():
     assert len(result.errors) == 1 and "could not read the file list" in result.errors[0]
 
 
-def test_a_master_list_failure_is_a_run_error():
+def test_a_master_list_failure_is_a_run_error_and_the_newest_file_is_still_read():
     listed = stamps_from("20261218000000", 5)
     fake = FakeGdelt({s: gkg_file(s) for s in listed})
     fake.master_status = 200
     result = plan(rows_of(state(listed[0])), fake, fresh(listed[-1]))
-    assert result.candidates == [] and "could not read the file list" in result.errors[0]
+    assert stamps(result) == [listed[-1]] and "could not read the file list" in result.errors[0]
 
 
 # Judging days
@@ -223,19 +293,32 @@ def test_a_few_missing_slots_do_not_stop_a_day_being_judged():
 
 def test_the_run_that_completes_a_day_judges_it_and_a_later_run_does_not():
     rows = whole_day()
-    assert days_to_judge(rows, {NEXT[0]}, GAP) == [stamp_day(DAY[0])]
+    assert days_to_judge(rows, {NEXT[0]}, {NEXT[0]}, GAP) == [stamp_day(DAY[0])]
     rows.update(rows_of(*[state(s) for s in NEXT[1:]]))
-    assert days_to_judge(rows, set(NEXT[1:]), GAP) == []
+    assert days_to_judge(rows, set(NEXT[1:]), set(NEXT[1:]), GAP) == []
 
 
 def test_retrying_a_failed_file_of_a_past_day_judges_that_day():
     rows = whole_day()
-    assert days_to_judge(rows, {DAY[30]}, GAP) == [stamp_day(DAY[0])]
+    assert days_to_judge(rows, {DAY[30]}, set(), GAP) == [stamp_day(DAY[0])]
+
+
+def test_a_new_claim_the_day_depends_on_counts_as_absent_before_the_run():
+    rows = whole_day()  # PREVIOUS was newly claimed by this run: before it, nothing preceded the day
+    assert days_to_judge(rows, {PREVIOUS}, {PREVIOUS}, GAP) == [stamp_day(DAY[0])]
+    # Retried, the row existed before the run (failed), so the day was already complete and judged
+    assert days_to_judge(rows, {PREVIOUS}, set(), GAP) == []
+
+
+def test_a_new_claim_filling_a_gap_counts_as_absent_before_the_run():
+    rows = whole_day()
+    gap = DAY[20:30]  # newly read this run, after a gap the window healed
+    assert days_to_judge(rows, set(gap), set(gap), GAP) == [stamp_day(DAY[0])]
 
 
 def test_a_partial_day_is_not_judged():
     rows = rows_of(state(PREVIOUS), *[state(s, returned=0) for s in DAY[:48]])
-    assert days_to_judge(rows, set(DAY[:48]), GAP) == []
+    assert days_to_judge(rows, set(DAY[:48]), set(DAY[:48]), GAP) == []
 
 
 def test_a_completed_day_with_no_article_is_a_run_error():
@@ -291,7 +374,7 @@ def test_recorded_errors_exit_2():
 
 @pytest.mark.parametrize(
     "flags",
-    [["--max-calls", "3"], ["--timespan", "6h"], ["--start-date", "2026-12-01"], ["--with-keywords"]],
+    [["--max-calls", "3"], ["--timespan", "6h"], ["--start-date", "2026-12-01"], ["--end-date", "2026-12-02"], ["--with-keywords"]],
 )
 def test_call_options_are_refused_with_the_bulk_source(flags):
     code, collector = run_cli("--source", GKG_SOURCE, *flags)
@@ -306,3 +389,55 @@ def test_max_files_is_refused_with_another_source():
 def test_max_files_must_be_positive():
     code, collector = run_cli("--source", GKG_SOURCE, "--max-files", "0")
     assert code == 1 and not collector.collect.called
+
+
+def test_max_files_is_refused_with_scrape_only():
+    code, collector = run_cli("--source", GKG_SOURCE, "--scrape-only", "--max-files", "3")
+    assert code == 1 and not collector.collect.called
+
+
+def test_scrape_only_with_the_bulk_source_scrapes_without_an_api_client():
+    stats = CollectionStats()
+    with (
+        patch.object(collect_news, "scrape_pending", return_value=stats) as scrape,
+        patch.object(collect_news, "NewsCollector", side_effect=AssertionError("built an API client")),
+        patch.object(collect_news, "ArticleScraper", MagicMock),
+    ):
+        code, collector = run_cli("--source", GKG_SOURCE, "--scrape-only", "--scrape-limit", "7")
+    assert code == 0 and not collector.collect.called
+    assert scrape.call_args.kwargs == {"limit": 7, "dry_run": False}
+
+
+# The catch-up ceiling's bound (D076 amendment, M6)
+
+
+@pytest.mark.parametrize("days", [0, 31, -1])
+def test_a_ceiling_outside_its_bound_refuses_the_run_before_it_starts(days, monkeypatch):
+    from src.data_collection import gkg_collector
+
+    monkeypatch.setattr(
+        gkg_collector,
+        "settings",
+        SimpleNamespace(gkg_catchup_max_days=days, gkg_max_files_per_run=48, gkg_stale_after_minutes=90),
+    )
+    database = MagicMock()
+    with pytest.raises(ValueError, match="GKG_CATCHUP_MAX_DAYS"):
+        gkg_collector.GkgCollector(database=database, feed=MagicMock(), scraper=MagicMock()).collect()
+    assert not database.create_collection_run.called and not database.init_db.called
+
+
+# A listed size no parseable file can have (D076 amendment, M5)
+
+
+def test_a_file_listed_over_the_size_limit_is_refused_without_a_request():
+    from src.data_collection.gkg_collector import GkgCollector, size_limit
+    from src.data_collection.gkg_feed import GkgListing
+
+    fake = FakeGdelt({s: gkg_file(s) for s in stamps_from("20261218000000", 1)})
+    collector = GkgCollector(database=MagicMock(), feed=fake.feed(), scraper=MagicMock())
+    listing = GkgListing("20261218000000", size_limit() + 1, "a" * 32, f"https://{GKG_HOST}/gdeltv2/20261218000000.gkg.csv.zip")
+    result = collector._fetch(listing)
+    assert result.failure.value == "parse" and "over the" in result.detail
+    assert fake.requests == []
+    collector._fetch(GkgListing(listing.stamp, size_limit(), listing.md5, listing.url))
+    assert fake.file_requests(listing.stamp) == 1  # at the limit, it is downloaded

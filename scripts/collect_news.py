@@ -13,9 +13,9 @@ Options:
     --scrape-only       Only scrape pending articles, skip API collection
     --scrape-limit N    Maximum articles to scrape (default: 100)
     --with-keywords     Search with brand + keyword combinations (old behavior)
-    --timespan SPAN     GDELT only: relative time window (e.g., 6h, 1d, 1w, 3m)
-    --start-date DATE   GDELT only: start date for historical collection (YYYY-MM-DD)
-    --end-date DATE     GDELT only: end date for historical collection (YYYY-MM-DD)
+    --timespan SPAN     gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m)
+    --start-date DATE   gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD)
+    --end-date DATE     gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD)
     --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)
     --verbose, -v       Enable verbose logging
 
@@ -49,7 +49,7 @@ Examples:
     # Read GDELT's bulk GKG files (each file once, catching up after a missed run)
     python scripts/collect_news.py --source gdelt_gkg
 
-    # See what the bulk path would read and save, writing nothing
+    # See what the bulk path would read and save, writing no rows (apply migration 011 first)
     python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
 
     # Only scrape pending articles
@@ -64,11 +64,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.data_collection.collector import NewsCollector
+from src.data_collection.collector import NewsCollector, scrape_pending
 from src.data_collection.config import settings
 from src.data_collection.database import db
 from src.data_collection.fetch_failures import GKG_SOURCE
 from src.data_collection.gkg_collector import GkgCollector
+from src.data_collection.scraper import ArticleScraper
 
 
 def setup_logging(verbose: bool = False) -> None:
@@ -135,17 +136,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--timespan",
         type=str,
-        help="GDELT only: relative time window (e.g., 6h, 1d, 1w, 3m). Overrides GDELT_TIMESPAN env var.",
+        help="gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m). Overrides GDELT_TIMESPAN env var.",
     )
     parser.add_argument(
         "--start-date",
         type=str,
-        help="GDELT only: start date for historical collection (YYYY-MM-DD). Overrides --timespan.",
+        help="gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD). Overrides --timespan.",
     )
     parser.add_argument(
         "--end-date",
         type=str,
-        help="GDELT only: end date for historical collection (YYYY-MM-DD). Use with --start-date.",
+        help="gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD). Use with --start-date.",
     )
     parser.add_argument(
         "-v",
@@ -227,14 +228,14 @@ def main() -> int:
         if refused:
             logger.error(f"{', '.join(refused)} cannot be used with --source {GKG_SOURCE}")
             return 1
-    elif args.max_files is not None:
-        logger.error(f"--max-files is only supported with --source {GKG_SOURCE}")
+    if args.max_files is not None and (args.source != GKG_SOURCE or args.scrape_only):
+        logger.error(f"--max-files is only supported with --source {GKG_SOURCE}, and not with --scrape-only")
         return 1
     if args.max_files is not None and args.max_files < 1:
         logger.error("--max-files must be at least 1")
         return 1
 
-    # Parse and validate date range options (GDELT only)
+    # Parse and validate date range options (gdelt, the DOC API, only)
     start_datetime = None
     end_datetime = None
     timespan = args.timespan
@@ -261,7 +262,13 @@ def main() -> int:
         timespan = None
 
     try:
-        if args.source == GKG_SOURCE and not args.scrape_only:
+        if args.source == GKG_SOURCE and args.scrape_only:
+            # The bulk path's scrape phase needs no API client (NewsCollector would build one)
+            logger.info("Running scrape-only mode")
+            stats = scrape_pending(db, ArticleScraper(), limit=args.scrape_limit, dry_run=args.dry_run)
+            return report(logger, stats, unit="files")
+
+        if args.source == GKG_SOURCE:
             logger.info(f"Running {GKG_SOURCE} collection")
             stats = GkgCollector().collect(
                 max_files=args.max_files,

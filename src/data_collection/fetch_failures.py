@@ -16,7 +16,7 @@ The classes are what a client can observe from its HTTP exchange:
 
 The bulk GKG path reuses them for file fetches: its parser (`gkg_parser.parse_gkg_file`, #390)
 returns `checksum` or `parse`, and its download (`gkg_feed.GkgFeed.download`, #392) returns
-`http_error` or `transport`. A poll that finds no new file is not a fetch failure and must never
+`rate_limited`, `http_error` or `transport`, never `parse`. A poll that finds no new file is not a fetch failure and must never
 count toward "every fetch failed" (D072); a file list that cannot be read is a run error, not a
 fetch (D076 §4).
 

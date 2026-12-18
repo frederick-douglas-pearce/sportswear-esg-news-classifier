@@ -36,11 +36,17 @@ uv run python scripts/collect_news.py --dry-run --max-calls 5 -v
 2024-12-14 10:00:01 - src.data_collection.collector - INFO - Starting API collection with 120 queries, max 5 calls
 2024-12-14 10:00:05 - src.data_collection.collector - INFO - [DRY RUN] Would save 10 articles
 2024-12-14 10:00:05 - __main__ - INFO - Collection complete:
-2024-12-14 10:00:05 - __main__ - INFO -   API calls made: 5
+2024-12-14 10:00:05 - __main__ - INFO -   Fetches (calls): 5
 2024-12-14 10:00:05 - __main__ - INFO -   New articles: 50
-2024-12-14 10:00:05 - __main__ - INFO -   Duplicates skipped: 0
+2024-12-14 10:00:05 - __main__ - INFO -   Duplicate IDs skipped: 0
+2024-12-14 10:00:05 - __main__ - INFO -   Duplicate titles skipped: 0
+2024-12-14 10:00:05 - __main__ - INFO -   Filtered (no brand): 0
+2024-12-14 10:00:05 - __main__ - INFO -   Filtered (blocked domain): 0
 2024-12-14 10:00:05 - __main__ - INFO -   Articles scraped: 0
 2024-12-14 10:00:05 - __main__ - INFO -   Scrape failures: 0
+2024-12-14 10:00:05 - __main__ - INFO -   Failed calls: 0
+2024-12-14 10:00:05 - __main__ - INFO -   Retried calls: 0 (0 recovered)
+2024-12-14 10:00:05 - __main__ - INFO -   Unparseable articles: 0
 ```
 
 ## Production Collection
@@ -69,46 +75,67 @@ uv run python scripts/collect_news.py -v
 
 GDELT's DOC API refuses this host (#387), so GDELT is read from its bulk Global Knowledge Graph
 files instead (#388). GDELT publishes one GKG file every 15 minutes; `--source gdelt_gkg` reads the
-files published since the last run, each once, oldest first (#392, D076):
+files due since the last run, each once, oldest first (#392, D076 and its amendment):
 
 ```bash
 # Read the new GKG files, then scrape (exit 2 on any recorded error)
 uv run python scripts/collect_news.py --source gdelt_gkg
 
-# List the files a run would read, download and parse them, and log the articles it would save; writes nothing
+# List the files a run would read, download and parse them, and log the articles it would save;
+# writes no rows (apply migration 011 first: on a database without it, the run's init_db creates the table, #408)
 uv run python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
+
+# Scrape pending articles only (no API client, no NewsData key needed)
+uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
 ```
 
 `--source gdelt` stays the DOC API until #393 moves the cron to the bulk path.
 
-- **Which files.** The newest file comes from `lastupdate.txt`; after a missed run, the files since
-  the last one read come from the tail of `masterfilelist.txt` (about 130 MB whole, so it is read
-  with HTTP Range requests). A first live run reads only the newest file (#394 backfills history).
-  At most `GKG_MAX_FILES_PER_RUN` (48, `--max-files`) a run; the rest are read next run. A live run
-  whose last file is older than `GKG_CATCHUP_MAX_DAYS` (3) skips to that limit and records the
-  skipped span as an error.
+- **Which files.** The newest file comes from `lastupdate.txt`, and every live run reads the tail of
+  `masterfilelist.txt` (about 130 MB whole, so it is read with HTTP Range requests) for its window:
+  from `GKG_CATCHUP_MAX_DAYS` (3; 1 to 30, or the run is refused) before now, or from the first
+  live file if that is later, to the newest listed file. Every listed file in the window with no
+  `gkg_files` row is due, so a file missed below the newest one (a run killed mid-file, a master
+  list that lagged) is read on a later run. A first live run reads only the newest file (#394
+  backfills history). Retries of `failed` files take at most a quarter of the run's files
+  (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), oldest first; new files fill the rest; what is
+  left is read by later runs. A live run whose last file is older than the catch-up limit records
+  the skipped span as an error. If the master list cannot be read, the run records the error and
+  still reads the newest file.
 - **State.** Each file read gets a `gkg_files` row ([DATABASE.md](DATABASE.md#gkg-files-table)):
   `processed` (its articles were saved in the same transaction, so a run killed mid-file leaves
-  neither and the next run reads the file again), `refused` (the parser refused it, an oversize file
-  included; never read again, and deleting its row re-queues it, for example after raising
-  `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed` (download, md5, or an error while saving; read again
-  every run until it succeeds). Two runs at once never read the same file: each claims a file
-  before downloading it.
-- **Integrity.** Listings are read over HTTPS only, with no redirects, from `data.gdeltproject.org`;
-  a file is trusted on its md5 against them (D074 §4). Each download stops past its listed size
-  and is retried once on a transport failure or a 5xx. Files are held in memory and dropped;
-  nothing is written to disk.
+  neither and a later run reads the file again), `refused` (the parser refused it, or its listed
+  size is over what the parser reads; not read again: deleting its row re-queues it while its
+  stamp is inside the window, for example after raising `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed`
+  (download, md5, or an exception while the file was read or saved; retried every run until it
+  succeeds; a file that keeps failing can be set `refused` by hand after inspection). Each article
+  is saved in its own savepoint: one that conflicts with a stored id or title counts as a duplicate
+  and never fails its file.
+- **One live run at a time.** A live run holds a database advisory lock while it reads files and
+  judges days; a second live run records an error ("holds the live lock"), reads no file and exits
+  2. Backfill runs (#394) do not take it. A live run waits for a file a backfill is reading, then
+  skips it.
+- **Integrity.** Listings are read over HTTPS only, with no redirects and TLS verified, from exactly
+  `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
+  refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
+  parser's size limit is refused without being downloaded; each download asks for the body
+  uncompressed, stops past its listed size, must finish within 5 minutes, and is retried once on a
+  transport failure or a 5xx. Files are held in memory and dropped; nothing is written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
-- **Run errors** (exit 2, `partial`, run-level errors listed first): a file that failed or was
-  refused; a file list that could not be read; a stale feed (the newest listed file older than
-  `GKG_STALE_AFTER_MINUTES`, 90); a catch-up skip; and a UTC day this run completed whose processed
-  files returned no brand-matched article. A day is judged once, when a later file has been read,
-  none of its files is `failed`, tracking began before it, and no gap between its files is longer
-  than the stale limit. No new file on a fresh feed is a clean run with no fetch. A run that misses
-  its schedule cannot report itself: that is `run_audit`'s and #396's.
+- **Counting.** A file counts as one fetch once it was downloaded and parsed, even if saving it
+  then raised.
+- **Run errors** (exit 2, `partial`, run-level errors listed first): the live lock held by another
+  run; a file that failed or was refused; a file list that could not be read; a stale feed (the
+  newest listed file older than `GKG_STALE_AFTER_MINUTES`, 90); a catch-up skip; and a UTC day this
+  run completed whose processed files returned no brand-matched article. A day is judged once, by
+  the run that completes it: a later file has been read, none of its files is `failed`, tracking
+  began before it, and no gap between its files is longer than the stale limit. A day whose
+  completing run ends before judging it is left unjudged (accepted; #396 covers yield). No new
+  file on a fresh feed is a clean run with no fetch. A run that misses its schedule cannot report
+  itself: that is `run_audit`'s and #396's.
 
-The defaults are to be checked against the path in operation (#410).
+The defaults are to be measured in operation (#410).
 
 ## GDELT Historical Backfill
 
@@ -180,12 +207,13 @@ uv run python scripts/collect_news.py --scrape-only --scrape-limit 50
 | `--source SOURCE` | `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (bulk GKG files) | `newsdata` |
 | `--dry-run` | Don't save to database, just show what would be done | False |
 | `--max-calls N` | Maximum API calls to make (not with `gdelt_gkg`) | 200 |
-| `--max-files N` | `gdelt_gkg` only: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`) |
+| `--max-files N` | `gdelt_gkg` only, not with `--scrape-only`: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`) |
+| `--with-keywords` | Search with brand + keyword combinations (not with `gdelt_gkg`) | False |
 | `--scrape-only` | Only scrape pending articles, skip API collection | False |
 | `--scrape-limit N` | Maximum articles to scrape | 100 |
-| `--timespan SPAN` | GDELT only: relative time window (e.g., `6h`, `1d`, `1w`, `3m`) | `3m` |
-| `--start-date DATE` | GDELT only: start date for historical collection (YYYY-MM-DD) | - |
-| `--end-date DATE` | GDELT only: end date for historical collection (YYYY-MM-DD) | - |
+| `--timespan SPAN` | `gdelt` (DOC API) only: relative time window (e.g., `6h`, `1d`, `1w`, `3m`) | `3m` |
+| `--start-date DATE` | `gdelt` (DOC API) only: start date for historical collection (YYYY-MM-DD) | - |
+| `--end-date DATE` | `gdelt` (DOC API) only: end date for historical collection (YYYY-MM-DD) | - |
 | `-v, --verbose` | Enable verbose/debug logging | False |
 
 ## Failed Calls and Exit Codes

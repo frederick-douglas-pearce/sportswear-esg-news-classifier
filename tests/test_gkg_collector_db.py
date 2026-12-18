@@ -6,11 +6,11 @@ end-to-end run record of each run writer (#391's deferral 1), a file run's NULL 
 (D076 §10) and migration 011 against the model.
 """
 
-import builtins
+import hashlib
 import logging
 import os
 import sys
-import tempfile
+import threading
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -189,7 +189,9 @@ def test_a_run_killed_mid_file_leaves_the_file_unrecorded_and_the_next_run_reads
     assert LISTED[1] not in files_table(database)
     assert len(article_urls(database)) == 1
 
+    fake.requests.clear()
     run(database, fake)
+    assert downloads(fake) == [LISTED[1]]
     assert files_table(database)[LISTED[1]].status == "processed"
     urls = article_urls(database)
     assert len(urls) == 4 and len(set(urls)) == 4
@@ -203,6 +205,7 @@ def test_a_file_whose_articles_are_already_stored_inserts_nothing_twice(database
     stats = run(database, fake)
     assert stats.articles_fetched == 0 and stats.articles_duplicates == 3
     assert len(article_urls(database)) == 3
+    assert files_table(database)[LISTED[0]].returned == 3  # the parser's articles, before the filters
 
 
 # AC3: each failure is a recorded error, exit 2 and a run record
@@ -334,33 +337,47 @@ def test_the_file_bound_is_honored_and_the_rest_is_read_next_run(database):
 # AC5: no downloaded file remains
 
 
-def test_no_file_is_written_whether_a_file_succeeds_or_fails(database, tmp_path, monkeypatch):
+_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+_watch = {"on": False, "writes": []}
+
+
+def _audit(event, args):
+    """Record every file opened for writing while `_watch` is on (builtins, io, pathlib and os.open all raise "open")."""
+    if not _watch["on"] or event != "open":
+        return
+    path, mode, flags = (list(args) + [None, None, None])[:3]
+    if (isinstance(mode, str) and any(c in mode for c in "wax+")) or (isinstance(flags, int) and flags & _WRITE_FLAGS):
+        _watch["writes"].append(path)
+
+
+sys.addaudithook(_audit)
+
+
+def test_no_file_is_written_whether_a_file_succeeds_or_fails(database):
     fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
     run(database, fake)
     fake.files.update({LISTED[1]: gkg_file(LISTED[1]), LISTED[2]: gkg_file(LISTED[2])})
     fake.listed_md5[LISTED[2]] = "f" * 32
 
-    real_open = builtins.open
-    writes = []
-
-    def no_write(file, mode="r", *args, **kwargs):
-        if any(flag in mode for flag in "wax+"):
-            writes.append(file)
-            raise AssertionError(f"wrote {file}")
-        return real_open(file, mode, *args, **kwargs)
-
-    def no_temp(*args, **kwargs):
-        raise AssertionError("made a temporary file")
-
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    monkeypatch.setattr(builtins, "open", no_write)
-    for name in ("mkstemp", "NamedTemporaryFile", "TemporaryFile", "SpooledTemporaryFile", "mkdtemp"):
-        monkeypatch.setattr(tempfile, name, no_temp)
-    stats = run(database, fake)
+    _watch["writes"].clear()
+    _watch["on"] = True
+    try:
+        stats = run(database, fake)
+    finally:
+        _watch["on"] = False
 
     assert stats.metrics.succeeded == 1 and stats.metrics.failures == {"checksum": 1}
-    assert writes == [] and list(tmp_path.iterdir()) == []
+    assert _watch["writes"] == []
+
+
+def test_the_write_watch_sees_a_pathlib_write(tmp_path):
+    _watch["writes"].clear()
+    _watch["on"] = True
+    try:
+        (tmp_path / "probe.zip").write_bytes(b"x")
+    finally:
+        _watch["on"] = False
+    assert [str(path) for path in _watch["writes"]] == [str(tmp_path / "probe.zip")]
 
 
 # AC6: a dry run
@@ -524,3 +541,241 @@ def test_migration_011_builds_what_the_model_builds(database):
         finally:
             for schema in ("t392_migrated", "t392_model"):
                 conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+
+
+# The candidate window (D076 amendment, M1) and load_rows' clauses
+
+
+def test_a_refused_row_deleted_inside_the_window_is_read_again(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files.update({LISTED[1]: b"not a zip", LISTED[2]: gkg_file(LISTED[2])})
+    run(database, fake)
+    assert files_table(database)[LISTED[1]].status == "refused"
+
+    fake.files[LISTED[1]] = gkg_file(LISTED[1])  # say the cap was raised; the owner deletes the row
+    with database.get_session() as session:
+        session.query(GkgFile).filter(GkgFile.stamp == LISTED[1]).delete()
+    fake.requests.clear()
+    run(database, fake)
+    assert downloads(fake) == [LISTED[1]] and files_table(database)[LISTED[1]].status == "processed"
+
+
+def test_a_failed_row_older_than_the_window_is_still_retried(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = gkg_file(LISTED[1])
+    fake.responses[LISTED[1]] = [lambda request: httpx.Response(404)]
+    run(database, fake)
+    later = stamps_from("20261223000000", 2)  # five days on: LISTED[1] is outside the loaded window
+    fake.files.update({s: gkg_file(s) for s in later})
+    with database.get_session() as session:  # a live run kept the anchor fresh meanwhile
+        session.add(GkgFile(stamp=later[0], url="u", size=1, md5="a" * 32, status="processed", attempts=1, run_mode="live"))
+    fake.requests.clear()
+    run(database, fake)
+    assert LISTED[1] in downloads(fake) and files_table(database)[LISTED[1]].status == "processed"
+
+
+def test_an_outage_longer_than_the_window_reports_the_skip_and_reads_from_the_ceiling(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    later = stamps_from("20261223000000", 3)  # five days later, past the three-day ceiling
+    fake.files = {s: gkg_file(s) for s in later}
+    fake.requests.clear()
+    stats = run(database, fake)
+    assert any("catch-up ceiling" in e for e in stats.errors)
+    assert downloads(fake) == later
+
+
+# Per-article conflicts (D076 amendment, M7)
+
+
+def test_a_title_matching_a_stored_one_only_once_normalized_is_a_duplicate_not_a_file_failure(database):
+    from src.data_collection.text_normalize import normalize_text
+
+    raw = "Nike donâ€™t stop the recycling plan"
+    assert normalize_text(raw) != raw
+    with database.get_session() as session:
+        session.add(Article(article_id="stored", title=normalize_text(raw), url="https://other.example.com/a", scrape_status="pending"))
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0], raw, "Adidas story two")})
+    stats = run(database, fake)
+    assert stats.errors == []
+    assert (stats.articles_fetched, stats.articles_duplicate_title) == (1, 1)
+    assert files_table(database)[LISTED[0]].status == "processed"
+    assert len(article_urls(database)) == 2
+
+
+def test_save_articles_keeps_the_rest_of_a_batch_after_a_conflict(database):
+    from src.data_collection.collector import save_articles
+    from src.data_collection.gkg_parser import parse_gkg_file
+    from src.data_collection.text_normalize import normalize_text
+
+    raw = "Puma donâ€™t stop the recycling plan"
+    with database.get_session() as session:
+        session.add(Article(article_id="stored", title=normalize_text(raw), url="https://other.example.com/b", scrape_status="pending"))
+    data = gkg_file(LISTED[0], raw, "Adidas story two")
+    articles = parse_gkg_file(data, hashlib.md5(data).hexdigest()).articles
+    errors = []
+    with database.get_session() as session:
+        saved = save_articles(database, session, articles, on_error=lambda a, e: errors.append(e))
+    assert saved == {"new": 1, "duplicate_id": 0, "duplicate_title": 1} and errors == []
+    assert len(article_urls(database)) == 2
+
+
+# The live lock (D076 amendment, M8 option A)
+
+
+def test_a_live_run_while_another_holds_the_live_lock_reads_nothing_and_errors(database):
+    from src.data_collection.gkg_collector import LIVE_LOCK_KEY
+
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    other = database.engine.connect()
+    try:
+        assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LIVE_LOCK_KEY}).scalar()
+        assert run_main(database, fake) == 2
+    finally:
+        other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LIVE_LOCK_KEY})
+        other.close()
+    assert fake.requests == [] and files_table(database) == {}
+    record = runs(database)[-1]
+    assert record.status == "partial" and "holds the live lock" in record.error_message
+    assert run_main(database, fake) == 0  # released: the next run reads
+
+
+def test_a_run_releases_the_live_lock(database):
+    from src.data_collection.gkg_collector import LIVE_LOCK_KEY
+
+    run(database, FakeGdelt({LISTED[0]: gkg_file(LISTED[0])}))
+    other = database.engine.connect()
+    try:
+        assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LIVE_LOCK_KEY}).scalar()
+        other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LIVE_LOCK_KEY})
+    finally:
+        other.close()
+
+
+# Counting (M9), one transaction per file (M11), retries passed through
+
+
+def test_a_file_whose_save_raised_after_its_download_counts_as_a_fetch(database, caplog):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = three_story_file(LISTED[1])
+    with patch.object(database, "upsert_article", side_effect=RuntimeError("disk full")), caplog.at_level(logging.INFO):
+        stats = run(database, fake)
+    assert (stats.metrics.attempted, stats.metrics.succeeded) == (1, 1)
+    assert "no file was read" not in caplog.text
+    record = runs(database)[-1]
+    assert (record.fetches_attempted, record.fetches_succeeded, record.status) == (1, 1, "partial")
+    assert files_table(database)[LISTED[1]].failure == "error"
+
+
+def test_a_files_articles_and_its_row_commit_together(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = three_story_file(LISTED[1])
+    real_save = gkg_collector_module.save_articles
+
+    def saved_then_fails(*args, **kwargs):
+        real_save(*args, **kwargs)
+        raise RuntimeError("after the save, before the commit")
+
+    with patch.object(gkg_collector_module, "save_articles", saved_then_fails):
+        run(database, fake)
+    assert len(article_urls(database)) == 1  # none of the file's three stories persisted
+    assert files_table(database)[LISTED[1]].status == "failed"
+
+
+def test_a_recovered_retry_is_recorded_on_the_run(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = gkg_file(LISTED[1])
+    fake.responses[LISTED[1]] = [lambda request: httpx.Response(503)]
+    run(database, fake)
+    record = runs(database)[-1]
+    assert (record.fetches_retried, record.retries_recovered, record.status) == (1, 1, "success")
+
+
+# Claims and outcomes under another run (ge.5, ge.9, ge.10, ge.14)
+
+
+def test_a_new_stamp_another_transaction_holds_is_skipped_once_it_resolves(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = gkg_file(LISTED[1])
+    other = sessionmaker(bind=create_engine(database.database_url))()
+    other.add(GkgFile(stamp=LISTED[1], url="u", size=1, md5="a" * 32, status="processed", attempts=1, run_mode="backfill"))
+    other.flush()  # held, uncommitted
+    fake.requests.clear()
+    done = threading.Event()
+    result = {}
+
+    def live_run():
+        result["stats"] = run(database, fake)
+        done.set()
+
+    worker = threading.Thread(target=live_run)
+    worker.start()
+    assert not done.wait(1.5)  # the claim waits on the held insert
+    other.commit()
+    other.close()
+    worker.join(30)
+    assert done.is_set() and downloads(fake) == []
+    assert result["stats"].metrics.attempted == 0
+
+
+def test_a_retry_another_run_resolved_after_planning_is_skipped(database):
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    fake.files[LISTED[1]] = gkg_file(LISTED[1])
+    fake.responses[LISTED[1]] = [lambda request: httpx.Response(404)]
+    run(database, fake)
+    real_plan = gkg_collector_module.plan_run
+
+    def plan_then_another_run_resolves(*args, **kwargs):
+        plan = real_plan(*args, **kwargs)
+        with database.get_session() as session:
+            session.query(GkgFile).filter(GkgFile.stamp == LISTED[1]).update({"status": "processed"})
+        return plan
+
+    fake.requests.clear()
+    with patch.object(gkg_collector_module, "plan_run", plan_then_another_run_resolves):
+        run(database, fake)
+    assert downloads(fake) == []
+
+
+def test_recording_an_error_leaves_a_resolved_row_and_any_run_mode_alone(database):
+    from src.data_collection.gkg_feed import GkgListing
+
+    with database.get_session() as session:
+        session.add(GkgFile(stamp=LISTED[0], url="u", size=1, md5="a" * 32, status="processed", attempts=1, run_mode="live"))
+        session.add(GkgFile(stamp=LISTED[1], url="u", size=1, md5="a" * 32, status="failed", failure="http_error", attempts=1, run_mode="backfill"))
+    bound = collector(database, FakeGdelt({LISTED[0]: b"x"}), fresh(LISTED[0]))
+    for stamp in LISTED[:2]:
+        bound._record_error(GkgListing(stamp, 1, "a" * 32, "u"), None)
+    table = files_table(database)
+    assert (table[LISTED[0]].status, table[LISTED[0]].failure) == ("processed", None)
+    assert (table[LISTED[1]].failure, table[LISTED[1]].attempts, table[LISTED[1]].run_mode) == ("error", 2, "backfill")
+
+
+def test_a_rolled_back_file_does_not_hide_its_articles_from_a_later_file(database):
+    from tests.test_gkg_parser import gkg_zip, row
+
+    fake = FakeGdelt({LISTED[0]: gkg_file(LISTED[0])})
+    run(database, fake)
+    shared = row(url="https://news.example.com/shared", title="Nike shared story", date=LISTED[1])
+    fake.files[LISTED[1]] = gkg_zip(shared, row(url="https://news.example.com/a2", title="Puma second", date=LISTED[1]), member=f"{LISTED[1]}.gkg.csv")
+    fake.files[LISTED[2]] = gkg_zip(shared, member=f"{LISTED[2]}.gkg.csv")
+    real = database.upsert_article
+    calls = {"n": 0}
+
+    def second_fails(session, data):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("disk full")
+        return real(session, data)
+
+    with patch.object(database, "upsert_article", side_effect=second_fails):
+        run(database, fake)
+    assert "https://news.example.com/shared" in article_urls(database)
+    assert files_table(database)[LISTED[2]].status == "processed"

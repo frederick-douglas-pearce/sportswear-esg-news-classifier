@@ -60,7 +60,8 @@ writes them reaches the collector. A dry run writes no row.
 
 ## GKG Files Table
 
-`gkg_files` (migration `011_gkg_files.sql`, #392, D076; `init_db()` builds the same table) holds
+`gkg_files` (migration `011_gkg_files.sql`, #392, D076; `init_db()` builds the same table, compared in
+`tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds`) holds
 one row per GDELT GKG file the bulk path (`--source gdelt_gkg`) has resolved. A file's articles and
 its `processed` row commit in one transaction. Apply 011 before the bulk path runs (010 first).
 
@@ -68,13 +69,13 @@ its `processed` row commit in one transaction. Apply 011 before the bulk path ru
 |--------|------|-------------|
 | `stamp` | String(14), PK | The file's UTC stamp, `YYYYMMDDHHMMSS`; sorts as time |
 | `url`, `size`, `md5` | Text, BigInteger, String | As GDELT listed the file; a `failed` file is retried from them |
-| `status` | String | `processed`, `refused` (the parser refused it; never retried, deleting the row re-queues it) or `failed` (retried every run) |
-| `failure` | String | The last failure's class (`http_error`, `transport`, `checksum`, `parse`), or `error` for an exception while saving; NULL when processed |
+| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried every run, at most a quarter of a run's files) |
+| `failure` | String | The last failure's class (`rate_limited`, `http_error`, `transport`, `checksum`, `parse`), or `error` for an exception while the file was read or saved; NULL when processed |
 | `attempts` | Integer | Times a run read the file |
 | `articles_returned` | Integer | Brand-matched articles the parser returned, before the collector's filters; NULL unless processed |
 | `rows_unparseable` | Integer | Rows the parser could not read; NULL unless processed |
 | `run_id` | UUID, FK | The `collection_runs` row that last resolved the file |
-| `run_mode` | String | `live` or `backfill`; a live run's catch-up starts after the newest live row |
+| `run_mode` | String | `live` or `backfill`, from the run that first claimed the file; never changed. A live run's window starts no earlier than the oldest live row, and it retries live rows only |
 | `processed_at` | DateTime (tz) | When the row was last resolved |
 
 ## Labeling Tables

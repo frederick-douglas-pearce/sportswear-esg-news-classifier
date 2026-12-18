@@ -210,9 +210,11 @@ class GkgFile(Base):
     """One GKG file the bulk GDELT path has resolved (#392, D076).
 
     One row per listed stamp: `processed` (its articles were saved in the same transaction),
-    `refused` (the parser refused it, never retried; deleting the row re-queues it) or `failed`
-    (download, md5 or an error while saving; retried every run). Built by migration 011 and by
-    `init_db`, identically (tested).
+    `refused` (the parser refused it, or its listed size is over the parser's limit; not retried,
+    deleting the row re-queues it while its stamp is inside the live window) or `failed` (download,
+    md5, or an exception while the file was read or saved; retried every run). Built by migration
+    011 and by `init_db`, identically
+    (tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds).
     """
 
     __tablename__ = "gkg_files"
@@ -227,12 +229,12 @@ class GkgFile(Base):
     size = Column(BigInteger, nullable=False)
     md5 = Column(String(32), nullable=False)
     status = Column(String(10), nullable=False)
-    failure = Column(String(20))  # FetchFailure value, or "error" for an exception while saving
+    failure = Column(String(20))  # FetchFailure value, or "error" for an exception while the file was read or saved
     attempts = Column(Integer, nullable=False)
     articles_returned = Column(Integer)  # the parser's brand-matched articles, before the filters
     rows_unparseable = Column(Integer)
     run_id = Column(UUID(as_uuid=True), ForeignKey("collection_runs.id"))
-    run_mode = Column(String(10), nullable=False)
+    run_mode = Column(String(10), nullable=False)  # of the run that first claimed the file; never changed
     processed_at = Column(DateTime(timezone=True))  # when this row was last resolved
 
     def __repr__(self) -> str:

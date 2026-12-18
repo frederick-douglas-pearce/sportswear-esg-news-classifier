@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Literal
 from urllib.parse import urlparse
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .api_client import ArticleData, NewsDataClient
@@ -133,7 +134,7 @@ def all_fetches_failed_error(source: str, metrics: SourceRunMetrics) -> str:
 
 
 def no_fetch_message(source: str) -> str:
-    """The warning a run logs when it made no fetch of its source."""
+    """The message a run logs when it made no fetch of its source."""
     return f"{source}: {_UNIT_WORDS[fetch_unit(source)][0]} this run"
 
 
@@ -160,7 +161,8 @@ def filter_articles(
 
     In order: an id or a normalized title already seen this run, no tracked brand, a blocked
     domain. Adds the ids and titles it keeps to `seen_ids` and `seen_titles`; a caller that may
-    roll the batch back passes copies and keeps them only once the batch has committed (D076 §6).
+    roll the batch back passes copies and keeps them only once the batch has committed (the bulk
+    path's `GkgCollector._read`, D076 amendment §6).
     Touches no database and no stats: the caller adds the counts.
     """
     counts = FilterCounts()
@@ -194,22 +196,40 @@ def save_articles(
 ) -> dict[str, int]:
     """Upsert `articles` in `session`, which the caller commits; the counts by upsert status.
 
-    The caller adds the counts to its stats only once its session has committed (D075 §10). An
-    exception from one upsert goes to `on_error` and the rest are still saved, or, with no
-    handler, propagates, so the caller can roll the whole batch back (D076 §3).
+    Each upsert runs in its own savepoint. One that violates a unique index (an id or a title
+    stored meanwhile, or a title that matches a stored one only once normalized) is rolled back to
+    its savepoint and counted as the duplicate the index names, so the batch goes on (D076
+    amendment, M7). Any other exception is rolled back to its savepoint too and goes to
+    `on_error`, the rest still saved, or, with no handler, propagates, so the caller can roll the
+    whole batch back (D076 §3). The caller adds the counts to its stats only once its session has
+    committed (D075 §10).
     """
     saved = {"new": 0, "duplicate_id": 0, "duplicate_title": 0}
     for article_data in articles:
+        savepoint = session.begin_nested()
         try:
             _, status = database.upsert_article(session, article_data)
+        except IntegrityError as e:
+            savepoint.rollback()
+            status = duplicate_status(e)
+            logger.info(f"Article {article_data.article_id} conflicts with a stored row ({status}); counted as a duplicate")
         except Exception as e:
+            savepoint.rollback()
             if on_error is None:
                 raise
             on_error(article_data, e)
             continue
+        else:
+            savepoint.commit()
         if status in saved:
             saved[status] += 1
     return saved
+
+
+def duplicate_status(error: IntegrityError) -> str:
+    """The duplicate a unique violation stands for: a title index's is `duplicate_title`, any other `duplicate_id`."""
+    constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None) or ""
+    return "duplicate_title" if "title" in constraint else "duplicate_id"
 
 
 def add_saved(stats: CollectionStats, saved: dict[str, int]) -> None:

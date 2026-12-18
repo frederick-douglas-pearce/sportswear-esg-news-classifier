@@ -322,7 +322,7 @@ class TestSourceRunRecord:
             assert run.completed_at.tzinfo is not None
 
     def test_a_gkg_run_faked_from_parsed_files(self, test_db):
-        """No GKG collector exists until #392: its files are parsed and recorded as it will."""
+        """A GKG run's metrics, built from parsed files, written and read back through the Database API."""
         good = gkg_zip(row(), row(url="https://www.example.com/a", title="Rain expected"), row(collection="2"))
         unreadable = b"not a zip"
         metrics = SourceRunMetrics()

@@ -6,16 +6,24 @@ about 130 MB). Each line is ``<size> <md5> <url>``. The parser (``gkg_parser.par
 trusts a file on its md5 against this listing, so the listing is the integrity anchor (D074 §4)
 and is read under these rules (D076 §4):
 
-- HTTPS only, no HTTP fallback, no redirects, TLS verified. Listed URLs (GDELT writes
-  ``http://``) are rewritten to HTTPS and refused unless their host is ``data.gdeltproject.org``.
+- HTTPS only, no HTTP fallback, no redirects, TLS verified (``verify=True``). Listed URLs
+  (GDELT writes ``http://``) are rewritten to HTTPS and refused unless their host is exactly
+  ``data.gdeltproject.org``.
 - Catch-up reads the master list's tail with HTTP Range requests, widening the range until it
   reaches the stamp it needs. A reply must be a 206 whose ``Content-Range`` matches what was
   asked; a 200 (a server ignoring the range) is refused before its body is read.
-- A stamp listed twice with a different size or md5 is refused.
+- Any line naming a ``.gkg.csv.zip`` must be a well-formed listing, or the listing is refused, so
+  no GKG file can drop out of the list unnoticed. A stamp listed twice with a different size or
+  md5 is refused.
+- Every body is requested and read as sent (``Accept-Encoding: identity``; a reply with another
+  ``Content-Encoding`` is refused before its body is read), so each byte cap bounds memory, and
+  every read must finish within ``READ_DEADLINE_SECONDS``.
 
 A listing that cannot be read raises ``ListingError`` with a failure class; it is a run error,
 never a file fetch (D072: a poll is not a fetch). ``download`` returns a file's bytes or a
-``FetchResult`` failure (``http_error``, ``transport``), stops reading past the listed size, and
+``FetchResult`` failure (``rate_limited`` on a 429, ``http_error`` on another status or a body not
+the listed size, ``transport`` when the transfer did not complete; never ``parse``, so a download
+fault is never taken for a file the parser refused), stops reading past the listed size, and
 retries once on a transport failure or a 5xx (D072 §2's rule). Nothing is written to disk.
 """
 
@@ -24,6 +32,7 @@ from __future__ import annotations
 import logging
 import re
 import time
+from collections.abc import Iterator
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -46,10 +55,17 @@ GKG_TIMEOUT_SECONDS = 60.0
 GKG_RETRY_DELAY_SECONDS = 10.0
 
 # The master list's tail is read from this many bytes and doubled until it reaches the stamp
-# asked for; a day of listings is about 26 KB (three lines a slot), so the start covers about two
-# days and the cap about forty, past any catch-up ceiling (D076 §2)
-TAIL_START_BYTES = 64 * 1024
-TAIL_MAX_BYTES = 1024 * 1024
+# asked for. A day of listings is about 26 KB (three lines a slot, about 270 bytes), so the start
+# covers about five days, past the default catch-up ceiling of 3, and the cap about eighty, past
+# the largest ceiling settings allow (MAX_CATCHUP_DAYS, tested in
+# tests/test_gkg_feed.py::test_the_largest_tail_covers_the_largest_ceiling)
+TAIL_START_BYTES = 128 * 1024
+TAIL_MAX_BYTES = 2 * 1024 * 1024
+MAX_CATCHUP_DAYS = 30
+
+# The longest any one listing read or file download may take, end to end (httpx's timeout bounds
+# each wait for a byte, not the whole transfer)
+READ_DEADLINE_SECONDS = 300.0
 
 # The longest listing file read whole (lastupdate.txt is three lines)
 LASTUPDATE_MAX_BYTES = 64 * 1024
@@ -57,6 +73,7 @@ LASTUPDATE_MAX_BYTES = 64 * 1024
 _STAMP = re.compile(r"[0-9]{14}")
 _GKG_PATH = re.compile(r"/gdeltv2/([0-9]{14})\.gkg\.csv\.zip")
 _MD5 = re.compile(r"[0-9a-f]{32}")
+_DIGITS = re.compile(r"[0-9]+")
 _CONTENT_RANGE = re.compile(r"bytes ([0-9]+)-([0-9]+)/([0-9]+)")
 
 
@@ -108,24 +125,31 @@ def stamp_at(moment: datetime) -> str:
 
 
 def parse_listing_line(line: str) -> GkgListing | None:
-    """A GKG line of a GDELT list as a listing; None for a line naming another kind of file.
+    """A GKG line of a GDELT list as a listing; None for a line naming no GKG file.
 
-    A GKG line with a size, md5 or host that cannot be trusted raises ListingError (`parse`).
+    Any line naming a ``.gkg.csv.zip`` is a GKG line, and one that is not exactly a size, an md5
+    and a URL on the pinned host and path raises ListingError (`parse`), so a malformed GKG line
+    is never skipped as another kind of file.
     """
-    parts = line.split()
-    if len(parts) != 3 or not parts[2].endswith(".gkg.csv.zip"):
+    if ".gkg.csv.zip" not in line:
         return None
+    parts = line.split()
+    if len(parts) != 3:
+        raise ListingError(FetchFailure.PARSE, f"GKG line without exactly a size, an md5 and a URL: {line[:160]!r}")
     size_text, md5, url = parts
-    split = urlsplit(url)
-    match = _GKG_PATH.fullmatch(split.path)
-    if split.scheme not in ("http", "https") or split.hostname != GKG_HOST or split.port is not None:
-        raise ListingError(FetchFailure.PARSE, f"listed GKG file on an unexpected host: {url[:120]!r}")
-    if match is None or split.query or split.fragment:
-        raise ListingError(FetchFailure.PARSE, f"listed GKG file with an unexpected path: {url[:120]!r}")
-    if not size_text.isdigit() or not _MD5.fullmatch(md5.lower()):
-        raise ListingError(FetchFailure.PARSE, f"listed GKG file with an unreadable size or md5: {line[:160]!r}")
-    stamp = match.group(1)
-    stamp_time(stamp)
+    try:
+        split = urlsplit(url)
+        if split.scheme not in ("http", "https") or split.netloc != GKG_HOST:
+            raise ListingError(FetchFailure.PARSE, f"listed GKG file on an unexpected host: {url[:120]!r}")
+        match = _GKG_PATH.fullmatch(split.path)
+        if match is None or split.query or split.fragment:
+            raise ListingError(FetchFailure.PARSE, f"listed GKG file with an unexpected path: {url[:120]!r}")
+        if not _DIGITS.fullmatch(size_text) or not _MD5.fullmatch(md5.lower()):
+            raise ListingError(FetchFailure.PARSE, f"listed GKG file with an unreadable size or md5: {line[:160]!r}")
+        stamp = match.group(1)
+        stamp_time(stamp)
+    except ValueError as e:
+        raise ListingError(FetchFailure.PARSE, f"unreadable GKG line ({e}): {line[:160]!r}") from None
     return GkgListing(stamp=stamp, size=int(size_text), md5=md5.lower(), url=f"https://{GKG_HOST}{split.path}")
 
 
@@ -152,11 +176,15 @@ class GkgFeed:
         http_client: httpx.Client | None = None,
         retry_delay: float = GKG_RETRY_DELAY_SECONDS,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+        read_deadline: float = READ_DEADLINE_SECONDS,
     ):
         # follow_redirects=False: a redirect is an http_error, never followed off the pinned host
-        self.client = http_client or httpx.Client(timeout=GKG_TIMEOUT_SECONDS, follow_redirects=False)
+        self.client = http_client or httpx.Client(timeout=GKG_TIMEOUT_SECONDS, follow_redirects=False, verify=True)
         self.retry_delay = retry_delay
         self._sleep = sleep
+        self._clock = clock
+        self.read_deadline = read_deadline
 
     def latest(self) -> GkgListing:
         """The newest GKG file, from lastupdate.txt."""
@@ -212,7 +240,7 @@ class GkgFeed:
 
     def _download_once(self, listing: GkgListing) -> Download:
         try:
-            with self.client.stream("GET", listing.url) as response:
+            with self.client.stream("GET", listing.url, headers=IDENTITY) as response:
                 if response.status_code != 200:
                     return Download(
                         failure=FetchResult(
@@ -221,16 +249,41 @@ class GkgFeed:
                             status_code=response.status_code,
                         )
                     )
+                encoding = _content_encoding(response)
+                if encoding is not None:
+                    return Download(
+                        failure=FetchResult(
+                            failure=FetchFailure.HTTP_ERROR,
+                            detail=f"{listing.stamp} sent with Content-Encoding {encoding!r}, not identity",
+                        )
+                    )
                 body = bytearray()
-                for chunk in response.iter_bytes():
+                for chunk in self._chunks(response):
                     body.extend(chunk)
                     if len(body) > listing.size:
                         return Download(failure=_size_failure(listing, f"more than {listing.size}"))
+        except _DeadlinePassed:
+            return Download(
+                failure=FetchResult(
+                    failure=FetchFailure.TRANSPORT,
+                    detail=f"{listing.stamp} not read within {self.read_deadline:g}s",
+                )
+            )
         except httpx.RequestError as e:
-            return Download(failure=FetchResult(failure=failure_for_request_error(e), detail=type(e).__name__))
+            # Every transfer fault is transport, a decoding error included: a download never
+            # returns parse, which the collector reads as the parser refusing the file
+            return Download(failure=FetchResult(failure=FetchFailure.TRANSPORT, detail=type(e).__name__))
         if len(body) != listing.size:
             return Download(failure=_size_failure(listing, str(len(body))))
         return Download(data=bytes(body))
+
+    def _chunks(self, response: httpx.Response) -> Iterator[bytes]:
+        """The body's bytes as sent, refused once the read deadline has passed."""
+        deadline = self._clock() + self.read_deadline
+        for chunk in response.iter_raw():
+            if self._clock() > deadline:
+                raise _DeadlinePassed
+            yield chunk
 
     def _get_text(self, url: str, *, headers: dict[str, str], expect: int, max_bytes: int) -> tuple[str, int]:
         """A listing file's text (or a range of it) and the offset it starts at.
@@ -241,18 +294,23 @@ class GkgFeed:
         """
         name = url.rsplit("/", 1)[1]
         try:
-            with self.client.stream("GET", url, headers=headers) as response:
+            with self.client.stream("GET", url, headers={**IDENTITY, **headers}) as response:
                 if response.status_code != expect:
                     failure = failure_for_status(response.status_code)
                     raise ListingError(failure, f"HTTP {response.status_code} for {name}, expected {expect}")
+                encoding = _content_encoding(response)
+                if encoding is not None:
+                    raise ListingError(FetchFailure.HTTP_ERROR, f"{name} sent with Content-Encoding {encoding!r}, not identity")
                 start = 0
                 if expect == 206:
                     start = _checked_range(response.headers.get("content-range"), max_bytes, name)
                 body = bytearray()
-                for chunk in response.iter_bytes():
+                for chunk in self._chunks(response):
                     body.extend(chunk)
                     if len(body) > max_bytes:
                         raise ListingError(FetchFailure.PARSE, f"{name} is longer than {max_bytes} bytes")
+        except _DeadlinePassed:
+            raise ListingError(FetchFailure.TRANSPORT, f"{name} not read within {self.read_deadline:g}s") from None
         except httpx.RequestError as e:
             raise ListingError(failure_for_request_error(e), f"{type(e).__name__} reading {name}") from None
         if expect == 206 and len(body) != _range_length(response.headers.get("content-range")):
@@ -261,6 +319,20 @@ class GkgFeed:
             return body.decode("utf-8"), start
         except UnicodeDecodeError:
             raise ListingError(FetchFailure.PARSE, f"{name} is not UTF-8") from None
+
+
+# Every request asks for the body as stored, so a byte count is a count of what is held in memory
+IDENTITY = {"Accept-Encoding": "identity"}
+
+
+class _DeadlinePassed(Exception):
+    """A read ran past READ_DEADLINE_SECONDS."""
+
+
+def _content_encoding(response: httpx.Response) -> str | None:
+    """A reply's Content-Encoding when it is anything but absent or identity."""
+    encoding = response.headers.get("content-encoding", "").strip().lower()
+    return encoding if encoding not in ("", "identity") else None
 
 
 def _size_failure(listing: GkgListing, got: str) -> FetchResult:
