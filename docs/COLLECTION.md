@@ -97,9 +97,9 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   live file if that is later, to the newest listed file. Every listed file in the window with no
   `gkg_files` row is due, so a file missed below the newest one (a run killed mid-file, a master
   list that lagged) is read on a later run. A first live run reads only the newest file (#394
-  backfills history). Retries of `failed` files take at most a quarter of the run's file
-  bound (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), at least one, oldest first; new files fill the rest; what is
-  left is read by later runs. A live run whose last file is older than the catch-up limit records
+  backfills history). Retries of `failed` files take at most a quarter of the run's file bound
+  (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), at least one, oldest first; new files fill the
+  rest; what is left is read by later runs. A live run whose last file is older than the catch-up limit records
   the skipped span as an error. If the master list cannot be read, the run records the error and
   still reads the newest file.
 - **State.** Each file read gets a `gkg_files` row ([DATABASE.md](DATABASE.md#gkg-files-table)):
@@ -120,7 +120,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
   parser's size limit is refused without being downloaded; each download asks for the body
   uncompressed, stops past its listed size, must have its body read within 5 minutes of the start of
-  the body read (after the headers), and is retried once on a
+  the body read (after the headers; connecting and the headers have no total limit, a known gap
+  #393's cron wrapper bounds), and is retried once on a
   transport failure or a 5xx. Files are held in memory and dropped; nothing is written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
