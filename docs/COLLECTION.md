@@ -82,7 +82,8 @@ files due since the last run, each once, oldest first (#392, D076 and its amendm
 uv run python scripts/collect_news.py --source gdelt_gkg
 
 # List the files a run would read, download and parse them, and log the articles it would save;
-# writes no rows (apply migration 011 first: on a database without it, the run's init_db creates the table, #408)
+# writes no rows (apply migration 011 first: on a database without it, the run's init_db
+# creates the table, #408)
 uv run python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
 
 # Scrape pending articles only (no API client, no NewsData key needed)
@@ -93,24 +94,24 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
 
 - **Which files.** The newest file comes from `lastupdate.txt`, and every live run reads the tail of
   `masterfilelist.txt` (about 130 MB whole, so it is read with HTTP Range requests) for its window:
-  from `GKG_CATCHUP_MAX_DAYS` (3; 1 to 30, or the run is refused) before now, or from the first
-  live file if that is later, to the newest listed file. Every listed file in the window with no
+  from `GKG_CATCHUP_MAX_DAYS` (3; 1 to 30, or the run is refused) before now, or from the first live
+  file if that is later, to the newest listed file. Every listed file in the window with no
   `gkg_files` row is due, so a file missed below the newest one (a run killed mid-file, a master
   list that lagged) is read on a later run. A first live run reads only the newest file (#394
   backfills history). Retries of `failed` files take at most a quarter of the run's file bound
-  (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), at least one, oldest first; new files fill the
-  rest; what is left is read by later runs. A live run whose last file is older than the catch-up limit records
-  the skipped span as an error. If the master list cannot be read, the run records the error and
-  still reads the newest file.
+  (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), at least one, oldest first; new files fill the rest;
+  what is left is read by later runs. A live run whose last file is older than the catch-up limit
+  records the skipped span as an error. If the master list cannot be read, the run records the error
+  and still reads the newest file.
 - **State.** Each file read gets a `gkg_files` row ([DATABASE.md](DATABASE.md#gkg-files-table)):
   `processed` (its articles were saved in the same transaction, so a run killed mid-file leaves
   neither and a later run reads the file again), `refused` (the parser refused it, or its listed
-  size is over what the parser reads; not read again: deleting its row re-queues it while its
-  stamp is inside the window, for example after raising `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed`
+  size is over what the parser reads; not read again: deleting its row re-queues it while its stamp
+  is inside the window, for example after raising `GKG_MAX_UNCOMPRESSED_BYTES`) or `failed`
   (download, md5, or an exception while the file was read or saved; retried by later live runs,
-  within the retry share, until it succeeds; a file that keeps failing can be set `refused` by hand after inspection). Each article
-  is saved in its own savepoint: one that conflicts with a stored id or title counts as a duplicate
-  and never fails its file.
+  within the retry share, until it succeeds; a file that keeps failing can be set `refused` by hand
+  after inspection). Each article is saved in its own savepoint: one that conflicts with a stored id
+  or title counts as a duplicate and never fails its file.
 - **One live run at a time.** A live run holds a database advisory lock while it reads files and
   judges days; a second live run records an error ("holds the live lock"), reads no file and exits
   2. Backfill runs (#394) do not take it. A live run waits for a file a backfill is reading, then
@@ -119,23 +120,23 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
   parser's size limit is refused without being downloaded; each download asks for the body
-  uncompressed, stops past its listed size, must have its body read within 5 minutes of the start of
-  the body read (after the headers; connecting and the headers have no total limit, a known gap
-  #393's cron wrapper bounds), and is retried once on a
-  transport failure or a 5xx. Files are held in memory and dropped; nothing is written to disk.
+  uncompressed, stops past its listed size, must have its body read within 5 minutes, and is retried
+  once on a transport failure or a 5xx. Nothing bounds the request phase as a whole (an accepted
+  residual, D076 amendment §4; a run-level wall clock is #393's). Files are held in memory and
+  dropped; nothing is written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
-- **Counting.** A file counts as one fetch once it was downloaded and parsed, even if saving it
-  then raised.
+- **Counting.** A file counts as one fetch once it was downloaded and parsed, even if saving it then
+  raised.
 - **Run errors** (exit 2, `partial`, run-level errors listed first): the live lock held by another
   run; a file that failed or was refused; a file list that could not be read; a stale feed (the
   newest listed file older than `GKG_STALE_AFTER_MINUTES`, 90); a catch-up skip; and a UTC day this
   run completed whose processed files returned no brand-matched article. A day is judged once, by
   the run that completes it: a later file has been read, none of its files is `failed`, tracking
   began before it, and no gap between its files is longer than the stale limit. A day whose
-  completing run ends before judging it is left unjudged (accepted; #396 covers yield). No new
-  file on a fresh feed is a clean run with no fetch. A run that misses its schedule cannot report
-  itself: that is `run_audit`'s and #396's.
+  completing run ends before judging it is left unjudged (accepted; #396 covers yield). No new file
+  on a fresh feed is a clean run with no fetch. A run that misses its schedule cannot report itself:
+  that is `run_audit`'s and #396's.
 
 The defaults are to be measured in operation (#410).
 

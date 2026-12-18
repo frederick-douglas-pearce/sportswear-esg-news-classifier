@@ -5285,15 +5285,13 @@ sources, and to keep every hardening item in #411.
   raised file `failed` itself fails, the run raises.
 - **§4.** A file listed over `GKG_MAX_UNCOMPRESSED_BYTES` plus zip overhead is `refused` without
   being downloaded. Only a unique violation counts as a duplicate article; any other integrity
-  error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or `transport`, never
-  `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
+  error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or
+  `transport`, never `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
   Every request asks for the body uncompressed and refuses another encoding; every body must be
-  read within 5 minutes of the start of its body read (after the headers arrive); TLS verification
-  is set explicitly. Connecting, TLS and the headers have no total bound: the client's 60 s
-  timeout bounds each wait for a byte, so a server that keeps sending (a byte under every 60 s, or
-  interim 1xx replies) can hold the file's transaction, its claim and the live lock indefinitely;
-  later live runs then record that another run holds the live lock and exit 2. Accepted residual
-  (owner, PR #411 round 4); a run-level wall clock around the bulk cron command is #393's.
+  read within 5 minutes of the start of its body read; TLS verification is set explicitly.
+  Nothing bounds the request phase as a whole, so a stalled request holds the file's transaction,
+  its claim and the live lock until it ends. Accepted residual (owner, PR #411 rounds 4 and 5); a
+  run-level wall clock around the bulk cron command is #393's.
 - **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
   complete before the run. Accepted residual: a day whose completing run ends before judging it
   is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even

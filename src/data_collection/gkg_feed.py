@@ -17,10 +17,9 @@ and is read under these rules (D076 §4):
   md5 is refused.
 - Every body is requested and read as sent (``Accept-Encoding: identity``; a reply with another
   ``Content-Encoding`` is refused before its body is read), so each byte cap bounds memory, and
-  every body must be read within ``READ_DEADLINE_SECONDS`` of the start of its read, which begins
-  once the headers have arrived. Nothing bounds the request phase as a whole (connecting, TLS and
-  the headers): the client's timeout bounds each wait for a byte only (D076 amendment §4's accepted
-  residual; a run-level wall clock is #393's).
+  every body must be read within ``READ_DEADLINE_SECONDS`` of the start of its read. Nothing
+  bounds the request phase as a whole (D076 amendment §4's accepted residual; a run-level wall
+  clock is #393's).
 
 A listing that cannot be read raises ``ListingError`` with a failure class; it is a run error,
 never a file fetch (D072: a poll is not a fetch). ``download`` returns a file's bytes or a
@@ -66,9 +65,8 @@ TAIL_START_BYTES = 128 * 1024
 TAIL_MAX_BYTES = 2 * 1024 * 1024
 MAX_CATCHUP_DAYS = 30
 
-# The longest a body may take to read, from the start of its read (after the headers), checked as
-# each chunk arrives. httpx's timeout bounds each wait for a byte, not the whole transfer;
-# connecting, TLS and the headers have no total bound, only that per-byte timeout (D076 §4)
+# The longest a body may take to read, from the start of its read, checked as each chunk arrives
+# (D076 amendment §4)
 READ_DEADLINE_SECONDS = 300.0
 
 # The longest listing file read whole (lastupdate.txt is three lines)
