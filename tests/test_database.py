@@ -352,10 +352,25 @@ class TestSourceRunRecord:
         with test_db.get_session() as session:
             run = session.get(CollectionRun, run_id)
             assert run.source == "gdelt"
+            assert run.run_mode == "live"
             assert run.status == "running"
-            assert run.fetches_attempted is None
-            assert run.fetch_failures is None
+            # Every count column 010 adds stays NULL (not recorded) until the run completes: no
+            # default on the model or in the database (D075 §4)
+            for column in MIGRATION_010_COUNT_COLUMNS:
+                assert getattr(run, column) is None, column
 
+
+# The count columns migration 010 adds (source and run_mode are written when a run is created)
+MIGRATION_010_COUNT_COLUMNS = [
+    "fetches_attempted",
+    "fetches_succeeded",
+    "fetch_failures",
+    "fetches_retried",
+    "retries_recovered",
+    "articles_returned",
+    "articles_unparseable",
+    "articles_dropped",
+]
 
 MIGRATION_010 = Path(__file__).resolve().parent.parent / "migrations" / "010_collection_run_source_metrics.sql"
 
