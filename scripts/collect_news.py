@@ -222,6 +222,7 @@ def main() -> int:
         logger.info(f"  Articles scraped: {stats.articles_scraped}")
         logger.info(f"  Scrape failures: {stats.articles_scrape_failed}")
         logger.info(f"  Failed calls: {format_fetch_failures(stats.fetch_failures)}")
+        logger.info(f"  Retried calls: {stats.metrics.retried} ({stats.metrics.recovered} recovered)")
         logger.info(f"  Unparseable articles: {stats.articles_unparseable}")
 
         if stats.errors:

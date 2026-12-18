@@ -44,10 +44,9 @@ from urllib.parse import urlsplit
 from .api_client import ArticleData
 from .brand_match import collection_brands_in_text
 from .config import BRANDS, settings
-from .fetch_failures import FetchFailure, FetchResult
-
-# What a stored GKG row's raw_response["source"] says; #391's run-source vocabulary is to reuse it
-GKG_SOURCE = "gdelt_gkg"
+# GKG_SOURCE is what a stored GKG row's raw_response["source"] says, and the bulk path's run
+# source (D075); defined beside the run-source vocabulary and re-exported here
+from .fetch_failures import GKG_SOURCE, FetchFailure, FetchResult
 
 # Field indexes in a GKG 2.1 row (the documented order, as #389 found it)
 FIELD_COUNT = 27

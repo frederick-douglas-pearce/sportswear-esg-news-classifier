@@ -18,6 +18,14 @@ The bulk GKG path reuses them for file fetches: its parser (`gkg_parser.parse_gk
 returns `checksum` or `parse`, and #392's download is to return `http_error` or `transport`. A
 poll that finds no new file is not a fetch failure and must never count toward "every fetch
 failed" (D072).
+
+A collection run records one source's fetches (#391, D075): `SourceRunMetrics.record` turns each
+`FetchResult` into the run's counts, which `collection_runs` stores beside the run's `source` and
+`run_mode`. `SOURCE_UNITS` is the run-source vocabulary and each source's fetch unit. A run's
+source names the fetch path, and the caller creating the run passes it: `collect_daily_news`
+writes `NewsCollector.source`, which is the fetch path for both call sources, and a run on the
+bulk path passes `gdelt_gkg` whatever its CLI flag (#392). It is a different field from an
+article's provenance (D074 §2), though the bulk path spells both `GKG_SOURCE`.
 """
 
 from __future__ import annotations
@@ -34,6 +42,29 @@ if TYPE_CHECKING:
     from .api_client import ArticleData
 
 logger = logging.getLogger(__name__)
+
+# The bulk GKG path's name, as a run's source and as a stored row's raw_response["source"]
+# (gkg_parser re-exports it)
+GKG_SOURCE = "gdelt_gkg"
+
+# Each run source and what one of its fetches is: `newsdata` and `gdelt` (the DOC API) make
+# calls, `gdelt_gkg` reads files (D075 §3)
+SOURCE_UNITS: dict[str, str] = {
+    "newsdata": "call",
+    "gdelt": "call",
+    GKG_SOURCE: "file",
+}
+
+# A backfill run reads past news, so it is not part of a live source's record of health (D075 §6)
+RUN_MODES = ("live", "backfill")
+
+
+def fetch_unit(source: str) -> str:
+    """The fetch unit of a run source; a ValueError names a source outside the vocabulary."""
+    try:
+        return SOURCE_UNITS[source]
+    except KeyError:
+        raise ValueError(f"unknown collection source {source!r}; expected one of {sorted(SOURCE_UNITS)}") from None
 
 
 class FetchFailure(StrEnum):
@@ -55,8 +86,9 @@ class FetchResult:
     unparseable. `dropped` counts items a source returned that were left out by rule rather than
     as unparseable, by reason (the GKG parser's `non_web`, `no_title`, `no_brand`, #390); the API clients leave
     it empty. `status_code` is the HTTP status of a response whose status was not 200; it is
-    None for a 200 whose body reports an error and for a request that got no response. Today
-    only NewsData's retry rule reads it; run stats do not record it (per-source metrics: #391).
+    None for a 200 whose body reports an error and for a request that got no response. Only
+    NewsData's retry rule reads it; run stats do not record it. `retried` is True on the final
+    result of a fetch that was retried (NewsData, D072 §2): with no failure, the retry recovered.
     """
 
     articles: list[ArticleData] = field(default_factory=list)
@@ -66,6 +98,50 @@ class FetchResult:
     status_code: int | None = None
     unparseable: int = 0
     dropped: dict[str, int] = field(default_factory=dict)
+    retried: bool = False
+
+
+@dataclass
+class SourceRunMetrics:
+    """One run's fetches from its source, counted from their results (#391, D075 §4).
+
+    Each fetch is recorded once, retried or not, so `succeeded + sum(failures.values())` is
+    `attempted` and `recovered <= retried <= attempted`. `returned` counts the articles successful
+    fetches returned, before the collector's filters; `unparseable` and `dropped` are summed from
+    every result (a fetch that failed because none of its items parsed still reports them).
+    A fetch that raised returned no result, so it is not recorded: the run ends with status
+    `failed`, its exception in `error_message` (D075 §4).
+    """
+
+    attempted: int = 0
+    succeeded: int = 0
+    failures: dict[str, int] = field(default_factory=dict)
+    retried: int = 0
+    recovered: int = 0
+    returned: int = 0
+    unparseable: int = 0
+    dropped: dict[str, int] = field(default_factory=dict)
+
+    def record(self, result: FetchResult) -> None:
+        """Count one fetch's result."""
+        self.attempted += 1
+        self.unparseable += result.unparseable
+        for reason, n in result.dropped.items():
+            self.dropped[reason] = self.dropped.get(reason, 0) + n
+        if result.retried:
+            self.retried += 1
+        if result.failure is None:
+            self.succeeded += 1
+            self.returned += len(result.articles)
+            if result.retried:
+                self.recovered += 1
+        else:
+            self.failures[result.failure.value] = self.failures.get(result.failure.value, 0) + 1
+
+    @property
+    def failed(self) -> int:
+        """Fetches that returned no usable result."""
+        return self.attempted - self.succeeded
 
 
 def failure_for_status(status_code: int) -> FetchFailure:

@@ -65,6 +65,25 @@ GROUP BY started_at::date
 ORDER BY date DESC
 LIMIT 14;
 
+-- Live runs per source per day (#391, D075; rows before migration 010 have no source)
+-- Fetch success rate, retries and yield; a backfill run is left out; days in UTC
+SELECT
+    (started_at AT TIME ZONE 'UTC')::date AS date,
+    source,
+    COUNT(*) AS runs,
+    SUM(fetches_attempted) AS attempted,
+    SUM(fetches_succeeded) AS succeeded,
+    ROUND(100.0 * SUM(fetches_succeeded) / NULLIF(SUM(fetches_attempted), 0), 1) AS success_pct,
+    SUM(fetches_retried) AS retried,
+    SUM(retries_recovered) AS recovered,
+    SUM(articles_returned) AS returned,
+    SUM(articles_fetched) AS new_articles
+FROM collection_runs
+WHERE source IS NOT NULL AND run_mode = 'live'
+GROUP BY (started_at AT TIME ZONE 'UTC')::date, source
+ORDER BY date DESC, source
+LIMIT 28;
+
 -- Failed collection runs
 -- Identify runs that encountered errors
 SELECT

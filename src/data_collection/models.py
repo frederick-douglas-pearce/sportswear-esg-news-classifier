@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, relationship
 
 
@@ -157,21 +157,44 @@ class Article(Base):
 
 
 class CollectionRun(Base):
-    """Log of each data collection run."""
+    """Log of each data collection run.
+
+    One run fetches from one source (D075). The source and fetch columns come from migration 010
+    (#391): every one is nullable with no default, so NULL on a row means not recorded. A row
+    written before 010 has NULL in every one; a run killed before it completed keeps its `source`
+    and `run_mode` (written at creation) and has NULL counts. The scrape columns count the
+    shared pending-scrape queue, not the run's source.
+    """
 
     __tablename__ = "collection_runs"
+    __table_args__ = (
+        Index("ix_collection_runs_source_started_at", "source", "started_at"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     started_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
-    completed_at = Column(DateTime)
+    completed_at = Column(DateTime(timezone=True))
+    # Superseded by fetches_attempted; written at completion from the same count for call-unit
+    # runs, NULL for file runs (a run killed before it completed keeps the insert default 0)
     api_calls_made = Column(Integer, default=0)
-    articles_fetched = Column(Integer, default=0)
+    articles_fetched = Column(Integer, default=0)  # Rows inserted as new
     articles_duplicates = Column(Integer, default=0)
     articles_scraped = Column(Integer, default=0)
     articles_scrape_failed = Column(Integer, default=0)
     status = Column(String(20), default="running")
     error_message = Column(Text)
     notes = Column(Text)  # For annotations, cleanup records, etc.
+    # Per-source fetch metrics (#391, D075; fetch_failures.SOURCE_UNITS, SourceRunMetrics)
+    source = Column(String(20))
+    run_mode = Column(String(10))
+    fetches_attempted = Column(Integer)
+    fetches_succeeded = Column(Integer)
+    fetch_failures = Column(JSONB)
+    fetches_retried = Column(Integer)
+    retries_recovered = Column(Integer)
+    articles_returned = Column(Integer)
+    articles_unparseable = Column(Integer)
+    articles_dropped = Column(JSONB)
 
     def __repr__(self) -> str:
         return f"<CollectionRun(id={self.id!r}, status={self.status!r})>"
