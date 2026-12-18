@@ -861,3 +861,14 @@ def test_the_live_lock_is_held_while_files_are_read(database):
     bound.feed.download = download_and_probe
     bound.collect(scrape_limit=0)
     assert seen == {"free": False}
+
+
+def test_a_backfill_row_older_than_the_oldest_live_row_does_not_widen_the_live_window(database):
+    with database.get_session() as session:
+        session.add(GkgFile(stamp=LISTED[1], url="u", size=1, md5="a" * 32, status="processed", attempts=1, run_mode="backfill"))
+    fake = FakeGdelt({s: gkg_file(s) for s in LISTED[:5]})
+    run(database, fake)  # the first live run: only LISTED[4]
+    fake.files.update({s: gkg_file(s) for s in LISTED[5:7]})
+    fake.requests.clear()
+    run(database, fake)
+    assert downloads(fake) == LISTED[5:7]  # LISTED[2] and LISTED[3] lie below the oldest live row: #394's

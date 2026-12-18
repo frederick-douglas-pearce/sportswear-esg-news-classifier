@@ -500,3 +500,36 @@ def test_plan_run_uses_the_tables_oldest_live_row_for_the_window():
     assert stamps(without) == listed[6:]
     # The window now starts just before listed[1]; listed[1] itself has no row in `rows`, so it is due too
     assert stamps(with_oldest) == listed[1:5] + listed[6:]
+
+
+# Guards the acceptance gate's mutation pass found loose (#392)
+
+
+class StaticFeed:
+    """A feed whose lastupdate names `latest` and whose master tail lists `tail`."""
+
+    def __init__(self, latest, tail=()):
+        self._latest, self._tail = latest, list(tail)
+
+    def latest(self):
+        return self._latest
+
+    def since(self, after):
+        return [listing for listing in self._tail if listing.stamp > after]
+
+
+def test_a_lastupdate_file_below_the_window_is_not_read():
+    from src.data_collection.gkg_feed import GkgListing
+
+    listed = stamps_from("20261218000000", 6)
+    regressed = GkgListing(listed[0], 10, "a" * 32, f"https://{GKG_HOST}/gdeltv2/{listed[0]}.gkg.csv.zip")
+    rows = rows_of(state(listed[3]), state(listed[4]))  # the oldest live row is listed[3]
+    result = plan_run(rows, StaticFeed(regressed), fresh(listed[4]), max_files=48, stale_after=timedelta(days=9), ceiling=CEILING, oldest_live=listed[3])
+    assert result.candidates == []
+
+
+def test_the_size_limit_is_the_parsers_cap_plus_zip_overhead(monkeypatch):
+    from src.data_collection import gkg_collector
+
+    monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(gkg_max_uncompressed_bytes=1_000_000))
+    assert gkg_collector.size_limit() == 1_000_000 + 10_000 + 64 * 1024
