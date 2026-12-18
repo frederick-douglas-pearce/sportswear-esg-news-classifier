@@ -5131,7 +5131,9 @@ run's source and an article's provenance are different fields.
    every count, `0` and `{}` included, and a run killed before it completed keeps its `source` and
    `run_mode` with NULL counts. With no default on either side, `create_all` and migration 010
    build the same schema. A fetch that raised returned no result and is not counted: the run ends
-   with status `failed` and its exception in `error_message` (owner, PR #407 round 1).
+   with status `failed` and its exception in `error_message` (owner, PR #407 round 1). *(Amended by
+   D076, #392: a failed run's `error_message` is its exception followed by the errors recorded
+   before it, at most five entries; both collectors.)*
 5. **`api_calls_made`.** *(Amended by D076 §10, #392: a file-unit run writes `api_calls_made` NULL at creation.)* Kept for existing readers. Call-unit runs write it from the same count as
    `fetches_attempted`, not from the client's lifetime counter; file runs write NULL. Both are
    written when the run completes; a run killed before it completed keeps the insert default 0.
@@ -5193,7 +5195,8 @@ run's source and an article's provenance are different fields.
 
 **Date:** 2026-12-18. **Status:** accepted (architect pass at #392's plan, approve with changes;
 the owner approved the plan 2026-12-18, kept the one download retry, and accepted the defaults
-pending measurement in operation, #410). Amends D075 §5 for file-unit runs.
+pending measurement in operation, #410). Amends D075 §5 for file-unit runs, and D075 §4 for a
+failed run's `error_message` on both collectors (round-2 amendment below).
 
 **Context.** #392 fetches GKG files on a schedule and must catch up after missed runs without
 gaps or double work. #389 measured about 120–140 brand-matched rows a day, 0–4 already stored,
@@ -5285,14 +5288,26 @@ sources, and to keep every hardening item in #411.
   error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or `transport`, never
   `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
   Every request asks for the body uncompressed and refuses another encoding; every body must be
-  read within 5 minutes of its first byte; TLS verification is set explicitly.
+  read within 5 minutes of the start of its body read (after the headers; the wait for those is
+  bounded by the client's timeout); TLS verification is set explicitly.
 - **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
   complete before the run. Accepted residual: a day whose completing run ends before judging it
   is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even
-  when the run then raises; a failed run's `error_message` is the exception followed by them.
+  when the run then raises (see the round-2 amendment for how a failed run stores them).
 - **§6.** Filtering is not pure: it adds to the seen sets the caller passes, which the bulk path
   copies and keeps only once a file commits.
 - **Counting (D075 §4 per file).** A file counts as one fetch, in its result's class, once its
   download and parse returned, even if its transaction then raised; one that raised before that
   counts nothing. Either way it is a file error.
 - **Dry run.** A dry run writes no rows; `init_db` may create a missing table (#408).
+
+**Amendment (2026-12-18, PR #411 round-2 fix and round-3 scope ruling, approved by the owner).**
+Amends D075 §4. A run that raises keeps the errors it had recorded, and `collector.run_lifecycle`,
+which both collectors run, writes a failed run's `error_message` as the exception first, never
+cut, then the run's recorded errors (for the bulk path, run-level errors before file errors), at
+most five entries in all and "(+N more)" for the rest. This applies to NewsData and DOC API runs
+as well, where it keeps, for example, an all-calls-failed error recorded before the scrape phase
+raised. Nothing parses `error_message`; #396 reads status and counts. Accepted residual: the
+entries are joined with "; ", so an exception text holding "; " cannot be split back out. D072
+§4's all-failed prefix now follows the exception on a failed run; `collection_runs.source`
+(D075) names the source.

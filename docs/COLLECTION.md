@@ -97,8 +97,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   live file if that is later, to the newest listed file. Every listed file in the window with no
   `gkg_files` row is due, so a file missed below the newest one (a run killed mid-file, a master
   list that lagged) is read on a later run. A first live run reads only the newest file (#394
-  backfills history). Retries of `failed` files take at most a quarter of the run's files
-  (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), oldest first; new files fill the rest; what is
+  backfills history). Retries of `failed` files take at most a quarter of the run's file
+  bound (`GKG_MAX_FILES_PER_RUN`, 48, `--max-files`), at least one, oldest first; new files fill the rest; what is
   left is read by later runs. A live run whose last file is older than the catch-up limit records
   the skipped span as an error. If the master list cannot be read, the run records the error and
   still reads the newest file.
@@ -119,8 +119,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
   parser's size limit is refused without being downloaded; each download asks for the body
-  uncompressed, stops past its listed size, must have its body read within 5 minutes of the first
-  byte, and is retried once on a
+  uncompressed, stops past its listed size, must have its body read within 5 minutes of the start of
+  the body read (after the headers), and is retried once on a
   transport failure or a 5xx. Files are held in memory and dropped; nothing is written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
@@ -243,7 +243,7 @@ The run's summary prints failed calls by class, retried calls (and how many reco
 | 1 | Configuration error (before any run starts), or the run raised: an exception other than an HTTP request error, an unreadable or wrongly shaped body, or an item that fails to parse. One raised in the API phase ends the run before the scrape phase | `failed`; no row for a configuration error, under `--scrape-only`, or when the run's row was never created |
 | 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`; `files` for `gdelt_gkg`), or an article failed to save; for `gdelt_gkg` also the run errors listed under [GDELT Bulk GKG Files](#gdelt-bulk-gkg-files) | `partial` |
 
-uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text and the counts it reached. A dry run whose every call failed also exits 2; a dry run writes no `collection_runs` row (#391). The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
+uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text followed by the errors recorded before it (five entries at most, then a count of the rest) and the counts it reached. A dry run whose every call failed also exits 2; a dry run writes no `collection_runs` row (#391). The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
 
 ## Status Reporting
 

@@ -111,7 +111,8 @@ class SourceRunMetrics:
     fetches returned, before the collector's filters; `unparseable` and `dropped` are summed from
     every result (a fetch that failed because none of its items parsed still reports them).
     A fetch that raised returned no result, so it is not recorded: the run ends with status
-    `failed`, its exception in `error_message` (D075 §4).
+    `failed`, its exception, then any errors recorded before it, in `error_message` (D075 §4 as
+    amended by D076).
     """
 
     attempted: int = 0

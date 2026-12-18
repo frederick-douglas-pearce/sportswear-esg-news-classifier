@@ -56,7 +56,7 @@ writes them reaches the collector. A dry run writes no row.
 | `articles_duplicates` | Integer | Articles skipped as duplicates by ID: repeated within the run or already stored |
 | `api_calls_made` | Integer | Superseded by `fetches_attempted`: from 010 written when the run completes, the same count for call runs and NULL for file runs; a call run killed before it completed keeps the insert default 0, a file run NULL (written at creation, #392, D076 §10) |
 | `articles_scraped`, `articles_scrape_failed` | Integer | The run's scrape phase over the shared pending queue, whatever source inserted the articles, counted once the phase committed; not a measure of the run's source |
-| `error_message` | Text | A `partial` run's first five errors, a `failed` run's exception |
+| `error_message` | Text | A `partial` run's first five errors; a `failed` run's exception followed by the errors recorded before it (five entries at most, then a count of the rest; D075 §4 as amended by D076) |
 
 ## GKG Files Table
 
@@ -69,7 +69,7 @@ its `processed` row commit in one transaction. Apply 011 before the bulk path ru
 |--------|------|-------------|
 | `stamp` | String(14), PK | The file's UTC stamp, `YYYYMMDDHHMMSS`; sorts as time |
 | `url`, `size`, `md5` | Text, BigInteger, String | As GDELT listed the file; a `failed` file is retried from them |
-| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried by later live runs, at most a quarter of each run's files) |
+| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried by later live runs, at most a quarter of each run's file bound, at least one) |
 | `failure` | String | The last failure's class (`rate_limited`, `http_error`, `transport`, `checksum`, `parse`), or `error` for an exception while the file was read or saved; NULL when processed |
 | `attempts` | Integer | Times a run read the file |
 | `articles_returned` | Integer | Brand-matched articles the parser returned, before the collector's filters; NULL unless processed |

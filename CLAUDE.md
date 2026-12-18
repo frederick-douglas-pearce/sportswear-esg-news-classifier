@@ -420,7 +420,7 @@ Core tests: test_api_client, test_gdelt_client, test_scraper, test_collector, te
 NEWSDATA_API_KEY, DATABASE_URL, MAX_API_CALLS_PER_DAY=200, SCRAPE_DELAY_SECONDS=2
 GDELT_TIMESPAN=3m, GDELT_MAX_RECORDS=250
 GKG_MAX_UNCOMPRESSED_BYTES=67108864  # largest unzipped GKG file the bulk parser reads (#390)
-GKG_MAX_FILES_PER_RUN=48, GKG_STALE_AFTER_MINUTES=90, GKG_CATCHUP_MAX_DAYS=3  # bulk GDELT run bound (retries at most a quarter), stale-feed limit, live window in days, 1 to 30 (#392, D076; to be measured in operation, #410)
+GKG_MAX_FILES_PER_RUN=48, GKG_STALE_AFTER_MINUTES=90, GKG_CATCHUP_MAX_DAYS=3  # bulk GDELT run bound (retries at most a quarter, at least one), stale-feed limit, live window in days, 1 to 30 (#392, D076; to be measured in operation, #410)
 
 # Labeling
 ANTHROPIC_API_KEY, OPENAI_API_KEY, LABELING_MODEL=claude-haiku-5-5  # production prompt v1.14.0 was evaluated on Haiku 5.5 at effort medium (#248)

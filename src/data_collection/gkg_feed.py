@@ -17,7 +17,8 @@ and is read under these rules (D076 §4):
   md5 is refused.
 - Every body is requested and read as sent (``Accept-Encoding: identity``; a reply with another
   ``Content-Encoding`` is refused before its body is read), so each byte cap bounds memory, and
-  every body must be read within ``READ_DEADLINE_SECONDS`` of its first byte.
+  every body must be read within ``READ_DEADLINE_SECONDS`` of the start of its read (after the
+  headers, whose wait the client's timeout bounds).
 
 A listing that cannot be read raises ``ListingError`` with a failure class; it is a run error,
 never a file fetch (D072: a poll is not a fetch). ``download`` returns a file's bytes or a
@@ -63,7 +64,8 @@ TAIL_START_BYTES = 128 * 1024
 TAIL_MAX_BYTES = 2 * 1024 * 1024
 MAX_CATCHUP_DAYS = 30
 
-# The longest a body may take to read, from its first byte, checked as each chunk arrives (httpx's
+# The longest a body may take to read, from the start of its read (after the headers), checked as
+# each chunk arrives (httpx's
 # timeout bounds each wait for a byte, not the whole transfer; connecting and the headers are
 # bounded by that timeout alone)
 READ_DEADLINE_SECONDS = 300.0

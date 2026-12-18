@@ -22,10 +22,9 @@ so a long backfill never stops the live path. A dry run takes no lock and writes
 Which files (D076 §2, amended): every listed file with no row from the window's start through the
 newest listed file, plus the live ``failed`` rows. The window starts at the later of the catch-up
 ceiling (``GKG_CATCHUP_MAX_DAYS`` before now, 1 to ``MAX_CATCHUP_DAYS``) and the oldest live row in
-the table,
-so any file missing below the newest one is read on a later run and a first live run starts at the
-newest listed file (#394 backfills history). Retries take at most a quarter of the run's
-``max_files`` (at least one), oldest first; new files fill the rest, oldest first; the remainder
+the table, so any file missing below the newest one is read on a later run and a first live run
+starts at the newest listed file (#394 backfills history). Retries take at most a quarter of the
+run's ``max_files`` (at least one), oldest first; new files fill the rest, oldest first; the remainder
 is a later run's. ``processed`` is final; ``refused`` (the parser refused the file, or its listed
 size is over the parser's cap) is not retried, and deleting its row re-queues it while its stamp
 is inside the window. A ``failed`` row keeps the run mode it was claimed under.

@@ -485,6 +485,22 @@ def test_an_api_run_that_raises_records_its_counts_and_failed(database):
     assert (record.fetches_attempted, record.articles_fetched) == (1, 1)
 
 
+def test_a_failed_api_run_records_its_exception_then_the_errors_it_had_recorded(database):
+    """D075 §4 as amended by D076: the exception first, then the run's recorded errors."""
+    client, _ = make_client("gdelt", lambda request, n: httpx.Response(503))
+    with database.get_session() as session:
+        session.add(Article(article_id="pending-1", title="Nike pending", url="https://news.example.com/p", scrape_status="pending"))
+    scraper = MagicMock()
+    scraper.scrape_with_delay.side_effect = RuntimeError("scraper broke")
+    with pytest.raises(RuntimeError):
+        NewsCollector(database=database, api_client=client, scraper=scraper, source="gdelt").collect_daily_news(
+            max_calls=1, scrape_limit=5
+        )
+    record = runs(database)[-1]
+    assert record.status == "failed"
+    assert record.error_message == "scraper broke; gdelt: all 1 calls failed (http_error=1)"
+
+
 @pytest.mark.parametrize("source, expected", [(GKG_SOURCE, None), ("newsdata", 0)])
 def test_a_run_killed_before_it_completed_keeps_api_calls_made_by_unit(database, source, expected):
     with database.get_session() as session:
