@@ -5162,7 +5162,8 @@ run's source and an article's provenance are different fields.
     (`USING ... AT TIME ZONE 'UTC'`); migration 010's header lists the checks the owner runs before
     applying it. Only a column still naive is converted, and the migration fails unless both end up
     aware. A reader's `::date` on these columns takes its day from the session's zone (UTC by
-    default); the queries this change adds use `(started_at AT TIME ZONE 'UTC')::date`.
+    default); the queries this change adds use `(started_at AT TIME ZONE 'UTC')::date`, and the
+    earlier readers are #409.
 
 **Consequences.**
 - `daily_labeling`'s 24-hour counts are deliberately updated: still one row per run, but a dry run
@@ -5171,6 +5172,9 @@ run's source and an article's provenance are different fields.
 - #392 records through `SourceRunMetrics` with source `gdelt_gkg`, and does not derive processed-file
   state from these run-level counts, which cannot say which files a run processed.
 - #394 writes `run_mode = 'backfill'`.
+- Deferred to #392's plan (pointer on #392): an end-to-end database test per run writer, whether
+  the clients carry a run source, file-unit wording of the all-failed error and the no-call log
+  line, and whether a file run writes `api_calls_made` NULL at creation.
 - #396 reads live rows per source; treats a NULL source as unknown, a stale `running` row as a
   failed run, and a `failed` run as a failure whatever its counts say; normalizes yield per fetch;
   does not read the scrape columns as source health; and keeps its own list of expected sources,
@@ -5178,8 +5182,8 @@ run's source and an article's provenance are different fields.
 - A new failure class or drop reason needs no migration.
 - Applied to production before the code that writes the new columns reaches the collector (the
   new code fails at its first INSERT on an unmigrated table; the code before it runs unchanged on a
-  migrated one). A check that names the missing migration at startup is deferred to a follow-up
-  issue about recording applied migrations.
+  migrated one). A check that names the missing migration at startup is deferred to #408
+  (recording applied migrations).
 - The DB-tier test applies 010 to a frozen copy of the pre-010 table, under a session that is not
   UTC, and compares the result with what `create_all` builds from the model. A further run field
   needs a later migration, the model change, and its own comparison against a frozen pre-migration

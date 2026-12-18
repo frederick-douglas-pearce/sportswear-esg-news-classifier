@@ -14,8 +14,12 @@
 --   SHOW TimeZone;                                   -- expect UTC / Etc/UTC
 --   SELECT * FROM pg_db_role_setting;                -- expect no TimeZone override
 --   and that the collector's environment sets no PGTZ and no "options=-c timezone" in DATABASE_URL.
---   Right after a cron run, its row's started_at should be minutes from now() AT TIME ZONE 'UTC':
---   SELECT max(started_at), now() AT TIME ZONE 'UTC' FROM collection_runs;
+--   Right after a cron run, its row's started_at and completed_at should be minutes from
+--   now() AT TIME ZONE 'UTC':
+--   SELECT max(started_at), max(completed_at), now() AT TIME ZONE 'UTC' FROM collection_runs;
+--   Every completed run's duration should be seconds to a few hours, never negative:
+--   SELECT min(completed_at - started_at), max(completed_at - started_at)
+--   FROM collection_runs WHERE completed_at IS NOT NULL;
 --
 -- Run (stops at the first error, all or nothing; away from a cron minute):
 --   psql -v ON_ERROR_STOP=1 --single-transaction "$DATABASE_URL" -f migrations/010_collection_run_source_metrics.sql
@@ -54,13 +58,15 @@ BEGIN
             );
         END IF;
     END LOOP;
-    IF EXISTS (
-        SELECT 1 FROM pg_attribute
+    -- Both columns present and aware: a column missing, or one of another type the conversion
+    -- above skipped (e.g. timestamp(3) without time zone), fails the migration
+    IF (
+        SELECT count(*) FROM pg_attribute
         WHERE attrelid = 'collection_runs'::regclass
           AND attname IN ('started_at', 'completed_at')
           AND NOT attisdropped
-          AND format_type(atttypid, atttypmod) <> 'timestamp with time zone'
-    ) THEN
+          AND format_type(atttypid, atttypmod) = 'timestamp with time zone'
+    ) <> 2 THEN
         RAISE EXCEPTION 'collection_runs.started_at and completed_at must be timestamp with time zone after migration 010';
     END IF;
 END $$;

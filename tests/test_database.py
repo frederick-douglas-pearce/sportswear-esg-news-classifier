@@ -463,6 +463,32 @@ class TestMigration010MatchesTheModel:
                 for schema in ("t391_migrated", "t391_model"):
                     conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
 
+    @pytest.mark.parametrize(
+        "completed_at_ddl",
+        ["    completed_at TIMESTAMP(3) WITHOUT TIME ZONE,\n", ""],
+        ids=["unmatched-type", "missing-column"],
+    )
+    def test_a_timestamp_column_not_left_aware_fails_the_migration(self, test_db, completed_at_ddl):
+        """A type the conversion does not match (timestamp(3) without time zone) is skipped by it,
+        and a missing column is never converted: the post-condition refuses both."""
+        ddl = PRE_010_DDL.format(started_at="TIMESTAMP WITHOUT TIME ZONE").replace(
+            "    completed_at TIMESTAMP WITHOUT TIME ZONE,\n", completed_at_ddl
+        )
+        assert ("completed_at" in ddl) == bool(completed_at_ddl)
+        with test_db.engine.connect() as conn:
+            conn.execute(text("DROP SCHEMA IF EXISTS t391_precision CASCADE"))
+            conn.execute(text("CREATE SCHEMA t391_precision"))
+            conn.commit()
+            try:
+                with conn.begin():
+                    conn.execute(text("SET LOCAL search_path TO t391_precision, public"))
+                    conn.execute(text(ddl))
+                    with pytest.raises(Exception, match="must be timestamp with time zone after migration 010"):
+                        _apply_migration_010(conn)
+            finally:
+                conn.execute(text("DROP SCHEMA IF EXISTS t391_precision CASCADE"))
+                conn.commit()
+
 
 @requires_postgres
 class TestDailyLabelingCollectionCount:
