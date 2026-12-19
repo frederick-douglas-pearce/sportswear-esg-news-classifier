@@ -24,12 +24,6 @@ class Settings(BaseModel):
     scrape_delay_seconds: float = Field(
         default_factory=lambda: float(os.getenv("SCRAPE_DELAY_SECONDS", "2"))
     )
-    gdelt_timespan: str = Field(
-        default_factory=lambda: os.getenv("GDELT_TIMESPAN", "3m")  # 3 months default
-    )
-    gdelt_max_records: int = Field(
-        default_factory=lambda: int(os.getenv("GDELT_MAX_RECORDS", "250"))
-    )
     # Largest unzipped GKG file the bulk parser reads; a larger one is refused (#390, D074)
     gkg_max_uncompressed_bytes: int = Field(
         default_factory=lambda: int(os.getenv("GKG_MAX_UNCOMPRESSED_BYTES", str(64 * 1024 * 1024)))

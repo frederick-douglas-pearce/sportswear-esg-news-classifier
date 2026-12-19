@@ -19,12 +19,11 @@ from src.data_collection.brand_match import (
     without_consent_notice,
 )
 from src.data_collection.config import BRANDS
-from src.data_collection.gdelt_client import GDELTClient
 
-# The collection-time extractors read no client state; called unbound so no API key is needed
+# The collection-time extractor reads no client state; called unbound so no API key is needed (the
+# DOC client's extractor went with it in #393; the bulk path's matcher is tested below)
 EXTRACTORS = [
     pytest.param(lambda text: NewsDataClient._extract_brands(None, text), id="newsdata"),
-    pytest.param(lambda text: GDELTClient._extract_brands(None, text), id="gdelt"),
 ]
 
 

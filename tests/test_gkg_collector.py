@@ -342,7 +342,7 @@ def test_errors_and_logs_name_the_source_unit():
     assert all_fetches_failed_error(GKG_SOURCE, metrics) == f"{GKG_SOURCE}: all 2 files failed (checksum=2)"
     assert all_fetches_failed_error("newsdata", metrics) == "newsdata: all 2 calls failed (checksum=2)"
     assert no_fetch_message(GKG_SOURCE) == f"{GKG_SOURCE}: no file was read this run"
-    assert no_fetch_message("gdelt") == "gdelt: no API call was made this run"
+    assert no_fetch_message("newsdata") == "newsdata: no API call was made this run"
 
 
 # CLI
@@ -364,7 +364,7 @@ def _no_live(name):
     return refuse
 
 
-def run_cli(*argv, stats=None, scrape=None):
+def run_cli(*argv, stats=None, scrape=None, newsdata_api_key=""):
     """collect_news.main() with every live path stubbed: GkgCollector by a mock; NewsCollector,
     scrape_pending (unless `scrape` is given), ArticleScraper and db by stubs that raise LiveCall."""
     collector = MagicMock()
@@ -376,7 +376,7 @@ def run_cli(*argv, stats=None, scrape=None):
         patch.object(collect_news, "scrape_pending", scrape if scrape is not None else _no_live("scrape_pending")),
         patch.object(collect_news, "ArticleScraper", MagicMock),
         patch.object(collect_news, "db", MagicMock(side_effect=_no_live("db"), **{"get_session.side_effect": _no_live("db")})),
-        patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key="", max_api_calls_per_day=200)),
+        patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key=newsdata_api_key, max_api_calls_per_day=200)),
     ):
         return collect_news.main(), collector
 
@@ -396,16 +396,34 @@ def test_recorded_errors_exit_2():
 
 @pytest.mark.parametrize(
     "flags",
-    [["--max-calls", "3"], ["--timespan", "6h"], ["--start-date", "2026-12-01"], ["--end-date", "2026-12-02"], ["--with-keywords"]],
+    [["--max-calls", "3"], ["--with-keywords"]],
 )
 def test_call_options_are_refused_with_the_bulk_source(flags):
     code, collector = run_cli("--source", GKG_SOURCE, *flags)
     assert code == 1 and not collector.collect.called
 
 
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--source", "gdelt"],
+        ["--source", GKG_SOURCE, "--timespan", "6h"],
+        ["--source", GKG_SOURCE, "--start-date", "2026-12-01"],
+        ["--source", GKG_SOURCE, "--end-date", "2026-12-02"],
+    ],
+)
+def test_the_deleted_doc_source_and_its_flags_are_refused(argv):
+    """The DOC client is deleted (#393, D077): its source and flags are argparse errors."""
+    with pytest.raises(SystemExit) as raised:
+        run_cli(*argv)
+    assert raised.value.code == 2
+
+
 def test_max_files_is_refused_with_another_source():
-    code, collector = run_cli("--source", "gdelt", "--max-files", "3")
-    assert code == 1
+    """With a NewsData key set, nothing but the refusal stops the run: without it, NewsCollector is
+    reached and raises LiveCall."""
+    code, collector = run_cli("--source", "newsdata", "--max-files", "3", newsdata_api_key="test-key")
+    assert code == 1 and not collector.collect.called
 
 
 def test_max_files_must_be_positive():
@@ -427,7 +445,7 @@ def test_scrape_only_with_the_bulk_source_scrapes_without_an_api_client():
 
 def test_a_cli_test_that_reaches_a_live_collector_fails_loudly():
     with pytest.raises(LiveCall, match="NewsCollector"):
-        run_cli("--source", "gdelt")
+        run_cli("--source", "newsdata", "--scrape-only")
 
 
 # The catch-up ceiling's bound and the other run settings (D076 amendment §2)

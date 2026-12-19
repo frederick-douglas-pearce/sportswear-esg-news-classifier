@@ -6,14 +6,13 @@ and reads them back; tests/test_gkg_collector_db.py runs each collector end to e
 """
 
 from contextlib import contextmanager
-from datetime import datetime
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 
 from src.data_collection import gkg_parser
-from src.data_collection.collector import CollectionStats, NewsCollector, run_mode_for
+from src.data_collection.collector import CollectionStats, NewsCollector
 from src.data_collection.database import Database
 from src.data_collection.models import CollectionRun
 from src.data_collection.scraper import ScrapeResult
@@ -27,8 +26,8 @@ from src.data_collection.fetch_failures import (
     fetch_unit,
 )
 from tests.test_collection_fetch_failures import (  # noqa: F401 (the autouse fixture restores httpx log levels)
+    NEWSDATA_ARTICLE,
     _restore_httpx_log_levels,
-    article,
     connection_error,
     make_client,
     ok_body,
@@ -139,9 +138,9 @@ class TestRetryFlag:
         def unavailable_then_ok(request, n):
             if n == 1:
                 return httpx.Response(503)
-            return httpx.Response(200, json=ok_body("newsdata", [article("newsdata")]))
+            return httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE]))
 
-        client, recorder = make_client("newsdata", unavailable_then_ok)
+        client, recorder = make_client(unavailable_then_ok)
 
         result = client.search_news("Nike")
 
@@ -155,7 +154,7 @@ class TestRetryFlag:
                 raise httpx.ConnectError("connection refused", request=request)
             return httpx.Response(429)
 
-        client, _ = make_client("newsdata", transport_then_429)
+        client, _ = make_client(transport_then_429)
 
         result = client.search_news("Nike")
 
@@ -163,21 +162,12 @@ class TestRetryFlag:
         assert result.failure is FetchFailure.RATE_LIMITED
 
     def test_a_429_is_not_retried(self):
-        client, recorder = make_client("newsdata", rate_limited)
+        client, recorder = make_client(rate_limited)
 
         result = client.search_news("Nike")
 
         assert len(recorder.requests) == 1
         assert result.retried is False
-
-    def test_gdelt_does_not_retry(self):
-        client, recorder = make_client("gdelt", connection_error)
-
-        result = client.search_news("Nike")
-
-        assert len(recorder.requests) == 1
-        assert result.retried is False
-
 
 class TestRunRecord:
     """AC2/AC5: a NewsData run writes one record with its source, unit's counts and retries."""
@@ -189,9 +179,9 @@ class TestRunRecord:
                 if n == 1:
                     return httpx.Response(503)
                 raise httpx.ConnectError("connection refused", request=request)
-            return httpx.Response(200, json=ok_body("newsdata", [article("newsdata")]))
+            return httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE]))
 
-        code, database = run_main("newsdata", first_recovers_second_fails, database=saving_database())
+        code, database = run_main(first_recovers_second_fails, database=saving_database())
 
         metrics = recorded_metrics(database)
         assert created_run(database) == ("newsdata", "live")
@@ -204,22 +194,9 @@ class TestRunRecord:
         assert metrics.returned == metrics.succeeded
         assert code == 0
 
-    def test_a_run_with_a_start_date_is_a_backfill(self):
-        _, database = run_main(
-            "gdelt",
-            lambda r, n: httpx.Response(200, json=ok_body("gdelt", [])),
-            argv_extra=["--start-date", "2026-12-01", "--end-date", "2026-12-02"],
-        )
-
-        assert created_run(database) == ("gdelt", "backfill")
-
-    def test_run_mode_for(self):
-        assert run_mode_for(None) == "live"
-        assert run_mode_for(MagicMock()) == "backfill"
-
     def test_a_dry_run_writes_no_run_row(self):
         code, database = run_main(
-            "gdelt", lambda r, n: httpx.Response(200, json=ok_body("gdelt", [article("gdelt")])), argv_extra=["--dry-run"]
+            lambda r, n: httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE])), argv_extra=["--dry-run"]
         )
 
         assert code == 0
@@ -234,10 +211,10 @@ class TestRunThatRaises:
     def test_the_counts_reached_are_written(self):
         def ok_then_bug(request, n):
             if n == 1:
-                return httpx.Response(200, json=ok_body("gdelt", [article("gdelt")]))
+                return httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE]))
             raise RuntimeError("a bug, not a fetch failure")
 
-        code, database = run_main("gdelt", ok_then_bug, database=saving_database())
+        code, database = run_main(ok_then_bug, database=saving_database())
 
         kwargs = database.complete_collection_run.call_args.kwargs
         assert code == 1
@@ -245,7 +222,7 @@ class TestRunThatRaises:
         assert kwargs["metrics"].attempted == 1
         assert kwargs["metrics"].succeeded == 1
         assert kwargs["articles_fetched"] == 1
-        assert created_run(database) == ("gdelt", "live")
+        assert created_run(database) == ("newsdata", "live")
 
     def test_articles_whose_session_did_not_commit_are_not_counted_as_new(self):
         database = saving_database()
@@ -263,7 +240,7 @@ class TestRunThatRaises:
         database.get_session.side_effect = get_session
 
         code, database = run_main(
-            "gdelt", lambda r, n: httpx.Response(200, json=ok_body("gdelt", [article("gdelt")])), database=database
+            lambda r, n: httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE])), database=database
         )
 
         kwargs = database.complete_collection_run.call_args.kwargs
@@ -274,13 +251,13 @@ class TestRunThatRaises:
         assert kwargs["articles_fetched"] == 0
 
 
-def ok_gdelt(request, n):
-    return httpx.Response(200, json=ok_body("gdelt", [article("gdelt")]))
+def ok_newsdata(request, n):
+    return httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE]))
 
 
-def collector_with(database, scraper, respond=ok_gdelt):
-    client, _ = make_client("gdelt", respond)
-    return NewsCollector(database=database, api_client=client, scraper=scraper, source="gdelt")
+def collector_with(database, scraper, respond=ok_newsdata):
+    client, _ = make_client(respond)
+    return NewsCollector(database=database, api_client=client, scraper=scraper)
 
 
 def pending(n):
@@ -298,22 +275,13 @@ class TestRunLifecycle:
         session.get.assert_called_with(CollectionRun, created.id)
         assert database.complete_collection_run.call_args.args[1] is session.get.return_value
 
-    def test_a_run_given_a_start_date_is_a_backfill_whoever_calls(self):
-        """gdelt_backfill.py calls collect_daily_news with a start date, not through collect_news.py."""
-        database = saving_database()
-
-        collector_with(database, MagicMock()).collect_daily_news(
-            start_datetime=datetime(2026, 12, 1), end_datetime=datetime(2026, 12, 2)
-        )
-
-        assert created_run(database) == ("gdelt", "backfill")
-
-    def test_a_run_with_no_start_date_is_live(self):
+    def test_a_newsdata_run_is_live(self):
+        """NewsData reads recent news only; the DOC client's backfill went in #393 (D077)."""
         database = saving_database()
 
         collector_with(database, MagicMock()).collect_daily_news()
 
-        assert created_run(database) == ("gdelt", "live")
+        assert created_run(database) == ("newsdata", "live")
 
 
 class TestScrapePhaseReachesTheRecord:
@@ -333,7 +301,7 @@ class TestScrapePhaseReachesTheRecord:
         assert kwargs["articles_scrape_failed"] == 1
         assert kwargs["status"] == "success"  # a failed scrape records no error
 
-    def test_a_scrape_phase_that_raises_keeps_the_api_counts(self):
+    def test_a_scrape_phase_that_raises_keeps_the_api_counts_and_the_scrapes_committed(self):
         database = saving_database()
         database.get_articles_pending_scrape.return_value = pending(2)
         scraper = MagicMock()
@@ -349,11 +317,12 @@ class TestScrapePhaseReachesTheRecord:
         assert kwargs["status"] == "failed"
         assert kwargs["metrics"].succeeded > 0
         assert kwargs["articles_fetched"] == 1
-        # the session holding the one successful update rolled back, so it is not counted
-        assert kwargs["articles_scraped"] == 0
+        # each scrape commits on its own (D077 §3): the one before the exception stays counted
+        assert kwargs["articles_scraped"] == 1
         assert kwargs["articles_scrape_failed"] == 0
+        assert database.update_article_content.call_count == 1
 
-    def test_scrapes_whose_session_did_not_commit_are_not_counted(self):
+    def test_a_scrape_whose_commit_failed_is_not_counted_and_the_ones_before_it_are(self):
         database = saving_database()
         database.get_articles_pending_scrape.return_value = pending(3)
         scraper = MagicMock()
@@ -361,18 +330,19 @@ class TestScrapePhaseReachesTheRecord:
 
         @contextmanager
         def get_session():
-            # The commit of the session in which articles were scraped fails
-            scrapes_before = scraper.scrape_with_delay.call_count
+            # The commit of the session holding the second article's update fails
+            updates_before = database.update_article_content.call_count
             yield MagicMock()
-            if scraper.scrape_with_delay.call_count > scrapes_before:
+            if updates_before == 1 and database.update_article_content.call_count == 2:
                 raise RuntimeError("commit failed")
 
         database.get_session.side_effect = get_session
 
-        with pytest.raises(RuntimeError):
+        with pytest.raises(RuntimeError, match="commit failed"):
             collector_with(database, scraper).collect_daily_news()
 
         kwargs = database.complete_collection_run.call_args.kwargs
-        assert scraper.scrape_with_delay.call_count == 3
+        # each article's update is its own session (D077 §3): the third is never scraped
+        assert scraper.scrape_with_delay.call_count == 2
         assert kwargs["status"] == "failed"
-        assert kwargs["articles_scraped"] == 0
+        assert kwargs["articles_scraped"] == 1

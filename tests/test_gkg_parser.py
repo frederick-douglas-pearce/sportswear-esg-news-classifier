@@ -11,7 +11,6 @@ import pytest
 
 from src.data_collection.config import Settings
 from src.data_collection.fetch_failures import FetchFailure, FetchResult
-from src.data_collection.gdelt_client import GDELTClient
 from src.data_collection.gkg_parser import (
     FIELD_COUNT,
     GKG_SOURCE,
@@ -429,11 +428,6 @@ def test_random_bytes_never_raise():
 # article_id
 
 
-def test_article_id_matches_the_doc_client():
-    url = "https://www.example.com/news/nike-story?id=7"
-    assert article_id_for_url(url) == GDELTClient()._generate_article_id(url)
-
-
 def test_article_id_is_the_md5_of_the_url():
     # Pinned literally so it survives the DOC client's deletion (#393)
     assert article_id_for_url("https://example.com/a") == "cd69b81ea00cc2798797293cbc92d643"
@@ -651,7 +645,6 @@ def test_article_id_hashes_the_url_exactly_as_given():
     url = "https://Example.com/News/Nike-Story?ID=7"
     assert article_id_for_url(url) == hashlib.md5(url.encode()).hexdigest()
     assert article_id_for_url(url) != article_id_for_url(url.lower())
-    assert article_id_for_url(url) == GDELTClient()._generate_article_id(url)
     [article] = parse(gkg_zip(row(url=url))).articles
     assert article.article_id == hashlib.md5(url.encode()).hexdigest()
 

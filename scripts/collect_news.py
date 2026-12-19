@@ -6,16 +6,13 @@ Usage:
     python scripts/collect_news.py [OPTIONS]
 
 Options:
-    --source SOURCE     'newsdata', 'gdelt' (the DOC API) or 'gdelt_gkg' (GDELT's bulk GKG
-                        files, #392) (default: newsdata)
+    --source SOURCE     'newsdata' or 'gdelt_gkg' (GDELT's bulk GKG files, #392)
+                        (default: newsdata)
     --dry-run           Don't save to database, just show what would be done
     --max-calls N       Maximum API calls to make (default: 200)
     --scrape-only       Only scrape pending articles, skip API collection
     --scrape-limit N    Maximum articles to scrape (default: 100)
     --with-keywords     Search with brand + keyword combinations (old behavior)
-    --timespan SPAN     gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m)
-    --start-date DATE   gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD)
-    --end-date DATE     gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD)
     --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)
     --verbose, -v       Enable verbose logging
 
@@ -31,18 +28,6 @@ Exit codes:
 Examples:
     # Run full daily collection using NewsData.io (default)
     python scripts/collect_news.py
-
-    # Collect from GDELT (free, no API key needed, 3 months history)
-    python scripts/collect_news.py --source gdelt
-
-    # GDELT with shorter time window (for cron jobs)
-    python scripts/collect_news.py --source gdelt --timespan 6h
-
-    # GDELT historical backfill for specific date range
-    python scripts/collect_news.py --source gdelt --start-date 2025-10-01 --end-date 2025-10-07
-
-    # Test GDELT without saving (dry run)
-    python scripts/collect_news.py --source gdelt --dry-run --max-calls 3
 
     # Use keyword-filtered queries
     python scripts/collect_news.py --with-keywords
@@ -60,7 +45,6 @@ Examples:
 import argparse
 import logging
 import sys
-from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -94,12 +78,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--source",
-        choices=["newsdata", "gdelt", GKG_SOURCE],
+        choices=["newsdata", GKG_SOURCE],
         default="newsdata",
-        help=(
-            "'newsdata' (requires API key), 'gdelt' (the DOC API, free, 3 months history) or "
-            f"'{GKG_SOURCE}' (GDELT's bulk GKG files)"
-        ),
+        help=f"'newsdata' (requires API key) or '{GKG_SOURCE}' (GDELT's bulk GKG files, no key)",
     )
     parser.add_argument(
         "--dry-run",
@@ -135,21 +116,6 @@ def parse_args() -> argparse.Namespace:
         help="Search with brand + keyword combinations (old behavior, default: brand-only)",
     )
     parser.add_argument(
-        "--timespan",
-        type=str,
-        help="gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m). Overrides GDELT_TIMESPAN env var.",
-    )
-    parser.add_argument(
-        "--start-date",
-        type=str,
-        help="gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD). Overrides --timespan.",
-    )
-    parser.add_argument(
-        "--end-date",
-        type=str,
-        help="gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD). Use with --start-date.",
-    )
-    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -165,11 +131,6 @@ def format_fetch_failures(fetch_failures: dict[str, int]) -> str:
         return "0"
     breakdown = ", ".join(f"{cls}={n}" for cls, n in sorted(fetch_failures.items()))
     return f"{total} ({breakdown})"
-
-
-def parse_date(date_str: str) -> datetime:
-    """Parse date string (YYYY-MM-DD) into datetime at start of day."""
-    return datetime.strptime(date_str, "%Y-%m-%d")
 
 
 def report(logger: logging.Logger, stats, unit: str) -> int:
@@ -211,7 +172,7 @@ def main() -> int:
     # Check for API key only when using NewsData.io
     if args.source == "newsdata" and not settings.newsdata_api_key and not args.scrape_only:
         logger.error("NEWSDATA_API_KEY not set. Please set it in .env file.")
-        logger.info("Tip: Use --source gdelt to collect from GDELT (no API key needed)")
+        logger.info(f"Tip: Use --source {GKG_SOURCE} to collect from GDELT (no API key needed)")
         return 1
 
     if args.source == GKG_SOURCE:
@@ -219,9 +180,6 @@ def main() -> int:
             flag
             for flag, given in (
                 ("--max-calls", args.max_calls is not None),
-                ("--timespan", args.timespan is not None),
-                ("--start-date", args.start_date is not None),
-                ("--end-date", args.end_date is not None),
                 ("--with-keywords", args.with_keywords),
             )
             if given
@@ -235,32 +193,6 @@ def main() -> int:
     if args.max_files is not None and args.max_files < 1:
         logger.error("--max-files must be at least 1")
         return 1
-
-    # Parse and validate date range options (gdelt, the DOC API, only)
-    start_datetime = None
-    end_datetime = None
-    timespan = args.timespan
-
-    if args.start_date or args.end_date:
-        if args.source != "gdelt":
-            logger.error("--start-date and --end-date are only supported with --source gdelt")
-            return 1
-        if args.start_date and not args.end_date:
-            # If only start date provided, use end of today
-            start_datetime = parse_date(args.start_date)
-            end_datetime = datetime.now().replace(hour=23, minute=59, second=59)
-            logger.info(f"Using date range: {args.start_date} to now")
-        elif args.end_date and not args.start_date:
-            logger.error("--end-date requires --start-date to be specified")
-            return 1
-        else:
-            start_datetime = parse_date(args.start_date)
-            end_datetime = parse_date(args.end_date).replace(hour=23, minute=59, second=59)
-            logger.info(f"Using date range: {args.start_date} to {args.end_date}")
-
-    if timespan and args.source != "gdelt":
-        logger.warning("--timespan is only supported with --source gdelt, ignoring")
-        timespan = None
 
     try:
         if args.source == GKG_SOURCE and args.scrape_only:
@@ -278,7 +210,7 @@ def main() -> int:
             )
             return report(logger, stats, unit="files")
 
-        collector = NewsCollector(source=args.source)
+        collector = NewsCollector()
 
         brand_only = not args.with_keywords
 
@@ -296,9 +228,6 @@ def main() -> int:
                 scrape_limit=args.scrape_limit,
                 dry_run=args.dry_run,
                 brand_only=brand_only,
-                start_datetime=start_datetime,
-                end_datetime=end_datetime,
-                timespan=timespan,
             )
 
         return report(logger, stats, unit="calls")

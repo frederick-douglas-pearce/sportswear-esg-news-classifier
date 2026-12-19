@@ -1,7 +1,9 @@
 """What one fetch from a news source returned, and why it failed when it did (#387, D072).
 
-A collection client makes one fetch per query. `FetchResult` is what each client's
-`search_news` returns: the parsed articles, or the class of the failure. The collector counts
+A NewsData fetch is one query and a bulk GDELT fetch is one GKG file. `NewsDataClient.search_news`
+and `gkg_parser.parse_gkg_file` return a `FetchResult`: the parsed articles, or the class of the
+failure. `GkgFeed.download` returns a `Download`: the file's bytes, or a `FetchResult` in its
+`failure`. The collector counts
 failures by class in the run's stats, and a run in which every fetch failed records an error,
 so it exits 2 and its `collection_runs` row is not `success`.
 
@@ -9,7 +11,7 @@ The classes are what a client can observe from its HTTP exchange:
 
 - `rate_limited`: HTTP 429.
 - `http_error`: any other non-success status, and a NewsData 200 whose JSON body reports an
-  error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse`.
+  error (`status` other than `success`).
 - `transport`: the request did not complete (timeout, connection refused or dropped).
 - `parse`: the body could not be read as the expected shape, or every item in it failed to parse.
 - `checksum`: a bulk GKG file whose md5 is not the one GDELT lists for it (#390, D074).
@@ -24,9 +26,9 @@ A collection run records one source's fetches (#391, D075): `SourceRunMetrics.re
 `FetchResult` into the run's counts, which `collection_runs` stores beside the run's `source` and
 `run_mode`. `SOURCE_UNITS` is the run-source vocabulary and each source's fetch unit. A run's
 source names the fetch path, and the caller creating the run passes it: `collect_daily_news`
-writes `NewsCollector.source`, which is the fetch path for both call sources, and a run on the
-bulk path passes `gdelt_gkg` whatever its CLI flag (#392). It is a different field from an
-article's provenance (D074 §2), though the bulk path spells both `GKG_SOURCE`.
+writes `NewsCollector.source` (`newsdata`), and a run on the bulk path passes `gdelt_gkg` (#392).
+It is a different field from an article's provenance (D074 §2), though the bulk path spells both
+`GKG_SOURCE`.
 """
 
 from __future__ import annotations
@@ -48,8 +50,9 @@ logger = logging.getLogger(__name__)
 # (gkg_parser re-exports it)
 GKG_SOURCE = "gdelt_gkg"
 
-# Each run source and what one of its fetches is: `newsdata` and `gdelt` (the DOC API) make
-# calls, `gdelt_gkg` reads files (D075 §3)
+# Each run source and what one of its fetches is: `newsdata` makes calls, `gdelt_gkg` reads files
+# (D075 §3). `gdelt` is the DOC API, deleted in #393 (D077): kept because stored collection_runs
+# rows name it; no collector writes it now, though create_collection_run still accepts it
 SOURCE_UNITS: dict[str, str] = {
     "newsdata": "call",
     "gdelt": "call",
