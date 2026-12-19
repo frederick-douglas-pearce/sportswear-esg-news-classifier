@@ -73,21 +73,30 @@ install_collect() {
     fi
 }
 
-# Crontab lines that run the GDELT script but are not exactly $SCRAPE_ENTRY (another schedule,
-# such as the DOC API's 4x-daily job before #393, or a prefix on the job line); empty when none
-other_scrape_lines() {
-    crontab -l 2>/dev/null | grep -F "$SCRAPE_SCRIPT" | grep -vxF "$SCRAPE_ENTRY"
+# The crontab's live lines that run the GDELT script (comment lines excluded, as cron excludes
+# them); empty when none. The job is installed as install-scrape writes it only when this is
+# exactly $SCRAPE_ENTRY: one line, the current schedule, nothing prefixed (#393)
+scrape_lines() {
+    crontab -l 2>/dev/null | grep -F "$SCRAPE_SCRIPT" | grep -v '^[[:space:]]*#'
+}
+
+# Print lines indented under a status label
+indented() {
+    sed 's/^/            /'
 }
 
 install_scrape() {
-    local others
-    others="$(other_scrape_lines)"
-    if [ -z "$others" ] && crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
+    local lines
+    lines="$(scrape_lines)"
+    if [ "$lines" = "$SCRAPE_ENTRY" ]; then
         echo "GDELT job already installed."
         return
     fi
-    if [ -n "$others" ]; then
-        echo "Replacing the installed GDELT job: $others"
+    if [ -n "$lines" ]; then
+        # Another schedule (the DOC API's 4x-daily job before #393), a duplicate, or a prefix on
+        # the job line: remove every line naming the script, then install the entry
+        echo "Replacing the installed GDELT job:"
+        echo "$lines" | indented
         remove_scrape
     fi
     (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
@@ -310,12 +319,13 @@ case "$1" in
         else
             echo "Collection: NOT INSTALLED"
         fi
-        SCRAPE_OTHERS="$(other_scrape_lines)"
-        if [ -n "$SCRAPE_OTHERS" ]; then
-            echo "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: $SCRAPE_OTHERS"
-            echo "            run ./scripts/setup_cron.sh install-scrape to replace it"
-        elif crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
+        SCRAPE_LINES="$(scrape_lines)"
+        if [ "$SCRAPE_LINES" = "$SCRAPE_ENTRY" ]; then
             echo "GDELT:      ACTIVE (hourly at :30)"
+        elif [ -n "$SCRAPE_LINES" ]; then
+            echo "GDELT:      NOT AS INSTALL-SCRAPE WRITES IT:"
+            echo "$SCRAPE_LINES" | indented
+            echo "            run ./scripts/setup_cron.sh install-scrape to replace it"
         else
             echo "GDELT:      NOT INSTALLED"
         fi

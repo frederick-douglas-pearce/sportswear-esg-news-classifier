@@ -5339,7 +5339,11 @@ owner decided on 2026-12-15 to delete the DOC client.
    in the wrapper's own environment (not the project's dotenv file) overrides 3000; a value that is
    not a positive whole number of seconds is refused, logged, and exits 2. `setup_cron.sh` schedules it
    hourly at minute 30, replacing an installed entry with another schedule, and `status` reports the
-   line installed. On a host that stays awake a scheduled run ends before the next starts, so the
+   line installed. *Amended 2026-12-19 (PR #413 round-3 scope ruling, owner):* the job counts as
+   installed only when the crontab's live lines naming `cron_scrape.sh` (comment lines excluded) are
+   exactly the current entry; any other live line (another schedule, a duplicate, a prefix on the job
+   line) is reported by `status` and replaced by `install-scrape`, which removes every line naming the
+   script, a comment line included (accepted residual: `remove-scrape` did so before #393). On a host that stays awake a scheduled run ends before the next starts, so the
    previous scheduled run's lock does not refuse it. Two exceptions, accepted: timeout's timer does
    not advance while the host is suspended, so a run that spans a suspend can outlive the next start;
    and a manual live run has no wall clock. Either can hold the live lock, and the next scheduled run

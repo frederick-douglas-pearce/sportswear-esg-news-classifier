@@ -210,7 +210,8 @@ def test_install_scrape_replaces_an_old_entry_kept_beside_the_current_one(tmp_pa
 
 
 def test_install_scrape_keeps_a_wall_clock_line_of_its_own(tmp_path):
-    """The documented override (D077): its own line above the job line, which install-scrape leaves."""
+    """The override D077 names, placed as docs/COLLECTION.md and the cron_scrape.sh header say: its
+    own line above the job line, which install-scrape leaves."""
     script = scrape_script(tmp_path)
     existing = f"GDELT_WALL_CLOCK_SECONDS=1800\n0 3,9,15,21 * * * {script}\n"
     out, crontab = run_setup(tmp_path, "install-scrape", crontab=existing)
@@ -223,22 +224,67 @@ def test_install_scrape_keeps_a_wall_clock_line_of_its_own(tmp_path):
     assert "GDELT:      ACTIVE (hourly at :30)" in status.splitlines()
 
 
+def test_install_scrape_leaves_a_commented_out_line_and_adds_the_entry(tmp_path):
+    """Cron ignores a comment line, so it is no installed job; with no live line it is kept."""
+    script = scrape_script(tmp_path)
+    commented = f"#0 3,9,15,21 * * * {script}\n"
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=commented)
+
+    lines = crontab.splitlines()
+    assert "Replacing" not in out
+    assert f"#0 3,9,15,21 * * * {script}" in lines
+    assert f"30 * * * * {script}" in lines
+
+
+def test_install_scrape_leaves_one_entry_where_there_were_two(tmp_path):
+    script = scrape_script(tmp_path)
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=f"30 * * * * {script}\n30 * * * * {script}\n")
+
+    assert "Replacing the installed GDELT job:" in out
+    assert [line for line in crontab.splitlines() if "cron_scrape.sh" in line] == [f"30 * * * * {script}"]
+
+
+def test_install_scrape_replaces_a_prefix_on_the_job_line(tmp_path):
+    """The form the docs warn against: install-scrape writes the plain entry and the prefix is gone."""
+    script = scrape_script(tmp_path)
+    prefixed = f"30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}\n"
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=prefixed)
+
+    assert "Replacing the installed GDELT job:" in out
+    assert [line for line in crontab.splitlines() if "cron_scrape.sh" in line] == [f"30 * * * * {script}"]
+    assert "GDELT_WALL_CLOCK_SECONDS" not in crontab
+
+
+NOT_AS_WRITTEN = "GDELT:      NOT AS INSTALL-SCRAPE WRITES IT:"
+INDENT = "            "
+
+
 @pytest.mark.parametrize(
     "entry, expected",
     [
-        ("30 * * * * {script}", "GDELT:      ACTIVE (hourly at :30)"),
-        ("0 3,9,15,21 * * * {script}", "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: 0 3,9,15,21 * * * {script}"),
+        ("30 * * * * {script}", ["GDELT:      ACTIVE (hourly at :30)"]),
+        ("#0 3,9,15,21 * * * {script}\n30 * * * * {script}", ["GDELT:      ACTIVE (hourly at :30)"]),
+        ("#0 3,9,15,21 * * * {script}", ["GDELT:      NOT INSTALLED"]),
+        ("0 3,9,15,21 * * * {script}", [NOT_AS_WRITTEN, INDENT + "0 3,9,15,21 * * * {script}"]),
         (
             "30 * * * * {script}\n0 3,9,15,21 * * * {script}",
-            "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: 0 3,9,15,21 * * * {script}",
+            [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}", INDENT + "0 3,9,15,21 * * * {script}"],
         ),
-        (None, "GDELT:      NOT INSTALLED"),
+        ("30 * * * * {script}\n30 * * * * {script}", [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}"]),
+        (
+            "30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}",
+            [NOT_AS_WRITTEN, INDENT + "30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}"],
+        ),
+        (None, ["GDELT:      NOT INSTALLED"]),
     ],
-    ids=["current", "old-schedule", "current-beside-old", "absent"],
+    ids=["current", "current-beside-comment", "comment-only", "old-schedule", "current-beside-old",
+         "duplicate", "prefix-on-job-line", "absent"],
 )
 def test_status_reports_the_installed_gdelt_schedule(tmp_path, entry, expected):
     script = scrape_script(tmp_path)
     crontab = entry.format(script=script) + "\n" if entry else None
     out, _ = run_setup(tmp_path, "status", crontab=crontab)
 
-    assert expected.format(script=script) in out.splitlines()
+    lines = out.splitlines()
+    first = lines.index(expected[0].format(script=script))
+    assert lines[first:first + len(expected)] == [line.format(script=script) for line in expected]

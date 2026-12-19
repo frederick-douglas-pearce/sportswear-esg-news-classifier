@@ -186,9 +186,10 @@ or an interrupted manual run (Ctrl-C)
 (#396 chooses its rule). Two scrape phases can overlap (a run refused the live lock still scrapes);
 an article's scrape result is written only while it is still `pending`, so the first committed write
 wins. The log's finish line names exit 124 (the wall clock) and 137 (SIGKILL: the backstop, or out
-of memory). Moving from the DOC API's job: `./scripts/setup_cron.sh install-scrape` replaces an
-installed entry with another schedule, and `status` shows the line installed (until then the old
-entry runs the bulk path at the old times).
+of memory). Moving from the DOC API's job: `./scripts/setup_cron.sh install-scrape` replaces any
+live crontab line naming the script that is not exactly the entry (another schedule, a duplicate, a
+prefix on the job line; comment lines are not counted, but a replacement removes them too), and
+`status` lists such lines (until then the old entry runs the bulk path at the old times).
 
 ## Scrape-Only Mode
 
