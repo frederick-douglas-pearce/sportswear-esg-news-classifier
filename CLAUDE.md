@@ -414,7 +414,7 @@ Core tests: test_api_client, test_gkg_parser, test_gkg_feed, test_gkg_collector,
 ```
 # Data Collection
 NEWSDATA_API_KEY, DATABASE_URL, MAX_API_CALLS_PER_DAY=200, SCRAPE_DELAY_SECONDS=2
-GDELT_WALL_CLOCK_SECONDS=3000  # read by cron_scrape.sh from its own environment (the crontab line), not from the project's dotenv file: the bulk cron run's wall clock (#393, D077)
+GDELT_WALL_CLOCK_SECONDS=3000  # read by cron_scrape.sh from its own environment, not from the project's dotenv file: its own crontab line above the job line, never a prefix on the job line (install-scrape replaces that); the bulk cron run's wall clock (#393, D077)
 GKG_MAX_UNCOMPRESSED_BYTES=67108864  # largest unzipped GKG file the bulk parser reads (#390)
 GKG_MAX_FILES_PER_RUN=48, GKG_STALE_AFTER_MINUTES=90, GKG_CATCHUP_MAX_DAYS=3  # bulk GDELT run bound (retries at most a quarter, at least one), stale-feed limit, live window in days, 1 to 30 (#392, D076; to be measured in operation, #410)
 

@@ -1,8 +1,9 @@
 """What one fetch from a news source returned, and why it failed when it did (#387, D072).
 
-A NewsData fetch is one query and a bulk GDELT fetch is one GKG file. `FetchResult` is what
-`NewsDataClient.search_news`, `gkg_parser.parse_gkg_file` and `GkgFeed.download` return: the parsed
-articles, or the class of the failure. The collector counts
+A NewsData fetch is one query and a bulk GDELT fetch is one GKG file. `NewsDataClient.search_news`
+and `gkg_parser.parse_gkg_file` return a `FetchResult`: the parsed articles, or the class of the
+failure. `GkgFeed.download` returns a `Download`: the file's bytes, or a `FetchResult` in its
+`failure`. The collector counts
 failures by class in the run's stats, and a run in which every fetch failed records an error,
 so it exits 2 and its `collection_runs` row is not `success`.
 

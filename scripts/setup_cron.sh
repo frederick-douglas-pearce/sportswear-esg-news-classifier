@@ -73,14 +73,21 @@ install_collect() {
     fi
 }
 
+# Crontab lines that run the GDELT script but are not exactly $SCRAPE_ENTRY (another schedule,
+# such as the DOC API's 4x-daily job before #393, or a prefix on the job line); empty when none
+other_scrape_lines() {
+    crontab -l 2>/dev/null | grep -F "$SCRAPE_SCRIPT" | grep -vxF "$SCRAPE_ENTRY"
+}
+
 install_scrape() {
-    if crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
+    local others
+    others="$(other_scrape_lines)"
+    if [ -z "$others" ] && crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
         echo "GDELT job already installed."
         return
     fi
-    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-        # An entry with another schedule (the DOC API's 4x-daily job before #393): replace it
-        echo "Replacing the installed GDELT job: $(crontab -l | grep "$SCRAPE_SCRIPT")"
+    if [ -n "$others" ]; then
+        echo "Replacing the installed GDELT job: $others"
         remove_scrape
     fi
     (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
@@ -97,8 +104,8 @@ remove_collect() {
 }
 
 remove_scrape() {
-    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-        crontab -l | grep -v "$SCRAPE_SCRIPT" | grep -v "ESG News GDELT" | grep -v "ESG News Scraper" | crontab -
+    if crontab -l 2>/dev/null | grep -qF "$SCRAPE_SCRIPT"; then
+        crontab -l | grep -vF "$SCRAPE_SCRIPT" | grep -v "ESG News GDELT" | grep -v "ESG News Scraper" | crontab -
         echo "✓ GDELT job removed."
     else
         echo "No GDELT job found."
@@ -303,11 +310,12 @@ case "$1" in
         else
             echo "Collection: NOT INSTALLED"
         fi
-        if crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
-            echo "GDELT:      ACTIVE (hourly at :30)"
-        elif crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-            echo "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: $(crontab -l | grep "$SCRAPE_SCRIPT")"
+        SCRAPE_OTHERS="$(other_scrape_lines)"
+        if [ -n "$SCRAPE_OTHERS" ]; then
+            echo "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: $SCRAPE_OTHERS"
             echo "            run ./scripts/setup_cron.sh install-scrape to replace it"
+        elif crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
+            echo "GDELT:      ACTIVE (hourly at :30)"
         else
             echo "GDELT:      NOT INSTALLED"
         fi
@@ -343,7 +351,7 @@ case "$1" in
         fi
         echo ""
         echo "Current crontab:"
-        crontab -l 2>/dev/null | grep -E "(ESG|cron_|backup_)" || echo "(no ESG jobs)"
+        crontab -l 2>/dev/null | grep -E "(ESG|cron_|backup_|^GDELT_)" || echo "(no ESG jobs)"
         ;;
     *)
         echo "ESG News Collector - Cron Setup"

@@ -5,7 +5,9 @@
 #
 # Schedule: hourly at minute 30 (scripts/setup_cron.sh), about 4 files per run.
 # Wall clock: the run is sent SIGTERM after GDELT_WALL_CLOCK_SECONDS (default 3000, 50 minutes;
-# read from this script's environment, e.g. the crontab line, not from the project's dotenv file)
+# read from this script's environment, not from the project's dotenv file: set it on its own line
+# in the crontab above the job line, e.g. GDELT_WALL_CLOCK_SECONDS=1800, which setup_cron.sh leaves
+# alone; not as a prefix on the job line, which install-scrape replaces)
 # and SIGKILL 60 seconds later if it has not exited. On a host that stays awake a scheduled run
 # therefore ends before the next starts; timeout's timer does not advance while the host is
 # suspended, so a run that spans a suspend can outlive the next start (D077). A run stopped that

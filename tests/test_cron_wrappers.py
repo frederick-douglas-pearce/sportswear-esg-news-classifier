@@ -199,14 +199,42 @@ def test_install_scrape_leaves_the_current_entry_alone(tmp_path):
     assert second == first
 
 
+def test_install_scrape_replaces_an_old_entry_kept_beside_the_current_one(tmp_path):
+    """A hand edit can leave both; the old one would keep running at its old times."""
+    script = scrape_script(tmp_path)
+    both = f"30 * * * * {script}\n0 3,9,15,21 * * * {script}\n"
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=both)
+
+    assert "Replacing the installed GDELT job" in out
+    assert [line for line in crontab.splitlines() if "cron_scrape.sh" in line] == [f"30 * * * * {script}"]
+
+
+def test_install_scrape_keeps_a_wall_clock_line_of_its_own(tmp_path):
+    """The documented override (D077): its own line above the job line, which install-scrape leaves."""
+    script = scrape_script(tmp_path)
+    existing = f"GDELT_WALL_CLOCK_SECONDS=1800\n0 3,9,15,21 * * * {script}\n"
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=existing)
+
+    lines = crontab.splitlines()
+    assert lines[0] == "GDELT_WALL_CLOCK_SECONDS=1800"
+    assert lines.index(f"30 * * * * {script}") > 0
+    status, _ = run_setup(tmp_path, "status")
+    assert "GDELT_WALL_CLOCK_SECONDS=1800" in status.splitlines()
+    assert "GDELT:      ACTIVE (hourly at :30)" in status.splitlines()
+
+
 @pytest.mark.parametrize(
     "entry, expected",
     [
         ("30 * * * * {script}", "GDELT:      ACTIVE (hourly at :30)"),
         ("0 3,9,15,21 * * * {script}", "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: 0 3,9,15,21 * * * {script}"),
+        (
+            "30 * * * * {script}\n0 3,9,15,21 * * * {script}",
+            "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: 0 3,9,15,21 * * * {script}",
+        ),
         (None, "GDELT:      NOT INSTALLED"),
     ],
-    ids=["current", "old-schedule", "absent"],
+    ids=["current", "old-schedule", "current-beside-old", "absent"],
 )
 def test_status_reports_the_installed_gdelt_schedule(tmp_path, entry, expected):
     script = scrape_script(tmp_path)
