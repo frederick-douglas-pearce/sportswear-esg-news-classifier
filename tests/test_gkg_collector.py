@@ -348,12 +348,34 @@ def test_errors_and_logs_name_the_source_unit():
 # CLI
 
 
-def run_cli(*argv, stats=None):
+class LiveCall(BaseException):
+    """A CLI test reached a real collector, scraper or database.
+
+    A BaseException, so collect_news.main()'s `except Exception` cannot turn it into exit 1 and
+    let a refusal test pass: a leak fails the test instead of running a live collection against
+    whatever database the environment names.
+    """
+
+
+def _no_live(name):
+    def refuse(*args, **kwargs):
+        raise LiveCall(f"collect_news.{name} was called from a CLI test")
+
+    return refuse
+
+
+def run_cli(*argv, stats=None, scrape=None):
+    """collect_news.main() with every live path stubbed: GkgCollector by a mock; NewsCollector,
+    scrape_pending (unless `scrape` is given), ArticleScraper and db by stubs that raise LiveCall."""
     collector = MagicMock()
     collector.collect.return_value = stats or CollectionStats()
     with (
         patch.object(sys, "argv", ["collect_news.py", *argv]),
         patch.object(collect_news, "GkgCollector", lambda: collector),
+        patch.object(collect_news, "NewsCollector", _no_live("NewsCollector")),
+        patch.object(collect_news, "scrape_pending", scrape if scrape is not None else _no_live("scrape_pending")),
+        patch.object(collect_news, "ArticleScraper", MagicMock),
+        patch.object(collect_news, "db", MagicMock(side_effect=_no_live("db"), **{"get_session.side_effect": _no_live("db")})),
         patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key="", max_api_calls_per_day=200)),
     ):
         return collect_news.main(), collector
@@ -397,15 +419,15 @@ def test_max_files_is_refused_with_scrape_only():
 
 
 def test_scrape_only_with_the_bulk_source_scrapes_without_an_api_client():
-    stats = CollectionStats()
-    with (
-        patch.object(collect_news, "scrape_pending", return_value=stats) as scrape,
-        patch.object(collect_news, "NewsCollector", side_effect=AssertionError("built an API client")),
-        patch.object(collect_news, "ArticleScraper", MagicMock),
-    ):
-        code, collector = run_cli("--source", GKG_SOURCE, "--scrape-only", "--scrape-limit", "7")
+    scrape = MagicMock(return_value=CollectionStats())
+    code, collector = run_cli("--source", GKG_SOURCE, "--scrape-only", "--scrape-limit", "7", scrape=scrape)
     assert code == 0 and not collector.collect.called
     assert scrape.call_args.kwargs == {"limit": 7, "dry_run": False}
+
+
+def test_a_cli_test_that_reaches_a_live_collector_fails_loudly():
+    with pytest.raises(LiveCall, match="NewsCollector"):
+        run_cli("--source", "gdelt")
 
 
 # The catch-up ceiling's bound and the other run settings (D076 amendment §2)
