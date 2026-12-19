@@ -5297,7 +5297,8 @@ sources, and to keep every hardening item in #411.
   Nothing bounds the request phase as a whole, so a stalled request holds the file's transaction,
   its claim and the live lock until it ends. Accepted residual (owner, PR #411 rounds 4 and 5); a
   run-level wall clock around the bulk cron command is #393's. *Amended 2026-12-19 by D077:* the
-  cron's wall clock bounds it (3000 s, then SIGKILL); a manual run has no bound.
+  cron's wall clock bounds it (SIGTERM at 3000 s, SIGKILL 60 s later, on a host that stays
+  awake); a manual run has no bound.
 - **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
   complete before the run. Accepted residual: a day whose completing run ends before judging it
   is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even
@@ -5331,32 +5332,49 @@ the DOC API. D076 amendment §4 left a residual: nothing bounds a bulk run's req
 trickling bytes can hold a file's transaction, its claim and the live advisory lock indefinitely. The
 owner decided on 2026-12-15 to delete the DOC client.
 
-**Decision (proposed).**
+**Decision.**
 1. `scripts/cron_scrape.sh` runs `collect_news.py --source gdelt_gkg --scrape-limit 50` under
    `timeout --kill-after=60 3000` (no `--foreground`, so the whole process group is signaled), with
-   `--frozen --no-sync` kept (#51). `setup_cron.sh` schedules it hourly at minute 30, so a run ends
-   before the next starts and the live lock never refuses a scheduled run.
-2. A run killed at the wall clock is not recorded by the process: SIGTERM's default action ends it,
+   `--frozen --no-sync` kept (#51): SIGTERM at 3000 s, SIGKILL 60 s later. `GDELT_WALL_CLOCK_SECONDS`
+   in the wrapper's own environment (not the project's dotenv file) overrides 3000; a value that is
+   not a positive whole number of seconds is refused, logged, and exits 2. `setup_cron.sh` schedules it
+   hourly at minute 30, replacing an installed entry with another schedule, and `status` reports the
+   line installed. On a host that stays awake a scheduled run ends before the next starts, so the
+   previous scheduled run's lock does not refuse it. Two exceptions, accepted: timeout's timer does
+   not advance while the host is suspended, so a run that spans a suspend can outlive the next start;
+   and a manual live run has no wall clock. Either can hold the live lock, and the next scheduled run
+   then records the held lock, exits 2, and still runs its scrape phase (the lock covers file reading
+   only, D076). Declined: a watchdog in the wrapper counting wall time across a suspend (scope ruling
+   on PR #413: a second kill path in shell, for a residual #396 can tolerate).
+2. A run stopped at the wall clock is not recorded by the process: SIGTERM's default action ends it,
    its connection closes, the in-flight file's transaction and claim roll back, and the live lock is
-   released. Its `collection_runs` row stays `running` with its source and mode (D075 §4). A live
-   `gdelt_gkg` row still `running` after the next scheduled run was killed; #396 reads it that way
+   released. Its `collection_runs` row stays `running` with its source and mode (D075 §4). A
+   `running` row is inferred stopped, not known to be: one that outlives the next scheduled run may be
+   a run that spanned a suspend, a manual run, or a run stopped by the wall clock, an out-of-memory
+   kill or a host restart, and a later run that completed does not show the earlier one stopped
+   (the lock does not cover the scrape phase). #396 chooses its own age rule with those in mind
    (D075 Consequences). Declined: a Python SIGTERM handler (a database wait defers it, it needs a
    one-shot guard and depends on uv's signal handling) and a sweep by the next run (a second writer to
-   D075's record).
+   D075's record). Deferred to #396: a marker of what started a run (cron or a person), which needs a
+   migration.
 3. `scrape_pending` commits each article's update in its own transaction, so a kill loses at most one
-   scrape and no scrape holds row locks across the phase.
+   scrape and no scrape holds row locks across the phase. The pending list is not claimed, so two
+   scrape phases running at once can both scrape an article; `update_article_content` is one UPDATE
+   whose WHERE clause requires `scrape_status = 'pending'`, so the first committed write wins and a
+   later one writes nothing, is counted as neither scraped nor failed, and is logged. A failed first
+   write that wins over a later successful scrape leaves the article unlabelable, as if only one run
+   had scraped it. Deferred: a row claim (`FOR UPDATE SKIP LOCKED` or a `scraping` state); after the
+   conditional write only a duplicate fetch remains.
 4. The DOC client is deleted (`gdelt_client.py`, `gdelt_backfill.py`, `GDELT_TIMESPAN`,
    `GDELT_MAX_RECORDS`, `--timespan`/`--start-date`/`--end-date`); `--source gdelt` is refused, not
-   aliased. `NewsCollector` loses its GDELT-only parameters and `run_mode_for`: a NewsData run is
-   always `live`. `SOURCE_UNITS` keeps `gdelt` for historic rows.
+   aliased. `NewsCollector` loses its GDELT-only parameters, and `collector.run_mode_for` is deleted:
+   a NewsData run is always `live`. `SOURCE_UNITS` keeps `gdelt` for historic rows.
 5. **Wrapper test.** `tests/test_cron_wrappers.py` runs each cron wrapper from a temporary project
    tree with a stub `~/.local/bin/uv` and cron's minimal environment, and checks the exit code each
-   returns and logs (#403), the GDELT command, and exit 124 at a shortened wall clock
-   (`GDELT_WALL_CLOCK_SECONDS`).
+   returns and logs (#403), the GDELT command, exit 124 at a shortened wall clock, the 137 wording
+   and the refused wall-clock values; and runs `setup_cron.sh` with a stub `crontab`. Process-group
+   delivery and the 60 s backstop are pinned as text only (a timing test was declined at the scope
+   ruling).
 
-**Consequences.** #396 reads a live `gdelt_gkg` row still `running` after the next scheduled run as
-stopped, by that rule rather than a copied number. A manual `--source gdelt_gkg` run has no wall
-clock. The NewsData cron has none either, so #396 has no such bound for `newsdata` rows. Two
-scrape phases running at once can still scrape the same pending article twice (no row is claimed);
-with per-article commits neither holds the other's row locks for long. The digest methods footer's
-"brand-name queries" wording is #395's.
+**Consequences.** The NewsData cron has no wall clock, so #396 has no such bound for `newsdata` rows.
+The digest methods footer's "brand-name queries" wording is #395's.

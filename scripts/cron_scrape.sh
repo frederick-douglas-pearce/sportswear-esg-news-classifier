@@ -4,10 +4,13 @@
 # oldest first, then scrapes pending articles. Free, no API key.
 #
 # Schedule: hourly at minute 30 (scripts/setup_cron.sh), about 4 files per run.
-# Wall clock: the run is stopped after GDELT_WALL_CLOCK_SECONDS (default 3000, 50 minutes) with
-# SIGTERM, and killed 60 seconds later if it has not exited, so it ends before the next run
-# starts. A run stopped that way rolls back the file it was reading and releases the live lock;
-# its collection_runs row stays `running` (D077).
+# Wall clock: the run is sent SIGTERM after GDELT_WALL_CLOCK_SECONDS (default 3000, 50 minutes;
+# read from this script's environment, e.g. the crontab line, not from the project's dotenv file)
+# and SIGKILL 60 seconds later if it has not exited. On a host that stays awake a scheduled run
+# therefore ends before the next starts; timeout's timer does not advance while the host is
+# suspended, so a run that spans a suspend can outlive the next start (D077). A run stopped that
+# way rolls back the file it was reading and releases the live lock; its collection_runs row
+# stays `running` (D077).
 
 set -e
 
@@ -25,6 +28,11 @@ mkdir -p "$PROJECT_DIR/logs"
 LOG_FILE="$PROJECT_DIR/logs/gdelt_$(date +%Y%m%d).log"
 
 WALL_CLOCK_SECONDS="${GDELT_WALL_CLOCK_SECONDS:-3000}"
+# Whole seconds only: timeout reads 0 as no limit, a suffix as another unit, and refuses the rest
+if ! [[ "$WALL_CLOCK_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+    echo "GDELT collection not started: $(date), GDELT_WALL_CLOCK_SECONDS='$WALL_CLOCK_SECONDS' is not a positive whole number of seconds" >> "$LOG_FILE"
+    exit 2
+fi
 
 echo "========================================" >> "$LOG_FILE"
 echo "GDELT collection started: $(date)" >> "$LOG_FILE"

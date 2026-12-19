@@ -483,7 +483,7 @@ class TestScrapePendingArticles:
         mock_db.get_articles_pending_scrape.return_value = [
             MagicMock(article_id=f"a{i}", url=f"http://example.com/{i}", brands_mentioned=["Nike"]) for i in range(2)
         ]
-        mock_db.update_article_content.side_effect = lambda session, article_id, *a: events.append(("update", session))
+        mock_db.update_article_content.side_effect = lambda session, article_id, *a: events.append(("update", session)) or True
         mock_scraper = MagicMock()
         mock_scraper.scrape_with_delay.side_effect = lambda *a: events.append(("scrape", None)) or ScrapeResult(
             success=True, content="Nike text", status="success"
@@ -499,6 +499,30 @@ class TestScrapePendingArticles:
             ("scrape", None), ("open", second), ("update", second), ("commit", second),
         ]
         assert stats.articles_scraped == 2
+
+    @pytest.mark.parametrize(
+        "result",
+        [
+            ScrapeResult(success=True, content="Nike text", status="success"),
+            ScrapeResult(success=False, status="failed", error="Content too short or empty"),
+        ],
+        ids=["success", "failed"],
+    )
+    def test_a_write_that_found_the_row_no_longer_pending_is_counted_as_neither(self, result):
+        """#393, D077: another scrape phase stored this article first; its result is kept."""
+        mock_db = MagicMock()
+        mock_db.get_articles_pending_scrape.return_value = [
+            MagicMock(article_id="a1", url="http://example.com/a", brands_mentioned=["Nike"])
+        ]
+        mock_db.update_article_content.return_value = False
+        mock_scraper = MagicMock()
+        mock_scraper.scrape_with_delay.return_value = result
+        mock_scraper.get_stats.return_value = {}
+
+        stats = NewsCollector(database=mock_db, api_client=MagicMock(), scraper=mock_scraper).scrape_pending_articles(limit=10)
+
+        mock_db.update_article_content.assert_called_once()
+        assert (stats.articles_scraped, stats.articles_scrape_failed) == (0, 0)
 
 
 class TestIsBlockedDomain:

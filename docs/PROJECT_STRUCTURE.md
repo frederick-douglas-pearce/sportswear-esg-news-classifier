@@ -59,10 +59,15 @@ sportswear-esg-news-classifier/
 │   │   ├── __init__.py
 │   │   ├── config.py           # Settings, brands, keywords, API configuration
 │   │   ├── api_client.py       # NewsData.io API wrapper with query generation
+│   │   ├── brand_match.py      # Brand patterns and the scraper's brand test
+│   │   ├── fetch_failures.py   # FetchResult, failure classes, run metrics, source vocabulary
+│   │   ├── gkg_feed.py         # GDELT GKG file list and downloads (#392)
+│   │   ├── gkg_parser.py       # One GKG file to article records (#390)
+│   │   ├── gkg_collector.py    # Bulk GDELT run: each file once, oldest first (#392, D076)
 │   │   ├── scraper.py          # Full article text extraction with language detection
 │   │   ├── database.py         # PostgreSQL operations with SQLAlchemy
 │   │   ├── models.py           # SQLAlchemy models (Article, CollectionRun, labeling tables)
-│   │   └── collector.py        # Orchestrates API collection + scraping phases
+│   │   └── collector.py        # NewsData collection; shared filtering, saving, scraping, run record
 │   ├── labeling/
 │   │   ├── __init__.py
 │   │   ├── config.py           # Labeling settings, prompts, category definitions
@@ -117,10 +122,13 @@ sportswear-esg-news-classifier/
 │       ├── monitoring.py       # Evidently drift detection
 │       ├── reference_data.py   # Reference dataset management
 │       └── alerts.py           # Webhook notifications (Slack/Discord)
-└── tests/                      # 548 tests
+└── tests/
     ├── conftest.py             # Shared pytest fixtures
     ├── test_api_client.py      # NewsData.io client unit tests
-    ├── test_cron_wrappers.py   # Cron wrappers' exit codes and the GDELT job's command
+    ├── test_cron_wrappers.py   # Cron wrappers' exit codes, the GDELT job's command, setup_cron.sh
+    ├── test_gkg_parser.py      # GKG file parsing
+    ├── test_gkg_feed.py        # GKG file list and downloads
+    ├── test_gkg_collector.py   # Bulk GDELT run (test_gkg_collector_db.py: its PostgreSQL tier)
     ├── test_scraper.py         # Scraper and language detection tests
     ├── test_collector.py       # Collector unit tests
     ├── test_database.py        # Database integration tests (requires PostgreSQL)

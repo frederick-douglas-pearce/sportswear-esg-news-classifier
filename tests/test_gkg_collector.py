@@ -364,7 +364,7 @@ def _no_live(name):
     return refuse
 
 
-def run_cli(*argv, stats=None, scrape=None):
+def run_cli(*argv, stats=None, scrape=None, newsdata_api_key=""):
     """collect_news.main() with every live path stubbed: GkgCollector by a mock; NewsCollector,
     scrape_pending (unless `scrape` is given), ArticleScraper and db by stubs that raise LiveCall."""
     collector = MagicMock()
@@ -376,7 +376,7 @@ def run_cli(*argv, stats=None, scrape=None):
         patch.object(collect_news, "scrape_pending", scrape if scrape is not None else _no_live("scrape_pending")),
         patch.object(collect_news, "ArticleScraper", MagicMock),
         patch.object(collect_news, "db", MagicMock(side_effect=_no_live("db"), **{"get_session.side_effect": _no_live("db")})),
-        patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key="", max_api_calls_per_day=200)),
+        patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key=newsdata_api_key, max_api_calls_per_day=200)),
     ):
         return collect_news.main(), collector
 
@@ -420,8 +420,10 @@ def test_the_deleted_doc_source_and_its_flags_are_refused(argv):
 
 
 def test_max_files_is_refused_with_another_source():
-    code, collector = run_cli("--source", "newsdata", "--scrape-only", "--max-files", "3")
-    assert code == 1
+    """With a NewsData key set, nothing but the refusal stops the run: without it, NewsCollector is
+    reached and raises LiveCall."""
+    code, collector = run_cli("--source", "newsdata", "--max-files", "3", newsdata_api_key="test-key")
+    assert code == 1 and not collector.collect.called
 
 
 def test_max_files_must_be_positive():

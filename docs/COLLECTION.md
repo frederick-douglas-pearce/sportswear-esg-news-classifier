@@ -170,15 +170,24 @@ tail -f logs/gdelt_$(date +%Y%m%d).log        # GDELT logs
 | Hourly at :30 | GDELT | Bulk GKG files since the last run (`--source gdelt_gkg`, about 4) + scrape (50 articles), stopped at 50 minutes |
 
 **The GDELT job's wall clock** (#393, D077). `scripts/cron_scrape.sh` runs the bulk path under
-`timeout --kill-after=60 3000` (`GDELT_WALL_CLOCK_SECONDS` overrides 3000), which signals uv and
-Python both, so a run ends before the next hourly one starts. A run stopped that way loses the file
-it was reading (its transaction and `gkg_files` claim roll back with the connection, and the live
-lock is released), keeps every file and scrape it had committed (each scrape commits on its own),
-and its `collection_runs` row stays `running`: a live `gdelt_gkg` row still `running` after the next
-scheduled run was stopped. The log's finish line names exit 124 (the wall clock) and 137 (SIGKILL:
-the backstop, or out of memory). Moving from the DOC API's job: `./scripts/setup_cron.sh
-remove-scrape && ./scripts/setup_cron.sh install-scrape` (until then the old entry runs the bulk
-path at the old times).
+`timeout --kill-after=60 3000`, which signals uv and Python both: SIGTERM at 3000 s, SIGKILL 60 s
+later. `GDELT_WALL_CLOCK_SECONDS` overrides 3000; the wrapper reads it from its own environment (for
+example the crontab line), not from the project's dotenv file, and a value that is not a positive
+whole number of seconds is logged and exits 2. On a host that stays awake a scheduled run ends before
+the next hourly one starts. timeout's timer does not advance while the host is suspended, so a run
+that spans a suspend can outlive the next start, as can a manual live run (no wall clock); either
+can hold the live lock, and the next scheduled run then records the held lock, exits 2, and still
+runs its scrape phase. A run stopped at the wall clock loses the file it was reading (its transaction
+and `gkg_files` claim roll back with the connection, and the live lock is released), keeps every file
+and scrape it had committed (each scrape commits on its own), and its `collection_runs` row stays
+`running`. A `running` row is inferred stopped, not known to be: it may be a run that spanned a
+suspend, a manual run, or a run ended by the wall clock, an out-of-memory kill or a host restart
+(#396 chooses its rule). Two scrape phases can overlap (a run refused the live lock still scrapes);
+an article's scrape result is written only while it is still `pending`, so the first committed write
+wins. The log's finish line names exit 124 (the wall clock) and 137 (SIGKILL: the backstop, or out
+of memory). Moving from the DOC API's job: `./scripts/setup_cron.sh install-scrape` replaces an
+installed entry with another schedule, and `status` shows the line installed (until then the old
+entry runs the bulk path at the old times).
 
 ## Scrape-Only Mode
 
@@ -214,10 +223,10 @@ Each fetch (a NewsData call or a GKG file) either returns articles or fails with
 | `rate_limited` | HTTP 429 |
 | `http_error` | Any other non-success status, and a NewsData 200 whose body reports an error (`status` other than `success`). |
 | `transport` | The request did not complete: timeout, connection refused or dropped |
-| `parse` | The body is not the expected JSON shape, or every item it returned failed to parse |
+| `parse` | NewsData: the body is not the expected JSON shape, or every item it returned failed to parse. GKG file: the zip is refused (unreadable, a member count other than one, an unexpected member name or compression, or a declared unzipped size over `GKG_MAX_UNCOMPRESSED_BYTES`), or every row was unparseable (D074) |
 | `checksum` | Bulk GKG files only: the file's md5 is not the one GDELT lists for it (#390, D074) |
 
-Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
+A NewsData item that cannot be parsed (no URL or title, or a parse error) is dropped and counted as an unparseable article. A GKG row that cannot be built (not 27 fields, or a URL or title that cannot be stored) is counted as unparseable; a row that is not a web article, has no title, or names no tracked brand is left out and counted by reason in `collection_runs.articles_dropped` (D074).
 
 NewsData is called with httpx directly (the `newsdataapi` SDK hid the failure class and slept up to 30 minutes between retries). A NewsData call that fails in transport or with a 5xx is retried once after 30 seconds; a 429 is never retried. `--max-calls` and the run's `api_calls` count calls, not HTTP requests: a retried NewsData call counts once and makes two requests. The run records how many calls were retried and how many of those retries recovered.
 

@@ -221,6 +221,37 @@ class TestUpdateArticleContent:
             assert article.scrape_status == "failed"
             assert article.scrape_error == "Connection timeout"
 
+    @pytest.mark.parametrize(
+        "first, second",
+        [
+            (("Full scraped content here", "success", None), (None, "failed", "HTTP 403")),
+            ((None, "failed", "Connection timeout"), ("Full scraped content here", "success", None)),
+        ],
+        ids=["failure-after-success", "success-after-failure"],
+    )
+    def test_a_second_write_to_a_scraped_row_changes_nothing(self, test_db, sample_article_data, first, second):
+        """#393, D077: two overlapping scrape phases; the first committed write wins."""
+        with test_db.get_session() as session:
+            test_db.upsert_article(session, sample_article_data)
+
+        with test_db.get_session() as session:
+            assert test_db.update_article_content(session, "test_123", *first) is True
+        with test_db.get_session() as session:
+            before = session.query(Article).filter_by(article_id="test_123").first()
+            stored = (before.full_content, before.scrape_status, before.scrape_error, before.labeling_status, before.scraped_at)
+
+        with test_db.get_session() as session:
+            assert test_db.update_article_content(session, "test_123", *second) is False
+
+        with test_db.get_session() as session:
+            after = session.query(Article).filter_by(article_id="test_123").first()
+            assert (after.full_content, after.scrape_status, after.scrape_error, after.labeling_status, after.scraped_at) == stored
+            assert after.scrape_status == first[1]
+
+    def test_an_unknown_article_is_not_written(self, test_db):
+        with test_db.get_session() as session:
+            assert test_db.update_article_content(session, "no_such_article", "text", "success") is False
+
 
 @requires_postgres
 class TestCollectionRun:

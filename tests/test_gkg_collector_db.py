@@ -11,7 +11,7 @@ import logging
 import os
 import sys
 import threading
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -507,7 +507,9 @@ def test_a_scrape_phase_that_raises_keeps_the_scrapes_committed_before_it(databa
     (an exception here; the bulk cron's wall clock in operation) keeps what it had written."""
     with database.get_session() as session:
         for i in range(2):
-            session.add(Article(article_id=f"pending-{i}", title=f"Nike pending {i}", url=f"https://news.example.com/p{i}", scrape_status="pending"))
+            # Distinct created_at: the pending list is ordered by it
+            session.add(Article(article_id=f"pending-{i}", title=f"Nike pending {i}", url=f"https://news.example.com/p{i}",
+                                scrape_status="pending", created_at=datetime(2026, 12, 1, 12, i, tzinfo=timezone.utc)))
     scraper = MagicMock()
     scraper.scrape_with_delay.side_effect = [
         ScrapeResult(success=True, content="Nike opened a plant.", status="success"),

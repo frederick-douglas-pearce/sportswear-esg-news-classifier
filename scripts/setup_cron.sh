@@ -36,7 +36,8 @@ BACKUP_SCHEDULE="0 2 * * *"
 BACKUP_ENTRY="$BACKUP_SCHEDULE $BACKUP_SCRIPT backup"
 BACKUP_COMMENT="# ESG Database Backup - daily with rotation"
 
-# Agent daily labeling: runs at 6:30am (after collection completes)
+# Agent daily labeling: runs at 6:30am, after the 6am NewsData run starts; the hourly GDELT run
+# starts the same minute, and labeling reads only articles whose scrape has committed
 AGENT_LABELING_SCHEDULE="30 6 * * *"
 AGENT_LABELING_ENTRY="$AGENT_LABELING_SCHEDULE $AGENT_SCRIPT daily_labeling"
 AGENT_LABELING_COMMENT="# ESG Agent - daily labeling workflow"
@@ -73,12 +74,17 @@ install_collect() {
 }
 
 install_scrape() {
-    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
+    if crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
         echo "GDELT job already installed."
-    else
-        (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
-        echo "✓ GDELT job installed (hourly at :30)"
+        return
     fi
+    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
+        # An entry with another schedule (the DOC API's 4x-daily job before #393): replace it
+        echo "Replacing the installed GDELT job: $(crontab -l | grep "$SCRAPE_SCRIPT")"
+        remove_scrape
+    fi
+    (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
+    echo "✓ GDELT job installed (hourly at :30)"
 }
 
 remove_collect() {
@@ -297,8 +303,11 @@ case "$1" in
         else
             echo "Collection: NOT INSTALLED"
         fi
-        if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
+        if crontab -l 2>/dev/null | grep -qxF "$SCRAPE_ENTRY"; then
             echo "GDELT:      ACTIVE (hourly at :30)"
+        elif crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
+            echo "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: $(crontab -l | grep "$SCRAPE_SCRIPT")"
+            echo "            run ./scripts/setup_cron.sh install-scrape to replace it"
         else
             echo "GDELT:      NOT INSTALLED"
         fi

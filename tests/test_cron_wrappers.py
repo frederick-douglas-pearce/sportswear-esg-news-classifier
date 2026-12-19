@@ -1,16 +1,17 @@
-"""The collection cron wrappers log the exit code they return (#403) and the GDELT wrapper runs the
-bulk path under a wall clock (#393, D077).
+"""The collection cron wrappers log the exit code they return (#403), the GDELT wrapper runs the
+bulk path under a wall clock, and setup_cron.sh installs it hourly (#393, D077).
 
-Each wrapper is copied into a temporary project tree (it derives PROJECT_DIR from its own
+Each script is copied into a temporary project tree (the wrappers derive PROJECT_DIR from their own
 location, so a copy logs only into that tree) and run with a temporary HOME holding a stub
-``~/.local/bin/uv`` that records its arguments and exits with a chosen code. The environment is
-cron's minimal one, so a dependency on an interactive PATH would fail here. ``timeout`` is the real
-coreutils binary. Nothing reaches the network or a database.
+``~/.local/bin/uv`` that records its arguments and exits with a chosen code, or with a stub
+``crontab`` on PATH that keeps the crontab in a file. The environment is cron's minimal one, so a
+dependency on an interactive PATH would fail here. ``timeout`` is the real coreutils binary.
+Nothing reaches the network, a database, the real crontab or the real logs/.
 """
 
-import os
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
@@ -18,28 +19,46 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WRAPPERS = {"cron_collect.sh": "collection_", "cron_scrape.sh": "gdelt_"}
 
-# Records its arguments, one per line, then sleeps and exits as the environment says
+# Records its arguments, one per line, prints a marker into the wrapper's log, then sleeps and
+# exits as the environment says
 STUB_UV = """#!/bin/bash
 printf '%s\\n' "$@" > "$HOME/uv_args"
+echo "stub uv ran: $STUB_NONCE"
 if [ -n "$STUB_SLEEP" ]; then sleep "$STUB_SLEEP"; fi
 exit "${STUB_EXIT:-0}"
 """
 
+# A crontab kept in $CRONTAB_FILE: `crontab -l` prints it (exit 1 when there is none, as cron's
+# does), `crontab -` replaces it with stdin once stdin has been read whole, as cron's does (a
+# `crontab -l | ... | crontab -` pipeline must not see the file truncated under it)
+STUB_CRONTAB = """#!/bin/bash
+case "$1" in
+    -l) [ -f "$CRONTAB_FILE" ] || exit 1; cat "$CRONTAB_FILE" ;;
+    -) cat > "$CRONTAB_FILE.new" && mv "$CRONTAB_FILE.new" "$CRONTAB_FILE" ;;
+    *) exit 2 ;;
+esac
+"""
 
-def run_wrapper(tmp_path, name, *, exit_code=0, sleep=None, wall_clock=None):
-    """Run a copy of scripts/<name> with the stub uv; its return code, log text and uv's argv."""
+
+def copy_script(tmp_path, name):
     project = tmp_path / "project"
-    (project / "scripts").mkdir(parents=True)
+    (project / "scripts").mkdir(parents=True, exist_ok=True)
     script = project / "scripts" / name
     shutil.copy2(REPO_ROOT / "scripts" / name, script)
+    return script
 
+
+def run_wrapper(tmp_path, name, *, exit_code=0, sleep=None, wall_clock=None):
+    """Run a copy of scripts/<name> with the stub uv: its return code, log text, uv's argv, nonce."""
+    script = copy_script(tmp_path, name)
     home = tmp_path / "home"
     (home / ".local" / "bin").mkdir(parents=True)
     uv = home / ".local" / "bin" / "uv"
     uv.write_text(STUB_UV)
     uv.chmod(0o755)
 
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "STUB_EXIT": str(exit_code)}
+    nonce = uuid.uuid4().hex
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "STUB_EXIT": str(exit_code), "STUB_NONCE": nonce}
     if sleep is not None:
         env["STUB_SLEEP"] = str(sleep)
     if wall_clock is not None:
@@ -47,32 +66,17 @@ def run_wrapper(tmp_path, name, *, exit_code=0, sleep=None, wall_clock=None):
 
     completed = subprocess.run(["/bin/bash", str(script)], env=env, capture_output=True, text=True, timeout=120)
 
-    logs = list((project / "logs").glob(f"{WRAPPERS[name]}*.log"))
+    logs = list((tmp_path / "project" / "logs").glob(f"{WRAPPERS[name]}*.log"))
     assert len(logs) == 1, logs
     args_file = home / "uv_args"
     uv_args = args_file.read_text().splitlines() if args_file.exists() else None
-    return completed.returncode, logs[0].read_text(), uv_args
-
-
-@pytest.fixture
-def real_logs_unchanged():
-    """The real repository's logs/ is the same after the test as before it."""
-
-    def snapshot():
-        logs = REPO_ROOT / "logs"
-        if not logs.exists():
-            return None
-        return {p.name: (p.stat().st_size, p.stat().st_mtime_ns) for p in logs.iterdir()}
-
-    before = snapshot()
-    yield
-    assert snapshot() == before
+    return completed.returncode, logs[0].read_text(), uv_args, nonce
 
 
 @pytest.mark.parametrize("name", sorted(WRAPPERS))
 @pytest.mark.parametrize("code", [0, 2])
-def test_the_wrapper_returns_and_logs_uvs_exit_code(tmp_path, real_logs_unchanged, name, code):
-    returncode, log, _ = run_wrapper(tmp_path, name, exit_code=code)
+def test_the_wrapper_returns_and_logs_uvs_exit_code(tmp_path, name, code):
+    returncode, log, _, _ = run_wrapper(tmp_path, name, exit_code=code)
 
     assert returncode == code
     assert "finished: " in log
@@ -80,33 +84,50 @@ def test_the_wrapper_returns_and_logs_uvs_exit_code(tmp_path, real_logs_unchange
 
 
 @pytest.mark.parametrize("name", sorted(WRAPPERS))
-def test_the_wrapper_runs_uv_frozen_without_sync(tmp_path, real_logs_unchanged, name):
+def test_the_wrapper_runs_uv_frozen_without_sync(tmp_path, name):
     """#51: no network resolution in the cron window."""
-    _, _, uv_args = run_wrapper(tmp_path, name)
+    _, _, uv_args, _ = run_wrapper(tmp_path, name)
 
-    assert uv_args[:4] == ["run", "--frozen", "--no-sync", "python"]
-    assert uv_args[4] == "scripts/collect_news.py"
-
-
-def test_the_gdelt_wrapper_runs_the_bulk_path(tmp_path, real_logs_unchanged):
-    _, _, uv_args = run_wrapper(tmp_path, "cron_scrape.sh")
-
-    flags = uv_args[5:]
-    assert flags[flags.index("--source") + 1] == "gdelt_gkg"
-    assert flags[flags.index("--scrape-limit") + 1] == "50"
-    for doc_flag in ("--timespan", "--start-date", "--end-date", "--max-calls"):
-        assert doc_flag not in flags
+    assert uv_args[:5] == ["run", "--frozen", "--no-sync", "python", "scripts/collect_news.py"]
 
 
-def test_the_gdelt_wrapper_stops_a_run_at_the_wall_clock_and_says_so(tmp_path, real_logs_unchanged):
-    returncode, log, _ = run_wrapper(tmp_path, "cron_scrape.sh", sleep=30, wall_clock=1)
+def test_the_gdelt_wrapper_runs_exactly_the_bulk_path_command(tmp_path):
+    _, _, uv_args, _ = run_wrapper(tmp_path, "cron_scrape.sh")
+
+    assert uv_args == [
+        "run", "--frozen", "--no-sync", "python", "scripts/collect_news.py",
+        "--source", "gdelt_gkg", "--scrape-limit", "50",
+    ]
+
+
+def test_the_gdelt_wrapper_stops_a_run_at_the_wall_clock_and_says_so(tmp_path):
+    returncode, log, _, _ = run_wrapper(tmp_path, "cron_scrape.sh", sleep=30, wall_clock=1)
 
     assert returncode == 124
-    assert "exit code: 124 (stopped at the wall-clock limit, 1s)" in log
+    assert log.rstrip().endswith("exit code: 124 (stopped at the wall-clock limit, 1s)")
+
+
+def test_the_gdelt_wrapper_names_a_sigkill(tmp_path):
+    """timeout passes a child's own status through, so a stub exiting 137 stands in for a SIGKILL."""
+    returncode, log, _, _ = run_wrapper(tmp_path, "cron_scrape.sh", exit_code=137)
+
+    assert returncode == 137
+    assert log.rstrip().endswith("exit code: 137 (SIGKILL: wall-clock backstop or out of memory)")
+
+
+@pytest.mark.parametrize("value", ["abc", "-5", "0", "1s", "50m", "3000 "])
+def test_the_gdelt_wrapper_refuses_a_wall_clock_that_is_not_whole_seconds(tmp_path, value):
+    """0 would disable timeout's limit, a suffix would change the unit, and the rest make timeout fail."""
+    returncode, log, uv_args, _ = run_wrapper(tmp_path, "cron_scrape.sh", wall_clock=value)
+
+    assert returncode == 2
+    assert uv_args is None
+    assert f"GDELT_WALL_CLOCK_SECONDS='{value}' is not a positive whole number of seconds" in log
 
 
 def test_the_gdelt_wrapper_wall_clock_defaults_to_50_minutes_with_a_kill_backstop():
-    """The bound D077 sets: 3000 s, then SIGKILL 60 s later, so a run ends before the next hourly one."""
+    """The bound D077 sets: SIGTERM at 3000 s, SIGKILL 60 s later. A text pin: process-group delivery
+    and the 60 s backstop are not run here (the scope ruling on #413 declined a timing test)."""
     script = (REPO_ROOT / "scripts" / "cron_scrape.sh").read_text()
 
     assert 'WALL_CLOCK_SECONDS="${GDELT_WALL_CLOCK_SECONDS:-3000}"' in script
@@ -114,15 +135,82 @@ def test_the_gdelt_wrapper_wall_clock_defaults_to_50_minutes_with_a_kill_backsto
     assert 'timeout --kill-after=60 "$WALL_CLOCK_SECONDS" \\\n    ~/.local/bin/uv run' in script
 
 
-def test_the_gdelt_job_is_scheduled_hourly_at_half_past():
-    setup = (REPO_ROOT / "scripts" / "setup_cron.sh").read_text()
+def test_the_wrapper_writes_its_log_only_inside_its_copy(tmp_path):
+    """The stub's marker reaches the copy's log and no file under the real logs/."""
+    _, log, _, nonce = run_wrapper(tmp_path, "cron_scrape.sh")
 
-    assert 'SCRAPE_SCHEDULE="30 * * * *"' in setup
+    assert f"stub uv ran: {nonce}" in log
+    real_logs = REPO_ROOT / "logs"
+    if real_logs.exists():
+        for path in real_logs.rglob("*"):
+            if path.is_file():
+                assert nonce not in path.read_text(errors="replace"), path
 
 
-def test_the_wrapper_test_writes_only_inside_its_temporary_directories(tmp_path, real_logs_unchanged):
-    run_wrapper(tmp_path, "cron_scrape.sh")
+def run_setup(tmp_path, *args, crontab=None):
+    """Run a copy of setup_cron.sh with the stub crontab: its stdout and the crontab after."""
+    script = copy_script(tmp_path, "setup_cron.sh")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "crontab"
+    stub.write_text(STUB_CRONTAB)
+    stub.chmod(0o755)
+    crontab_file = tmp_path / "crontab.txt"
+    if crontab is not None:
+        crontab_file.write_text(crontab)
+    env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "HOME": str(tmp_path), "CRONTAB_FILE": str(crontab_file)}
+    completed = subprocess.run(["/bin/bash", str(script), *args], env=env, capture_output=True, text=True, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout, crontab_file.read_text() if crontab_file.exists() else ""
 
-    written = {p.relative_to(tmp_path).parts[0] for p in tmp_path.rglob("*")}
-    assert written == {"project", "home"}
-    assert not (Path(os.environ.get("HOME", "/nonexistent")) / "uv_args").exists()
+
+def scrape_script(tmp_path):
+    return f"{tmp_path}/project/scripts/cron_scrape.sh"
+
+
+def test_install_scrape_installs_the_hourly_entry(tmp_path):
+    _, crontab = run_setup(tmp_path, "install-scrape")
+
+    assert f"30 * * * * {scrape_script(tmp_path)}" in crontab.splitlines()
+
+
+def test_install_scrape_replaces_an_entry_with_another_schedule(tmp_path):
+    """The DOC API's 4x-daily entry, as installed before #393."""
+    old = (
+        "# ESG News GDELT - collect from GDELT + scrape (4x daily)\n"
+        f"0 3,9,15,21 * * * {scrape_script(tmp_path)}\n"
+        "0 2 * * * /elsewhere/backup_db.sh backup\n"
+    )
+    out, crontab = run_setup(tmp_path, "install-scrape", crontab=old)
+
+    lines = crontab.splitlines()
+    assert "Replacing the installed GDELT job" in out
+    assert f"30 * * * * {scrape_script(tmp_path)}" in lines
+    assert [line for line in lines if "cron_scrape.sh" in line] == [f"30 * * * * {scrape_script(tmp_path)}"]
+    assert "(4x daily)" not in crontab
+    assert "0 2 * * * /elsewhere/backup_db.sh backup" in lines
+
+
+def test_install_scrape_leaves_the_current_entry_alone(tmp_path):
+    _, first = run_setup(tmp_path, "install-scrape")
+    out, second = run_setup(tmp_path, "install-scrape")
+
+    assert "already installed" in out
+    assert second == first
+
+
+@pytest.mark.parametrize(
+    "entry, expected",
+    [
+        ("30 * * * * {script}", "GDELT:      ACTIVE (hourly at :30)"),
+        ("0 3,9,15,21 * * * {script}", "GDELT:      INSTALLED WITH ANOTHER SCHEDULE: 0 3,9,15,21 * * * {script}"),
+        (None, "GDELT:      NOT INSTALLED"),
+    ],
+    ids=["current", "old-schedule", "absent"],
+)
+def test_status_reports_the_installed_gdelt_schedule(tmp_path, entry, expected):
+    script = scrape_script(tmp_path)
+    crontab = entry.format(script=script) + "\n" if entry else None
+    out, _ = run_setup(tmp_path, "status", crontab=crontab)
+
+    assert expected.format(script=script) in out.splitlines()

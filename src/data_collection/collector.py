@@ -256,6 +256,11 @@ def scrape_pending(
     in a session of its own, counted into the stats once that commit succeeds (D075 §10, per
     article). A run stopped mid-phase, as the bulk cron's wall clock stops one (D077), keeps every
     scrape committed before it, and no scrape holds row locks across the phase.
+
+    The pending list is not claimed, so two phases running at once (a run refused the live lock
+    still scrapes) can both scrape an article. `update_article_content` writes only a row still
+    pending, so the first committed write wins; a later one writes nothing and is counted as
+    neither scraped nor failed, only logged (D077).
     """
     stats = stats if stats is not None else CollectionStats()
 
@@ -280,14 +285,18 @@ def scrape_pending(
 
         with database.get_session() as session:
             if result.success:
-                database.update_article_content(session, article_id, result.content, "success")
+                written = database.update_article_content(session, article_id, result.content, "success")
             else:
                 # result.content is None except for a scrape skipped because the content
                 # names none of the article's brands outside a cookie notice (#227, #273):
                 # stored, so the row could be re-checked without a re-fetch if the brand
                 # patterns widen (no tool does yet)
-                database.update_article_content(session, article_id, result.content, result.status, result.error)
-        if result.success:
+                written = database.update_article_content(
+                    session, article_id, result.content, result.status, result.error
+                )
+        if not written:
+            logger.info(f"Article {article_id} was no longer pending scrape; another scrape's result was kept")
+        elif result.success:
             stats.articles_scraped += 1
         else:
             stats.articles_scrape_failed += 1

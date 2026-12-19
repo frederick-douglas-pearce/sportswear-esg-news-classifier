@@ -101,7 +101,7 @@ The entire system runs autonomously with minimal human intervention through a **
 
 The training data was collected and labeled specifically for this project:
 
-- **Source**: NewsData.io API + GDELT (the DOC 2.0 API until December 2026, then its bulk GKG files)
+- **Source**: NewsData.io API + GDELT (the DOC 2.0 API until it refused this host's requests, #387; its bulk GKG files from December 2026, #393)
 - **Collection period**: December 2025 - Present
 - **Articles collected**: ~3,000 articles mentioning target brands
 - **Labeled articles**: 993 for FP classifier, 870 for EP classifier
@@ -136,7 +136,7 @@ flowchart TB
     end
 
     subgraph collection["Phase 1: Data Collection"]
-        api_client["Collectors<br/><i>api_client.py, gkg_feed.py, gkg_parser.py</i>"]
+        api_client["Collectors<br/><i>collector.py, gkg_collector.py</i>"]
         scraper["Article Scraper<br/><i>newspaper4k + langdetect</i>"]
     end
 
@@ -233,7 +233,7 @@ flowchart TB
 
 ### Phase 1: Data Collection ✅
 - [x] NewsData.io API integration
-- [x] GDELT DOC 2.0 API integration (free, 3 months history)
+- [x] GDELT DOC 2.0 API integration (retired in #393; see below)
 - [x] Article scraping with newspaper4k
 - [x] PostgreSQL + pgvector storage
 - [x] Automated cron scheduling (4x daily NewsData, hourly GDELT)
@@ -450,7 +450,7 @@ uv run python scripts/collect_news.py --source gdelt_gkg
 ./scripts/setup_cron.sh install
 ```
 
-📖 See [docs/COLLECTION.md](docs/COLLECTION.md) for full CLI options, and cron setup.
+📖 See [docs/COLLECTION.md](docs/COLLECTION.md) for full CLI options and cron setup.
 
 ## AI-Based Article Labeling
 
@@ -881,7 +881,7 @@ RUN_DB_TESTS=1 uv run pytest tests/test_database.py
 
 | Category | Description |
 |----------|-------------|
-| Data Collection | NewsData.io client, GDELT GKG feed, parser and collector, scraper, collector, database |
+| Data Collection | NewsData.io client and collector, GDELT GKG feed, parser and collector, scraper, database |
 | Labeling Pipeline | Chunker, labeler, embedder, evidence matcher, pipeline orchestration |
 | FP Classifier Pre-filter | Classifier client integration, batch processing |
 | Notebook Utilities | FP/EP data utils, modeling, overfitting analysis, threshold tuning |
