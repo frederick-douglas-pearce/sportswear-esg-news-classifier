@@ -20,10 +20,11 @@ COLLECT_SCHEDULE="0 0,6,12,18 * * *"
 COLLECT_ENTRY="$COLLECT_SCHEDULE $COLLECT_SCRIPT"
 COLLECT_COMMENT="# ESG News Collector - API fetch + scrape (4x daily)"
 
-# GDELT collection: runs at 3am, 9am, 3pm, 9pm (4x daily, offset from NewsData collection)
-SCRAPE_SCHEDULE="0 3,9,15,21 * * *"
+# GDELT collection from the bulk GKG files: hourly at minute 30 (offset from NewsData collection
+# at :00), about 4 files per run; cron_scrape.sh bounds each run to 50 minutes (#393, D077)
+SCRAPE_SCHEDULE="30 * * * *"
 SCRAPE_ENTRY="$SCRAPE_SCHEDULE $SCRAPE_SCRIPT"
-SCRAPE_COMMENT="# ESG News GDELT - collect from GDELT + scrape (4x daily)"
+SCRAPE_COMMENT="# ESG News GDELT - bulk GKG files + scrape (hourly)"
 
 # Monitoring: runs daily at 6am UTC
 MONITOR_SCHEDULE="0 6 * * *"
@@ -76,7 +77,7 @@ install_scrape() {
         echo "GDELT job already installed."
     else
         (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
-        echo "✓ GDELT job installed (3am, 9am, 3pm, 9pm)"
+        echo "✓ GDELT job installed (hourly at :30)"
     fi
 }
 
@@ -297,7 +298,7 @@ case "$1" in
             echo "Collection: NOT INSTALLED"
         fi
         if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-            echo "GDELT:      ACTIVE (3am, 9am, 3pm, 9pm)"
+            echo "GDELT:      ACTIVE (hourly at :30)"
         else
             echo "GDELT:      NOT INSTALLED"
         fi
@@ -363,7 +364,7 @@ case "$1" in
         echo ""
         echo "Schedule:"
         echo "  NewsData (API + scrape):   midnight, 6am, noon, 6pm"
-        echo "  GDELT (free API + scrape): 3am, 9am, 3pm, 9pm"
+        echo "  GDELT (bulk GKG + scrape): hourly at :30"
         echo "  Backup (daily rotation):   2am"
         echo "  Monitoring (standalone):   6am UTC daily"
         echo "  Agent drift monitoring:    5:30am daily"

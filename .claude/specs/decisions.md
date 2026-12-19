@@ -5143,6 +5143,9 @@ run's source and an article's provenance are different fields.
    start date (`gdelt_backfill.py`, `--start-date`) is `backfill` (`collector.run_mode_for`).
    `create_collection_run` takes `run_mode` keyword-only with no default, so a caller that leaves
    it out is refused rather than recorded as `live`; #394's mode passes `backfill`.
+   *Amended 2026-12-19 by D077 (#393):* `gdelt_backfill.py`, `--start-date` and
+   `collector.run_mode_for` are deleted with the DOC client; `collect_daily_news` is NewsData only
+   and always writes `live`.
 7. **Scrape stats.** `articles_scraped` and `articles_scrape_failed` stay run-level. They count the
    shared pending-scrape queue and are not a measure of a source's health.
 8. **Retries.** `FetchResult.retried` is set on the final result of a fetch that was retried. A
@@ -5154,7 +5157,8 @@ run's source and an article's provenance are different fields.
    through `create_collection_run` and `complete_collection_run`.
 10. **Exception path.** The caller owns the run's metrics, so a run that raises writes the counts it
     reached, with status `failed`. An article counts as new, and a scrape as scraped or failed,
-    only after its session commits.
+    only after its session commits. *Amended 2026-12-19 by D077 (#393):* each scrape's update has
+    its own session, so the rule holds per article.
 11. **Dry run.** `--dry-run` writes no `collection_runs` row (owner): a dry run's `articles_fetched`
     counted articles it would have saved, which a reader of these records would take for yield.
 12. **Timestamps.** `started_at` and `completed_at` become `TIMESTAMP WITH TIME ZONE` in migration
@@ -5241,7 +5245,8 @@ listing came over HTTPS.
 6. **Shared code.** Filtering (pure), saving (counts returned, added after the caller's commit,
    D075 §10), scraping and the run lifecycle are module-level functions both collectors call. The
    run source is a lifecycle argument; the clients carry none.
-7. **CLI.** `collect_news.py --source gdelt_gkg` until #393 switches the cron.
+7. **CLI.** `collect_news.py --source gdelt_gkg` until #393 switches the cron. *Amended
+   2026-12-19 by D077:* the cron runs it (#393).
 8. **Unchanged.** Scrape order and caps; no cross-source URL dedup beyond the md5(url) id and the
    title check.
 9. **Disk.** Nothing is written to disk; one file in memory at a time; no retention window, since
@@ -5291,7 +5296,8 @@ sources, and to keep every hardening item in #411.
   read within 5 minutes of the start of its body read; TLS verification is set explicitly.
   Nothing bounds the request phase as a whole, so a stalled request holds the file's transaction,
   its claim and the live lock until it ends. Accepted residual (owner, PR #411 rounds 4 and 5); a
-  run-level wall clock around the bulk cron command is #393's.
+  run-level wall clock around the bulk cron command is #393's. *Amended 2026-12-19 by D077:* the
+  cron's wall clock bounds it (3000 s, then SIGKILL); a manual run has no bound.
 - **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
   complete before the run. Accepted residual: a day whose completing run ends before judging it
   is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even
@@ -5313,3 +5319,44 @@ raised. Nothing parses `error_message`; #396 reads status and counts. Accepted r
 entries are joined with "; ", so an exception text holding "; " cannot be split back out. D072
 §4's all-failed prefix now follows the exception on a failed run; `collection_runs.source`
 (D075) names the source.
+
+---
+
+## D077: The GDELT Cron Runs the Bulk Path Hourly Under a Wall Clock, and a Killed Run Stays `running` (#393, for #388)
+
+**Status:** Accepted (owner, 2026-12-19, at #393's plan gate; architect review 2026-12-19)
+
+**Context.** #392 built the bulk GDELT path (`--source gdelt_gkg`, D076) but the GDELT cron still runs
+the DOC API. D076 amendment §4 left a residual: nothing bounds a bulk run's request phase, so a server
+trickling bytes can hold a file's transaction, its claim and the live advisory lock indefinitely. The
+owner decided on 2026-12-15 to delete the DOC client.
+
+**Decision (proposed).**
+1. `scripts/cron_scrape.sh` runs `collect_news.py --source gdelt_gkg --scrape-limit 50` under
+   `timeout --kill-after=60 3000` (no `--foreground`, so the whole process group is signaled), with
+   `--frozen --no-sync` kept (#51). `setup_cron.sh` schedules it hourly at minute 30, so a run ends
+   before the next starts and the live lock never refuses a scheduled run.
+2. A run killed at the wall clock is not recorded by the process: SIGTERM's default action ends it,
+   its connection closes, the in-flight file's transaction and claim roll back, and the live lock is
+   released. Its `collection_runs` row stays `running` with its source and mode (D075 §4). A live
+   `gdelt_gkg` row still `running` after the next scheduled run was killed; #396 reads it that way
+   (D075 Consequences). Declined: a Python SIGTERM handler (a database wait defers it, it needs a
+   one-shot guard and depends on uv's signal handling) and a sweep by the next run (a second writer to
+   D075's record).
+3. `scrape_pending` commits each article's update in its own transaction, so a kill loses at most one
+   scrape and no scrape holds row locks across the phase.
+4. The DOC client is deleted (`gdelt_client.py`, `gdelt_backfill.py`, `GDELT_TIMESPAN`,
+   `GDELT_MAX_RECORDS`, `--timespan`/`--start-date`/`--end-date`); `--source gdelt` is refused, not
+   aliased. `NewsCollector` loses its GDELT-only parameters and `run_mode_for`: a NewsData run is
+   always `live`. `SOURCE_UNITS` keeps `gdelt` for historic rows.
+5. **Wrapper test.** `tests/test_cron_wrappers.py` runs each cron wrapper from a temporary project
+   tree with a stub `~/.local/bin/uv` and cron's minimal environment, and checks the exit code each
+   returns and logs (#403), the GDELT command, and exit 124 at a shortened wall clock
+   (`GDELT_WALL_CLOCK_SECONDS`).
+
+**Consequences.** #396 reads a live `gdelt_gkg` row still `running` after the next scheduled run as
+stopped, by that rule rather than a copied number. A manual `--source gdelt_gkg` run has no wall
+clock. The NewsData cron has none either, so #396 has no such bound for `newsdata` rows. Two
+scrape phases running at once can still scrape the same pending article twice (no row is claimed);
+with per-article commits neither holds the other's row locks for long. The digest methods footer's
+"brand-name queries" wording is #395's.

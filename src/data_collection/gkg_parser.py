@@ -103,8 +103,8 @@ class _Refused(Exception):
 
 
 def article_id_for_url(url: str) -> str:
-    """An article's id: the md5 hex of its URL, the DOC client's rule, so a URL stored from the DOC
-    path collides with its GKG row."""
+    """An article's id: the md5 hex of its URL, the rule of the DOC client (deleted in #393), so a
+    URL stored by the DOC path collides with its GKG row."""
     return hashlib.md5(url.encode()).hexdigest()
 
 
@@ -263,7 +263,7 @@ def _names_brands(names: list[str]) -> list[str]:
 
 
 def _date(value: str) -> datetime | None:
-    """``V2.1DATE``, the file's processing time in UTC, naive like the DOC path's ``seendate``."""
+    """``V2.1DATE``, the file's processing time in UTC, naive like the deleted DOC path's ``seendate``."""
     try:
         return datetime.strptime(value, "%Y%m%d%H%M%S")
     except ValueError:

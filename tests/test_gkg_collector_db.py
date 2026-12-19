@@ -23,13 +23,14 @@ from sqlalchemy.orm import sessionmaker
 
 import scripts.collect_news as collect_news
 from src.data_collection import gkg_collector as gkg_collector_module
-from src.data_collection.collector import NewsCollector
+from src.data_collection.collector import NewsCollector, scrape_pending
 from src.data_collection.database import Database
 from src.data_collection.fetch_failures import GKG_SOURCE
 from src.data_collection.gkg_collector import GkgCollector
 from src.data_collection.gkg_feed import stamp_time
 from src.data_collection.models import Article, CollectionRun, GkgFile
-from tests.test_collection_fetch_failures import _restore_httpx_log_levels, article, make_client, ok_body  # noqa: F401
+from src.data_collection.scraper import ScrapeResult
+from tests.test_collection_fetch_failures import NEWSDATA_ARTICLE, _restore_httpx_log_levels, make_client, ok_body  # noqa: F401
 from tests.test_database import requires_postgres
 from tests.test_gkg_feed import FakeGdelt, gkg_file, stamps_from
 
@@ -458,47 +459,65 @@ def test_a_gkg_run_records_its_source_mode_and_counts(database):
     assert files_table(database)[LISTED[0]].run_id == record.id
 
 
-def gdelt_ok(request, n):
-    return httpx.Response(200, json=ok_body("gdelt", [article("gdelt")]))
+def newsdata_ok(request, n):
+    return httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE]))
 
 
 def test_an_api_run_records_its_source_mode_and_counts(database):
-    client, _ = make_client("gdelt", gdelt_ok)
-    NewsCollector(database=database, api_client=client, scraper=MagicMock(), source="gdelt").collect_daily_news(
+    client, _ = make_client(newsdata_ok)
+    NewsCollector(database=database, api_client=client, scraper=MagicMock()).collect_daily_news(
         max_calls=1, scrape_limit=0
     )
     record = runs(database)[-1]
-    assert (record.source, record.run_mode, record.status) == ("gdelt", "live", "success")
+    assert (record.source, record.run_mode, record.status) == ("newsdata", "live", "success")
     assert (record.fetches_attempted, record.api_calls_made, record.articles_fetched) == (1, 1, 1)
 
 
 def test_an_api_run_that_raises_records_its_counts_and_failed(database):
-    client, _ = make_client("gdelt", gdelt_ok)
+    client, _ = make_client(newsdata_ok)
     scraper = MagicMock()
     scraper.scrape_with_delay.side_effect = RuntimeError("scraper broke")
     with pytest.raises(RuntimeError):
-        NewsCollector(database=database, api_client=client, scraper=scraper, source="gdelt").collect_daily_news(
+        NewsCollector(database=database, api_client=client, scraper=scraper).collect_daily_news(
             max_calls=1, scrape_limit=5
         )
     record = runs(database)[-1]
-    assert (record.source, record.status, record.error_message) == ("gdelt", "failed", "scraper broke")
+    assert (record.source, record.status, record.error_message) == ("newsdata", "failed", "scraper broke")
     assert (record.fetches_attempted, record.articles_fetched) == (1, 1)
 
 
 def test_a_failed_api_run_records_its_exception_then_the_errors_it_had_recorded(database):
     """D075 §4 as amended by D076: the exception first, then the run's recorded errors."""
-    client, _ = make_client("gdelt", lambda request, n: httpx.Response(503))
+    client, _ = make_client(lambda request, n: httpx.Response(503))
     with database.get_session() as session:
         session.add(Article(article_id="pending-1", title="Nike pending", url="https://news.example.com/p", scrape_status="pending"))
     scraper = MagicMock()
     scraper.scrape_with_delay.side_effect = RuntimeError("scraper broke")
     with pytest.raises(RuntimeError):
-        NewsCollector(database=database, api_client=client, scraper=scraper, source="gdelt").collect_daily_news(
+        NewsCollector(database=database, api_client=client, scraper=scraper).collect_daily_news(
             max_calls=1, scrape_limit=5
         )
     record = runs(database)[-1]
     assert record.status == "failed"
-    assert record.error_message == "scraper broke; gdelt: all 1 calls failed (http_error=1)"
+    assert record.error_message == "scraper broke; newsdata: all 1 calls failed (http_error=1)"
+
+
+def test_a_scrape_phase_that_raises_keeps_the_scrapes_committed_before_it(database):
+    """#393, D077 §3: each article's scrape is committed on its own, so a phase stopped partway
+    (an exception here; the bulk cron's wall clock in operation) keeps what it had written."""
+    with database.get_session() as session:
+        for i in range(2):
+            session.add(Article(article_id=f"pending-{i}", title=f"Nike pending {i}", url=f"https://news.example.com/p{i}", scrape_status="pending"))
+    scraper = MagicMock()
+    scraper.scrape_with_delay.side_effect = [
+        ScrapeResult(success=True, content="Nike opened a plant.", status="success"),
+        RuntimeError("scraper broke"),
+    ]
+    with pytest.raises(RuntimeError):
+        scrape_pending(database, scraper, limit=5)
+    with database.get_session() as session:
+        statuses = {a.article_id: a.scrape_status for a in session.query(Article).all()}
+    assert statuses == {"pending-0": "success", "pending-1": "pending"}
 
 
 @pytest.mark.parametrize("source, expected", [(GKG_SOURCE, None), ("newsdata", 0)])

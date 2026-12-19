@@ -56,7 +56,7 @@ As someone interested in sustainable clothing and the outdoor wear industry, I w
 
 This project builds an **automated ESG news monitoring pipeline** that:
 
-1. **Collects news** from NewsData.io and GDELT APIs (8x daily automated collection)
+1. **Collects news** from the NewsData.io API (4x daily) and GDELT's bulk GKG files (hourly)
 2. **Filters false positives** using an ML classifier (Random Forest, F2: 0.974) - articles where brand names refer to non-sportswear entities
 3. **Pre-filters ESG content** using a second ML classifier (Logistic Regression, F2: 0.931) - identifies articles with sustainability content
 4. **Labels articles** with detailed ESG categories, sentiment, and extracted ESG content chunks using Claude Sonnet (only for articles that pass both filters)
@@ -101,7 +101,7 @@ The entire system runs autonomously with minimal human intervention through a **
 
 The training data was collected and labeled specifically for this project:
 
-- **Source**: NewsData.io API + GDELT DOC 2.0 API (free, 3 months history)
+- **Source**: NewsData.io API + GDELT (the DOC 2.0 API until December 2026, then its bulk GKG files)
 - **Collection period**: December 2025 - Present
 - **Articles collected**: ~3,000 articles mentioning target brands
 - **Labeled articles**: 993 for FP classifier, 870 for EP classifier
@@ -132,11 +132,11 @@ The system monitors news for the following sportswear and outdoor apparel brands
 flowchart TB
     subgraph sources["Data Sources"]
         newsdata["NewsData.io API"]
-        gdelt["GDELT DOC 2.0 API"]
+        gdelt["GDELT bulk GKG files"]
     end
 
     subgraph collection["Phase 1: Data Collection"]
-        api_client["API Clients<br/><i>api_client.py, gdelt_client.py</i>"]
+        api_client["Collectors<br/><i>api_client.py, gkg_feed.py, gkg_parser.py</i>"]
         scraper["Article Scraper<br/><i>newspaper4k + langdetect</i>"]
     end
 
@@ -236,8 +236,8 @@ flowchart TB
 - [x] GDELT DOC 2.0 API integration (free, 3 months history)
 - [x] Article scraping with newspaper4k
 - [x] PostgreSQL + pgvector storage
-- [x] Automated cron scheduling (8x daily: 4 NewsData + 4 GDELT)
-- [x] Historical backfill script for GDELT
+- [x] Automated cron scheduling (4x daily NewsData, hourly GDELT)
+- [x] GDELT bulk GKG collection, each file once, under a wall clock (replaced the DOC API and its backfill script, #388, #393)
 - [x] Domain blacklist for filtering low-quality sources (press releases, spam)
 - [x] Target: 1,000-2,000 articles over 10-14 days
 
@@ -432,7 +432,7 @@ The database will be available at `localhost:5434`.
 
 The pipeline collects ESG-related news articles from two sources:
 - **NewsData.io** - Paid API with real-time news (requires API key)
-- **GDELT DOC 2.0** - Free API with 3 months of historical data
+- **GDELT** - Free bulk Global Knowledge Graph files, one every 15 minutes
 
 **Data Quality Features:**
 - **Domain Blacklist**: Low-quality domains (e.g., press release sites) are automatically filtered during collection
@@ -441,16 +441,16 @@ The pipeline collects ESG-related news articles from two sources:
 
 ```bash
 # Quick test (dry run)
-uv run python scripts/collect_news.py --source gdelt --dry-run --max-calls 5
+uv run python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
 
 # Production collection
-uv run python scripts/collect_news.py --source gdelt
+uv run python scripts/collect_news.py --source gdelt_gkg
 
-# Set up automated collection (8x daily)
+# Set up automated collection (NewsData 4x daily, GDELT hourly)
 ./scripts/setup_cron.sh install
 ```
 
-📖 See [docs/COLLECTION.md](docs/COLLECTION.md) for full CLI options, cron setup, and backfill procedures.
+📖 See [docs/COLLECTION.md](docs/COLLECTION.md) for full CLI options, and cron setup.
 
 ## AI-Based Article Labeling
 
@@ -881,7 +881,7 @@ RUN_DB_TESTS=1 uv run pytest tests/test_database.py
 
 | Category | Description |
 |----------|-------------|
-| Data Collection | NewsData.io client, GDELT client, scraper, collector, database |
+| Data Collection | NewsData.io client, GDELT GKG feed, parser and collector, scraper, collector, database |
 | Labeling Pipeline | Chunker, labeler, embedder, evidence matcher, pipeline orchestration |
 | FP Classifier Pre-filter | Classifier client integration, batch processing |
 | Notebook Utilities | FP/EP data utils, modeling, overfitting analysis, threshold tuning |

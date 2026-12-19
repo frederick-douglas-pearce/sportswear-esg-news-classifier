@@ -1,9 +1,13 @@
 #!/bin/bash
-# Cron wrapper for GDELT news collection (free API, no key required)
-# Run this script via cron to collect recent news from GDELT and scrape content
+# Cron wrapper for GDELT news collection from its bulk GKG files (#392, D076; #393, D077)
+# Reads every GKG file published since the last run (GDELT publishes one every 15 minutes),
+# oldest first, then scrapes pending articles. Free, no API key.
 #
-# Schedule: runs at 3am, 9am, 3pm, 9pm (4x daily)
-# Uses 6-hour timespan to capture news since last run
+# Schedule: hourly at minute 30 (scripts/setup_cron.sh), about 4 files per run.
+# Wall clock: the run is stopped after GDELT_WALL_CLOCK_SECONDS (default 3000, 50 minutes) with
+# SIGTERM, and killed 60 seconds later if it has not exited, so it ends before the next run
+# starts. A run stopped that way rolls back the file it was reading and releases the live lock;
+# its collection_runs row stays `running` (D077).
 
 set -e
 
@@ -20,25 +24,30 @@ mkdir -p "$PROJECT_DIR/logs"
 # Log file with date
 LOG_FILE="$PROJECT_DIR/logs/gdelt_$(date +%Y%m%d).log"
 
-# Run GDELT collection with 6-hour window
+WALL_CLOCK_SECONDS="${GDELT_WALL_CLOCK_SECONDS:-3000}"
+
 echo "========================================" >> "$LOG_FILE"
 echo "GDELT collection started: $(date)" >> "$LOG_FILE"
 echo "========================================" >> "$LOG_FILE"
 
-# Use uv to run GDELT collection with 6-hour timespan
+# timeout without --foreground signals the whole process group, so uv and Python both get it.
 # --frozen --no-sync: zero network access at run time. --frozen alone still
 # lets uv re-fetch the direct-URL spaCy model metadata; --no-sync skips the env
 # sync so the early-morning cron run never touches DNS. See issues #45 and #51.
 # set -e would end the script on a non-zero exit before the line that logs it (#387)
 EXIT_CODE=0
-~/.local/bin/uv run --frozen --no-sync python scripts/collect_news.py \
-    --source gdelt \
-    --timespan 6h \
-    --max-calls 50 \
-    --scrape-limit 100 \
+timeout --kill-after=60 "$WALL_CLOCK_SECONDS" \
+    ~/.local/bin/uv run --frozen --no-sync python scripts/collect_news.py \
+    --source gdelt_gkg \
+    --scrape-limit 50 \
     >> "$LOG_FILE" 2>&1 || EXIT_CODE=$?
 
-echo "GDELT collection finished: $(date), exit code: $EXIT_CODE" >> "$LOG_FILE"
+case "$EXIT_CODE" in
+    124) REASON=" (stopped at the wall-clock limit, ${WALL_CLOCK_SECONDS}s)" ;;
+    137) REASON=" (SIGKILL: wall-clock backstop or out of memory)" ;;
+    *) REASON="" ;;
+esac
+echo "GDELT collection finished: $(date), exit code: ${EXIT_CODE}${REASON}" >> "$LOG_FILE"
 echo "" >> "$LOG_FILE"
 
 exit $EXIT_CODE

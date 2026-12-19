@@ -23,7 +23,6 @@ sportswear-esg-news-classifier/
 │   ├── label_articles.py       # CLI script for LLM-based labeling
 │   ├── export_training_data.py # Export labeled data for ML training
 │   ├── export_website_feed.py  # Export JSON/Atom feeds for website
-│   ├── gdelt_backfill.py       # Historical backfill script (3 months)
 │   ├── cleanup_non_english.py  # Remove non-English articles from database
 │   ├── cleanup_false_positives.py # Identify/remove false positive brand matches
 │   ├── train.py                # Unified training script for FP/EP classifiers
@@ -34,7 +33,7 @@ sportswear-esg-news-classifier/
 │   ├── backup_db.sh            # Database backup script with rotation
 │   ├── deploy_cloudrun.sh      # Google Cloud Run deployment script
 │   ├── cron_collect.sh         # Cron wrapper for NewsData.io collection
-│   ├── cron_scrape.sh          # Cron wrapper for GDELT collection
+│   ├── cron_scrape.sh          # Cron wrapper for GDELT bulk GKG collection (hourly, wall clock)
 │   ├── cron_monitor.sh         # Cron wrapper for drift monitoring
 │   └── setup_cron.sh           # User-friendly cron management
 ├── notebooks/
@@ -60,7 +59,6 @@ sportswear-esg-news-classifier/
 │   │   ├── __init__.py
 │   │   ├── config.py           # Settings, brands, keywords, API configuration
 │   │   ├── api_client.py       # NewsData.io API wrapper with query generation
-│   │   ├── gdelt_client.py     # GDELT DOC 2.0 API wrapper (free, 3 months history)
 │   │   ├── scraper.py          # Full article text extraction with language detection
 │   │   ├── database.py         # PostgreSQL operations with SQLAlchemy
 │   │   ├── models.py           # SQLAlchemy models (Article, CollectionRun, labeling tables)
@@ -122,7 +120,7 @@ sportswear-esg-news-classifier/
 └── tests/                      # 548 tests
     ├── conftest.py             # Shared pytest fixtures
     ├── test_api_client.py      # NewsData.io client unit tests
-    ├── test_gdelt_client.py    # GDELT client unit tests
+    ├── test_cron_wrappers.py   # Cron wrappers' exit codes and the GDELT job's command
     ├── test_scraper.py         # Scraper and language detection tests
     ├── test_collector.py       # Collector unit tests
     ├── test_database.py        # Database integration tests (requires PostgreSQL)

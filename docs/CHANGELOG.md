@@ -4,6 +4,14 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-19: The GDELT cron runs the bulk path, and the DOC client is deleted (#393, D077)
+
+- **Cron**: `scripts/cron_scrape.sh` runs `collect_news.py --source gdelt_gkg --scrape-limit 50` (`--frozen --no-sync` kept, #51) under `timeout --kill-after=60 3000` (`GDELT_WALL_CLOCK_SECONDS` overrides 3000); `setup_cron.sh` schedules it hourly at :30. The owner reinstalls the job: `./scripts/setup_cron.sh remove-scrape && ./scripts/setup_cron.sh install-scrape`.
+- **A run stopped at the wall clock**: SIGTERM reaches uv and Python (no `--foreground`); the file being read rolls back with its `gkg_files` claim, the live lock is released, and the run's `collection_runs` row stays `running`. A live `gdelt_gkg` row still `running` after the next scheduled run was stopped. The log names exit 124 (wall clock) and 137 (SIGKILL: backstop or out of memory).
+- **Scrape phase**: `scrape_pending` commits each article's update in its own session, so a stopped or failing phase keeps the scrapes before it (amends D075 §10).
+- **Deleted**: `src/data_collection/gdelt_client.py`, `scripts/gdelt_backfill.py`, `tests/test_gdelt_client.py`, `GDELT_TIMESPAN`, `GDELT_MAX_RECORDS`, and `collect_news.py`'s `--timespan`, `--start-date`, `--end-date`; `--source gdelt` is refused. `NewsCollector` is NewsData only (no `source` parameter; `run_mode_for` removed, a NewsData run is always `live`, amends D075 §6). `SOURCE_UNITS` keeps `gdelt` for stored rows.
+- **Tests**: `tests/test_cron_wrappers.py` checks each wrapper's returned and logged exit code with a stub `uv` (#403), the GDELT command and its wall clock; the NewsCollector tests that used the DOC client run on NewsData.
+
 ### 2026-12-18: The bulk GDELT path reads each GKG file once, in order (#392, D076)
 
 - **Command**: `collect_news.py --source gdelt_gkg` (with `--max-files`, `--dry-run`, `--scrape-limit`, `--scrape-only`; the call options are refused with it) reads the GKG files due, oldest first, then scrapes. `--source gdelt` stays the DOC API until #393 switches the cron. A run is recorded in `collection_runs` with source `gdelt_gkg`. A dry run writes no rows; apply 011 before one, since a run's `init_db` creates a missing table (#408).

@@ -6,7 +6,7 @@ All commands use `uv run` to execute within the project virtual environment.
 
 ### Data Collection
 - `uv run python scripts/collect_news.py` - Collect news articles (NewsData.io)
-- `uv run python scripts/collect_news.py --source gdelt` - Collect from GDELT (free)
+- `uv run python scripts/collect_news.py --source gdelt_gkg` - Collect from GDELT's bulk GKG files (free)
 - `uv run python scripts/collect_news.py --scrape-only` - Only scrape pending articles
 
 ### Labeling

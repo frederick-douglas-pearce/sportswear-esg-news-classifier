@@ -4,8 +4,6 @@ import logging
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Literal
 from urllib.parse import urlparse
 
 from sqlalchemy.exc import IntegrityError
@@ -15,14 +13,10 @@ from .api_client import ArticleData, NewsDataClient
 from .config import BLOCKED_DOMAINS, settings
 from .database import Database, db
 from .fetch_failures import SourceRunMetrics, fetch_unit
-from .gdelt_client import GDELTClient
 from .models import CollectionRun
 from .scraper import ArticleScraper
 
 logger = logging.getLogger(__name__)
-
-# Type alias for supported API sources
-ApiSource = Literal["newsdata", "gdelt"]
 
 
 def normalize_title(title: str | None) -> str:
@@ -111,11 +105,6 @@ def error_message_for(errors: list[str]) -> str | None:
     shown = "; ".join(errors[:ERROR_MESSAGE_MAX_ERRORS])
     hidden = len(errors) - ERROR_MESSAGE_MAX_ERRORS
     return f"{shown} (+{hidden} more)" if hidden > 0 else shown
-
-
-def run_mode_for(start_datetime: datetime | None) -> str:
-    """A run given a start date reads past news: `backfill`; any other run is `live` (D075 §6)."""
-    return "backfill" if start_datetime is not None else "live"
 
 
 # How a run's log and errors name its source's fetch unit (fetch_failures.SOURCE_UNITS): no fetch
@@ -263,52 +252,45 @@ def scrape_pending(
 ) -> CollectionStats:
     """Scrape full content for pending articles, oldest first, from every source.
 
-    Counts go into the stats only once the phase's session has committed: its updates share one
-    session, and a commit that fails rolls back every update it held (D075 §10).
+    The pending rows are read in one session and each article's update is written and committed
+    in a session of its own, counted into the stats once that commit succeeds (D075 §10, per
+    article). A run stopped mid-phase, as the bulk cron's wall clock stops one (D077), keeps every
+    scrape committed before it, and no scrape holds row locks across the phase.
     """
     stats = stats if stats is not None else CollectionStats()
 
-    scraped = 0
-    scrape_failed = 0
+    # Plain values, read while the session is open: its rows expire when it commits
     with database.get_session() as session:
-        pending = database.get_articles_pending_scrape(session, limit=limit)
-        logger.info(f"Found {len(pending)} articles pending scrape")
+        pending = [
+            (article.article_id, article.url, list(article.brands_mentioned or []))
+            for article in database.get_articles_pending_scrape(session, limit=limit)
+        ]
+    logger.info(f"Found {len(pending)} articles pending scrape")
 
-        for article in pending:
-            logger.debug(f"Scraping: {article.url}")
+    for article_id, url, expected_brands in pending:
+        logger.debug(f"Scraping: {url}")
 
-            if dry_run:
-                logger.info(f"[DRY RUN] Would scrape: {article.url}")
-                scraped += 1
-                continue
+        if dry_run:
+            logger.info(f"[DRY RUN] Would scrape: {url}")
+            stats.articles_scraped += 1
+            continue
 
-            # Pass expected brands for validation
-            expected_brands = article.brands_mentioned or []
-            result = scraper.scrape_with_delay(article.url, expected_brands)
+        # Expected brands are passed for validation
+        result = scraper.scrape_with_delay(url, expected_brands)
 
+        with database.get_session() as session:
             if result.success:
-                database.update_article_content(
-                    session,
-                    article.article_id,
-                    result.content,
-                    "success",
-                )
-                scraped += 1
+                database.update_article_content(session, article_id, result.content, "success")
             else:
                 # result.content is None except for a scrape skipped because the content
                 # names none of the article's brands outside a cookie notice (#227, #273):
                 # stored, so the row could be re-checked without a re-fetch if the brand
                 # patterns widen (no tool does yet)
-                database.update_article_content(
-                    session,
-                    article.article_id,
-                    result.content,
-                    result.status,
-                    result.error,
-                )
-                scrape_failed += 1
-    stats.articles_scraped += scraped
-    stats.articles_scrape_failed += scrape_failed
+                database.update_article_content(session, article_id, result.content, result.status, result.error)
+        if result.success:
+            stats.articles_scraped += 1
+        else:
+            stats.articles_scrape_failed += 1
 
     scraper_stats = scraper.get_stats()
     logger.info(
@@ -377,25 +359,19 @@ def complete_run(database: Database, run_id, stats: CollectionStats, status: str
 
 
 class NewsCollector:
-    """Orchestrates the news collection and scraping process."""
+    """Orchestrates NewsData.io collection and scraping (GDELT is `gkg_collector.GkgCollector`)."""
+
+    # The run source this collector records (fetch_failures.SOURCE_UNITS)
+    source = "newsdata"
 
     def __init__(
         self,
         database: Database | None = None,
-        api_client: NewsDataClient | GDELTClient | None = None,
+        api_client: NewsDataClient | None = None,
         scraper: ArticleScraper | None = None,
-        source: ApiSource = "newsdata",
     ):
         self.db = database or db
-        self.source = source
-
-        if api_client is not None:
-            self.api_client = api_client
-        elif source == "gdelt":
-            self.api_client = GDELTClient()
-        else:
-            self.api_client = NewsDataClient()
-
+        self.api_client = api_client if api_client is not None else NewsDataClient()
         self.scraper = scraper or ArticleScraper()
 
     def collect_from_api(
@@ -403,21 +379,15 @@ class NewsCollector:
         max_calls: int | None = None,
         dry_run: bool = False,
         brand_only: bool = True,
-        start_datetime: datetime | None = None,
-        end_datetime: datetime | None = None,
-        timespan: str | None = None,
         stats: CollectionStats | None = None,
     ) -> CollectionStats:
         """
-        Phase 1: Collect article metadata from API (NewsData.io or GDELT).
+        Phase 1: Collect article metadata from the NewsData.io API.
 
         Args:
             max_calls: Maximum API calls to make (default: from settings)
             dry_run: If True, don't save to database
             brand_only: If True, search only by brand names (no keywords)
-            start_datetime: For GDELT - start of date range (overrides timespan)
-            end_datetime: For GDELT - end of date range
-            timespan: For GDELT - relative time window (e.g., "6h", "1w")
             stats: The run's stats, counted into as the phase goes, so a caller holding them
                 still has the counts reached when this raises (default: new stats)
 
@@ -427,8 +397,7 @@ class NewsCollector:
         max_calls = max_calls or settings.max_api_calls_per_day
         stats = stats if stats is not None else CollectionStats()
         # This run's fetches are counted in stats.metrics; the client's api_calls_made, which
-        # the max_calls check reads, is cumulative over its life and reset by hand in
-        # gdelt_backfill.py
+        # the max_calls check reads, is cumulative over the client's life
         metrics = stats.metrics
 
         # In-memory deduplication to track articles seen this run
@@ -438,17 +407,7 @@ class NewsCollector:
         queries = self.api_client.generate_search_queries(brand_only=brand_only)
         random.shuffle(queries)
 
-        # Build time range description for logging
-        if start_datetime and end_datetime:
-            time_desc = f" ({start_datetime.date()} to {end_datetime.date()})"
-        elif start_datetime:
-            time_desc = f" (from {start_datetime.date()})"
-        elif timespan:
-            time_desc = f" (timespan: {timespan})"
-        else:
-            time_desc = ""
-
-        logger.info(f"Starting {self.source.upper()} collection with {len(queries)} queries, max {max_calls} calls{time_desc}")
+        logger.info(f"Starting {self.source.upper()} collection with {len(queries)} queries, max {max_calls} calls")
 
         for query, category in queries:
             if self.api_client.api_calls_made >= max_calls:
@@ -457,19 +416,7 @@ class NewsCollector:
 
             logger.debug(f"Searching: {query}")
 
-            # Call appropriate API based on source
-            if self.source == "gdelt":
-                # Use provided timespan or fall back to settings
-                effective_timespan = timespan or settings.gdelt_timespan
-                result = self.api_client.search_news(
-                    query,
-                    max_records=settings.gdelt_max_records,
-                    timespan=effective_timespan,
-                    start_datetime=start_datetime,
-                    end_datetime=end_datetime,
-                )
-            else:
-                result = self.api_client.search_news(query, category=category)
+            result = self.api_client.search_news(query, category=category)
 
             metrics.record(result)
             if result.failure is not None:
@@ -533,7 +480,7 @@ class NewsCollector:
         Args:
             limit: Maximum articles to scrape
             dry_run: If True, don't save to database
-            stats: The run's stats, counted into once the phase's session has committed
+            stats: The run's stats, counted into as each article's update commits
                 (default: new stats)
 
         Returns:
@@ -547,9 +494,6 @@ class NewsCollector:
         scrape_limit: int = 100,
         dry_run: bool = False,
         brand_only: bool = True,
-        start_datetime: datetime | None = None,
-        end_datetime: datetime | None = None,
-        timespan: str | None = None,
     ) -> CollectionStats:
         """
         Run full daily collection: API fetch + scraping.
@@ -559,15 +503,10 @@ class NewsCollector:
             scrape_limit: Maximum articles to scrape
             dry_run: If True, don't save to database
             brand_only: If True, search only by brand names (no keywords)
-            start_datetime: For GDELT - start of date range (overrides timespan)
-            end_datetime: For GDELT - end of date range
-            timespan: For GDELT - relative time window (e.g., "6h", "1w")
 
-        Note: The API source is determined by the `source` parameter passed to __init__.
-
-        A run given a start date reads past news, so its collection_runs row is a `backfill`
-        run; any other run is `live` (D075 §6). A dry run writes no collection_runs row (D075
-        §11). A run that raises records the counts it reached, with status `failed`.
+        A NewsData run reads recent news, so its collection_runs row is a `live` run (D075 §6,
+        amended by D077). A dry run writes no collection_runs row (D075 §11). A run that raises
+        records the counts it reached, with status `failed`.
 
         Returns:
             Combined CollectionStats
@@ -577,9 +516,6 @@ class NewsCollector:
                 max_calls=max_calls,
                 dry_run=dry_run,
                 brand_only=brand_only,
-                start_datetime=start_datetime,
-                end_datetime=end_datetime,
-                timespan=timespan,
                 stats=stats,
             )
             self.scrape_pending_articles(limit=scrape_limit, dry_run=dry_run, stats=stats)
@@ -587,7 +523,7 @@ class NewsCollector:
         return run_lifecycle(
             self.db,
             source=self.source,
-            run_mode=run_mode_for(start_datetime),
+            run_mode="live",
             dry_run=dry_run,
             body=body,
         )

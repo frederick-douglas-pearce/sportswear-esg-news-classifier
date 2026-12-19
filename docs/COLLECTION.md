@@ -8,7 +8,7 @@ This document provides detailed instructions for running the news collection pip
 
 The collection pipeline gathers ESG-related news articles from two sources:
 - **NewsData.io** - Paid API with real-time news (requires API key)
-- **GDELT DOC 2.0** - Free API with 3 months of historical data
+- **GDELT** - Free bulk Global Knowledge Graph files, one every 15 minutes (`--source gdelt_gkg`)
 
 All commands use `uv run` to execute within the project's virtual environment. Alternatively, you can activate the venv first with `source .venv/bin/activate` and omit `uv run`.
 
@@ -55,14 +55,8 @@ uv run python scripts/collect_news.py --dry-run --max-calls 5 -v
 # Run full daily collection using NewsData.io (requires API key)
 uv run python scripts/collect_news.py
 
-# Run collection using GDELT (free, no API key needed, 3 months history)
-uv run python scripts/collect_news.py --source gdelt
-
-# GDELT with shorter time window (for frequent collection)
-uv run python scripts/collect_news.py --source gdelt --timespan 6h
-
-# GDELT historical backfill for specific date range
-uv run python scripts/collect_news.py --source gdelt --start-date 2025-10-01 --end-date 2025-10-07
+# Run collection from GDELT's bulk GKG files (free, no API key needed; see below)
+uv run python scripts/collect_news.py --source gdelt_gkg
 
 # With custom limits
 uv run python scripts/collect_news.py --max-calls 100 --scrape-limit 50
@@ -73,8 +67,9 @@ uv run python scripts/collect_news.py -v
 
 ## GDELT Bulk GKG Files
 
-GDELT's DOC API refuses this host (#387), so GDELT is read from its bulk Global Knowledge Graph
-files instead (#388). GDELT publishes one GKG file every 15 minutes; `--source gdelt_gkg` reads the
+GDELT's DOC API refused this host (#387), so GDELT is read from its bulk Global Knowledge Graph
+files instead (#388); the DOC client was deleted in #393 (D077). GDELT publishes one GKG file
+every 15 minutes; `--source gdelt_gkg` reads the
 files due since the last run, each once, oldest first (#392, D076 and its amendment):
 
 ```bash
@@ -89,8 +84,6 @@ uv run python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
 # Scrape pending articles only (no API client, no NewsData key needed)
 uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
 ```
-
-`--source gdelt` stays the DOC API until #393 moves the cron to the bulk path.
 
 - **Which files.** The newest file comes from `lastupdate.txt`, and every live run reads the tail of
   `masterfilelist.txt` (about 130 MB whole, so it is read with HTTP Range requests) for its window:
@@ -121,9 +114,9 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
   parser's size limit is refused without being downloaded; each download asks for the body
   uncompressed, stops past its listed size, must have its body read within 5 minutes, and is retried
-  once on a transport failure or a 5xx. Nothing bounds the request phase as a whole (an accepted
-  residual, D076 amendment §4; a run-level wall clock is #393's). Files are held in memory and
-  dropped; nothing is written to disk.
+  once on a transport failure or a 5xx. The request phase as a whole is bounded by the cron's
+  wall clock (below, D077), not by the code. Files are held in memory and dropped; nothing is
+  written to disk.
 - **Filters.** The parser's articles go through the same filters as the API sources (in-run id and
   title duplicates, no brand, blocked domains) and the same upsert (id and title already stored).
 - **Counting.** A file counts as one fetch once it was downloaded and parsed, even if saving it then
@@ -140,29 +133,14 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
 
 The defaults are to be measured in operation (#410).
 
-## GDELT Historical Backfill
-
-To collect 3 months of historical data from GDELT in weekly batches:
-
-```bash
-# Run full 3-month backfill
-uv run python scripts/gdelt_backfill.py
-
-# Test first batch only (dry run)
-uv run python scripts/gdelt_backfill.py --dry-run --max-calls 5
-
-# Resume from a specific date
-uv run python scripts/gdelt_backfill.py --start-from 2025-11-01
-
-# Backfill only 1 month
-uv run python scripts/gdelt_backfill.py --months 1
-```
+A backfill of past GKG files is #394's; the DOC API's `scripts/gdelt_backfill.py` was deleted
+with its client (#393).
 
 ## Scheduled Collection (Cron)
 
 Set up automatic collection with two cron jobs:
 - **NewsData job**: Fetches from NewsData.io API + scrapes (4x daily, requires API key)
-- **GDELT job**: Fetches from GDELT API + scrapes (4x daily, free, no key needed)
+- **GDELT job**: Reads GDELT's bulk GKG files + scrapes (hourly, free, no key needed)
 
 ```bash
 # Install both cron jobs
@@ -189,7 +167,18 @@ tail -f logs/gdelt_$(date +%Y%m%d).log        # GDELT logs
 | Time | Job | Description |
 |------|-----|-------------|
 | 12am, 6am, 12pm, 6pm | NewsData | NewsData.io API (50 calls) + scrape (100 articles) |
-| 3am, 9am, 3pm, 9pm | GDELT | GDELT API (6h window) + scrape (100 articles) |
+| Hourly at :30 | GDELT | Bulk GKG files since the last run (`--source gdelt_gkg`, about 4) + scrape (50 articles), stopped at 50 minutes |
+
+**The GDELT job's wall clock** (#393, D077). `scripts/cron_scrape.sh` runs the bulk path under
+`timeout --kill-after=60 3000` (`GDELT_WALL_CLOCK_SECONDS` overrides 3000), which signals uv and
+Python both, so a run ends before the next hourly one starts. A run stopped that way loses the file
+it was reading (its transaction and `gkg_files` claim roll back with the connection, and the live
+lock is released), keeps every file and scrape it had committed (each scrape commits on its own),
+and its `collection_runs` row stays `running`: a live `gdelt_gkg` row still `running` after the next
+scheduled run was stopped. The log's finish line names exit 124 (the wall clock) and 137 (SIGKILL:
+the backstop, or out of memory). Moving from the DOC API's job: `./scripts/setup_cron.sh
+remove-scrape && ./scripts/setup_cron.sh install-scrape` (until then the old entry runs the bulk
+path at the old times).
 
 ## Scrape-Only Mode
 
@@ -207,33 +196,30 @@ uv run python scripts/collect_news.py --scrape-only --scrape-limit 50
 
 | Option | Description | Default |
 |--------|-------------|---------|
-| `--source SOURCE` | `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (bulk GKG files) | `newsdata` |
+| `--source SOURCE` | `newsdata` or `gdelt_gkg` (bulk GKG files) | `newsdata` |
 | `--dry-run` | Don't save to database, just show what would be done | False |
 | `--max-calls N` | Maximum API calls to make (not with `gdelt_gkg`) | 200 |
 | `--max-files N` | `gdelt_gkg` only, not with `--scrape-only`: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`) |
 | `--with-keywords` | Search with brand + keyword combinations (not with `gdelt_gkg`) | False |
 | `--scrape-only` | Only scrape pending articles, skip API collection | False |
 | `--scrape-limit N` | Maximum articles to scrape | 100 |
-| `--timespan SPAN` | `gdelt` (DOC API) only: relative time window (e.g., `6h`, `1d`, `1w`, `3m`) | `3m` |
-| `--start-date DATE` | `gdelt` (DOC API) only: start date for historical collection (YYYY-MM-DD) | - |
-| `--end-date DATE` | `gdelt` (DOC API) only: end date for historical collection (YYYY-MM-DD) | - |
 | `-v, --verbose` | Enable verbose/debug logging | False |
 
 ## Failed Calls and Exit Codes
 
-Each API call ("fetch") either returns articles or fails with one class (`src/data_collection/fetch_failures.py`, #387, D072):
+Each fetch (a NewsData call or a GKG file) either returns articles or fails with one class (`src/data_collection/fetch_failures.py`, #387, D072):
 
 | Class | Meaning |
 |-------|---------|
 | `rate_limited` | HTTP 429 |
-| `http_error` | Any other non-success status, and a NewsData 200 whose body reports an error (`status` other than `success`). A GDELT 200 with a plain-text error body is `parse` |
+| `http_error` | Any other non-success status, and a NewsData 200 whose body reports an error (`status` other than `success`). |
 | `transport` | The request did not complete: timeout, connection refused or dropped |
 | `parse` | The body is not the expected JSON shape, or every item it returned failed to parse |
 | `checksum` | Bulk GKG files only: the file's md5 is not the one GDELT lists for it (#390, D074) |
 
-A GDELT body with no `articles` key is an empty result, not a failure. Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
+Items that cannot be parsed (no URL or title, or a parse error) are dropped and counted as unparseable articles.
 
-NewsData is called with httpx directly (the `newsdataapi` SDK hid the failure class and slept up to 30 minutes between retries). A NewsData call that fails in transport or with a 5xx is retried once after 30 seconds; a 429 is never retried. GDELT calls are not retried. `--max-calls` and the run's `api_calls` count calls, not HTTP requests: a retried NewsData call counts once and makes two requests. The run records how many calls were retried and how many of those retries recovered.
+NewsData is called with httpx directly (the `newsdataapi` SDK hid the failure class and slept up to 30 minutes between retries). A NewsData call that fails in transport or with a 5xx is retried once after 30 seconds; a 429 is never retried. `--max-calls` and the run's `api_calls` count calls, not HTTP requests: a retried NewsData call counts once and makes two requests. The run records how many calls were retried and how many of those retries recovered.
 
 The API key travels in the request's query string. The collection code never logs it, but httpx logs each request's URL at INFO on the `httpx` logger, so the key stays out of the logs only because `collect_news.py`'s `setup_logging` holds that logger at WARNING (tested through `main` in `tests/test_collection_fetch_failures.py::TestApiKeyStaysOutOfLogs`). Any other caller that builds a `NewsDataClient` with httpx logging at INFO would write the key; moving it to a header is #402, and the key the SDK already wrote to old logs is #400.
 
@@ -245,7 +231,7 @@ The run's summary prints failed calls by class, retried calls (and how many reco
 | 1 | Configuration error (before any run starts), or the run raised: an exception other than an HTTP request error, an unreadable or wrongly shaped body, or an item that fails to parse. One raised in the API phase ends the run before the scrape phase | `failed`; no row for a configuration error, under `--scrape-only`, or when the run's row was never created |
 | 2 | Errors recorded: every call of the source failed (`<source>: all <n> calls failed (...)`; `files` for `gdelt_gkg`), or an article failed to save; for `gdelt_gkg` also the run errors listed under [GDELT Bulk GKG Files](#gdelt-bulk-gkg-files) | `partial` |
 
-uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text followed by the errors recorded before it (five entries at most, then a count of the rest) and the counts it reached. A dry run whose every call failed also exits 2; a dry run writes no `collection_runs` row (#391). The cron wrappers log the script's exit code (`set -e` no longer ends them first), and `scripts/gdelt_backfill.py` exits 2 when any batch recorded errors.
+uv and argparse also exit 2 on their own errors. `--scrape-only` writes no `collection_runs` row and does not exit 2 (scraping records no errors). A `partial` run writes its first five errors (and a count of the rest) to `collection_runs.error_message`, a `failed` run the exception's text followed by the errors recorded before it (five entries at most, then a count of the rest) and the counts it reached. A dry run whose every call failed also exits 2; a dry run writes no `collection_runs` row (#391). The cron wrappers log the script's exit code (`set -e` no longer ends them first; `tests/test_cron_wrappers.py`, #403).
 
 ## Status Reporting
 
