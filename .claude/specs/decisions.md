@@ -5131,8 +5131,10 @@ run's source and an article's provenance are different fields.
    every count, `0` and `{}` included, and a run killed before it completed keeps its `source` and
    `run_mode` with NULL counts. With no default on either side, `create_all` and migration 010
    build the same schema. A fetch that raised returned no result and is not counted: the run ends
-   with status `failed` and its exception in `error_message` (owner, PR #407 round 1).
-5. **`api_calls_made`.** Kept for existing readers. Call-unit runs write it from the same count as
+   with status `failed` and its exception in `error_message` (owner, PR #407 round 1). *(Amended by
+   D076, #392: a failed run's `error_message` is its exception followed by the errors recorded
+   before it, at most five entries; both collectors.)*
+5. **`api_calls_made`.** *(Amended by D076 §10, #392: a file-unit run writes `api_calls_made` NULL at creation.)* Kept for existing readers. Call-unit runs write it from the same count as
    `fetches_attempted`, not from the client's lifetime counter; file runs write NULL. Both are
    written when the run completes; a run killed before it completed keeps the insert default 0.
    `fetches_attempted` supersedes it.
@@ -5188,3 +5190,126 @@ run's source and an article's provenance are different fields.
   UTC, and compares the result with what `create_all` builds from the model. A further run field
   needs a later migration, the model change, and its own comparison against a frozen pre-migration
   table.
+
+## D076: The Bulk GDELT Path Tracks Each GKG File in a gkg_files Table, Committed With Its Articles (#392, for #388)
+
+**Date:** 2026-12-18. **Status:** accepted (architect pass at #392's plan, approve with changes;
+the owner approved the plan 2026-12-18, kept the one download retry, and accepted the defaults
+pending measurement in operation, #410). Amends D075 §5 for file-unit runs, and D075 §4 for a
+failed run's `error_message` on both collectors (round-2 amendment below).
+
+**Context.** #392 fetches GKG files on a schedule and must catch up after missed runs without
+gaps or double work. #389 measured about 120–140 brand-matched rows a day, 0–4 already stored,
+210–470 MB a day zipped; GDELT keeps every file online. `masterfilelist.txt` is about 130 MB and
+its host serves byte ranges (checked 2026-12-18). D074 trusts a file on its md5 only if the
+listing came over HTTPS.
+
+**Decision.**
+1. **State.** A `gkg_files` table (migration 011, `IF NOT EXISTS`, identical to what `init_db`
+   builds): one row per listed stamp the path has resolved, `status` `processed`, `refused` or
+   `failed`, with the listing's url, size and md5, the failure class, attempts, articles returned,
+   the run and its mode. A file's articles and its `processed` row commit in one transaction. Not
+   derived from `collection_runs` (D075).
+2. **Selection.** Listed stamps newer than the newest live row, plus every `failed` row, oldest
+   first, at most 48 a run (`GKG_MAX_FILES_PER_RUN`, `--max-files`). `processed` is final;
+   `refused` (the parser's `parse`, including oversize) is not retried, and deleting its row
+   re-queues it. A download failure or md5 mismatch is `failed` and retried every run until it
+   succeeds. The first live run anchors at the current file. A horizon older than 3 days
+   (`GKG_CATCHUP_MAX_DAYS`) is a run error naming the skipped span; the run continues from now
+   minus 3 days.
+3. **Containment and concurrency.** An exception in a file's body rolls back that file, marks it
+   `failed` and moves on. A run claims a stamp before downloading it (insert on conflict do
+   nothing; skip-locked for a retry); a stamp another run holds is skipped and not counted. No
+   global lock.
+4. **Listing.** HTTPS only, no HTTP fallback, no redirects, TLS verified, host pinned to
+   `data.gdeltproject.org`. `lastupdate.txt` for the newest file; the tail of `masterfilelist.txt`
+   by Range requests for catch-up, a 206 with a consistent `Content-Range` required (a 200 is
+   refused). A stamp listed with conflicting size or md5 is refused. A failed listing fetch is a
+   run error, not a file fetch (D072). Each download is capped at its listed size, held in memory,
+   retried once on transport or 5xx (owner's call at the plan gate).
+5. **Run errors (exit 2).** A failed or refused file; a listing failure; a stale feed (newest
+   listed file older than 90 minutes at run start, `GKG_STALE_AFTER_MINUTES`); a catch-up skip; a
+   zero-match day: a UTC day judged once, by the run that completes it (a later stamp is in the
+   table, none of the day's rows is `failed`, and the day is not cut by the anchor or a skip),
+   when its `processed` rows returned no article. No new file on a fresh feed is not an error and
+   records no fetch. Run-level errors are written ahead of file errors in `error_message`.
+   "Not cut" is read from the table: a row is stamped before the day (tracking began before it),
+   and no two consecutive rows from the last one before the day to the first one after it are
+   more than the stale span apart (a skip or an outage); a few missing GDELT slots do not stop a
+   day being judged. The run that completes a day is the one for which it is complete with its
+   own rows and was not with them taken as `failed`.
+6. **Shared code.** Filtering (pure), saving (counts returned, added after the caller's commit,
+   D075 §10), scraping and the run lifecycle are module-level functions both collectors call. The
+   run source is a lifecycle argument; the clients carry none.
+7. **CLI.** `collect_news.py --source gdelt_gkg` until #393 switches the cron.
+8. **Unchanged.** Scrape order and caps; no cross-source URL dedup beyond the md5(url) id and the
+   title check.
+9. **Disk.** Nothing is written to disk; one file in memory at a time; no retention window, since
+   GDELT keeps every file online.
+10. **Amends D075 §5.** A file-unit run writes `api_calls_made` NULL at creation. The all-failed
+    error and the no-fetch log line word the unit from `fetch_unit`.
+
+**Consequences.**
+- #394 writes `gkg_files` rows through the same per-file path (resumable; live and backfill never
+  process a stamp twice), finds gaps by set difference, and must keep its rows from crowding
+  NewsData's out of the `created_at`-ordered scrape queue.
+- #393's cron switch is `--source gdelt_gkg` with `--max-files`; deleting the DOC client does not
+  touch the bulk path.
+- A missed run cannot report itself; liveness stays with `run_audit` and #396.
+
+**Amendment (2026-12-18, PR #411 round-1 scope ruling, approved by the owner).** Code review
+found that §2's horizon left files below the newest row unread for good, and that §3's claims
+about overlapping runs did not hold. The owner chose the live lock (option A), a retry share of a
+quarter (to be measured, #410), the savepoint per article including its change to the API
+sources, and to keep every hardening item in #411.
+- **Context.** #389 reported about 120 brand-matched titles a day under the lenient patterns, 54
+  under the strict ones, and about 84 more found by extracted names only (not "120–140").
+- **§1.** The migration and the model are compared in
+  `tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds`.
+- **§2.** A live run reads every listed file with no row from the window's start (the later of
+  `GKG_CATCHUP_MAX_DAYS` before now and the oldest live row) through the newest listed file, plus
+  the live `failed` rows. Retries take at most a quarter of the run's files (at least one), oldest
+  first; new files fill the rest. A row's `run_mode` is that of the run that first claimed it and
+  never changes. Deleting a `refused` row re-queues it while its stamp is inside the window; older
+  stamps are #394's. Every live run reads the master list's tail for the window; a failed read is
+  a run error and the run still reads the newest file. `GKG_CATCHUP_MAX_DAYS` must be 1 to 30
+  (the run is refused otherwise), as must a file bound and a stale limit of at least 1. The
+  window's start uses the oldest live row in the table, not only the rows a run loads. The
+  ceiling error is unchanged. A file that keeps failing is retried by later live runs within the
+  retry share; the owner may set it `refused` by hand; a cap on attempts is left to #410.
+- **§3.** A live run holds a PostgreSQL advisory lock across reading files and judging days; a
+  second live run records a run error and reads nothing. Backfill runs do not take it. Residual: a
+  live run's claim of a new stamp a backfill holds waits for it, then skips it if it was resolved.
+  Each article is saved in its own savepoint; a unique violation counts as the duplicate it names,
+  not a file failure, on the API sources too (the title check behind it is #412). If marking a
+  raised file `failed` itself fails, the run raises.
+- **§4.** A file listed over `GKG_MAX_UNCOMPRESSED_BYTES` plus zip overhead is `refused` without
+  being downloaded. Only a unique violation counts as a duplicate article; any other integrity
+  error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or
+  `transport`, never `parse`. Any line naming a GKG file must be a well-formed listing, or the listing is refused.
+  Every request asks for the body uncompressed and refuses another encoding; every body must be
+  read within 5 minutes of the start of its body read; TLS verification is set explicitly.
+  Nothing bounds the request phase as a whole, so a stalled request holds the file's transaction,
+  its claim and the live lock until it ends. Accepted residual (owner, PR #411 rounds 4 and 5); a
+  run-level wall clock around the bulk cron command is #393's.
+- **§5.** A stamp the run newly claimed is absent, not `failed`, when testing whether a day was
+  complete before the run. Accepted residual: a day whose completing run ends before judging it
+  is left unjudged (#396 covers yield). Errors a run recorded are kept on it, and logged, even
+  when the run then raises (see the round-2 amendment for how a failed run stores them).
+- **§6.** Filtering is not pure: it adds to the seen sets the caller passes, which the bulk path
+  copies and keeps only once a file commits.
+- **Counting (D075 §4 per file).** A file counts as one fetch, in its result's class, once its
+  download and parse returned, even if its transaction then raised; one that raised before that
+  counts nothing. Either way it is a file error.
+- **Dry run.** A dry run writes no rows; `init_db` may create a missing table (#408).
+
+**Amendment (2026-12-18, PR #411 round-2 fix and round-3 scope ruling, approved by the owner).**
+Amends D075 §4. A run that raises keeps the errors it had recorded, and `collector.run_lifecycle`,
+which both collectors run, writes a failed run's `error_message` as the exception first, never
+cut, then the run's recorded errors (for the bulk path, run-level errors before file errors), at
+most five entries in all and "(+N more)" for the rest. This applies to NewsData and DOC API runs
+as well, where it keeps, for example, an all-calls-failed error recorded before the scrape phase
+raised. Nothing parses `error_message`; #396 reads status and counts. Accepted residual: the
+entries are joined with "; ", so an exception text holding "; " cannot be split back out. D072
+§4's all-failed prefix now follows the exception on a failed run; `collection_runs.source`
+(D075) names the source.

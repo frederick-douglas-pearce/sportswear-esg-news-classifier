@@ -6,21 +6,26 @@ Usage:
     python scripts/collect_news.py [OPTIONS]
 
 Options:
-    --source SOURCE     API source: 'newsdata' or 'gdelt' (default: newsdata)
+    --source SOURCE     'newsdata', 'gdelt' (the DOC API) or 'gdelt_gkg' (GDELT's bulk GKG
+                        files, #392) (default: newsdata)
     --dry-run           Don't save to database, just show what would be done
     --max-calls N       Maximum API calls to make (default: 200)
     --scrape-only       Only scrape pending articles, skip API collection
     --scrape-limit N    Maximum articles to scrape (default: 100)
     --with-keywords     Search with brand + keyword combinations (old behavior)
-    --timespan SPAN     GDELT only: relative time window (e.g., 6h, 1d, 1w, 3m)
-    --start-date DATE   GDELT only: start date for historical collection (YYYY-MM-DD)
-    --end-date DATE     GDELT only: end date for historical collection (YYYY-MM-DD)
+    --timespan SPAN     gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m)
+    --start-date DATE   gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD)
+    --end-date DATE     gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD)
+    --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)
     --verbose, -v       Enable verbose logging
 
 Exit codes:
     0  success; some calls may have failed (counted by class in the summary)
     1  configuration error, or collection raised
-    2  errors recorded: every call of the source failed, or an article failed to save
+    2  errors recorded: every call of the source failed, or an article failed to save;
+       gdelt_gkg also: another live run holds the live lock, a file failed or was refused, the
+       file list could not be read, a stale feed, a catch-up skip, or a completed UTC day with no
+       brand-matched article (D076)
        (uv and argparse also exit 2 on their own errors)
 
 Examples:
@@ -42,6 +47,12 @@ Examples:
     # Use keyword-filtered queries
     python scripts/collect_news.py --with-keywords
 
+    # Read GDELT's bulk GKG files (each file once, catching up after a missed run)
+    python scripts/collect_news.py --source gdelt_gkg
+
+    # See what the bulk path would read and save, writing no rows (apply migration 011 first)
+    python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
+
     # Only scrape pending articles
     python scripts/collect_news.py --scrape-only --scrape-limit 50
 """
@@ -54,9 +65,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.data_collection.collector import NewsCollector
+from src.data_collection.collector import NewsCollector, scrape_pending
 from src.data_collection.config import settings
 from src.data_collection.database import db
+from src.data_collection.fetch_failures import GKG_SOURCE
+from src.data_collection.gkg_collector import GkgCollector
+from src.data_collection.scraper import ArticleScraper
 
 
 def setup_logging(verbose: bool = False) -> None:
@@ -80,9 +94,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--source",
-        choices=["newsdata", "gdelt"],
+        choices=["newsdata", "gdelt", GKG_SOURCE],
         default="newsdata",
-        help="API source: 'newsdata' (requires API key) or 'gdelt' (free, 3 months history)",
+        help=(
+            "'newsdata' (requires API key), 'gdelt' (the DOC API, free, 3 months history) or "
+            f"'{GKG_SOURCE}' (GDELT's bulk GKG files)"
+        ),
     )
     parser.add_argument(
         "--dry-run",
@@ -90,9 +107,15 @@ def parse_args() -> argparse.Namespace:
         help="Don't save to database, just show what would be done",
     )
     parser.add_argument(
+        "--max-files",
+        type=int,
+        default=None,
+        help=f"{GKG_SOURCE} only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)",
+    )
+    parser.add_argument(
         "--max-calls",
         type=int,
-        default=settings.max_api_calls_per_day,
+        default=None,
         help=f"Maximum API calls to make (default: {settings.max_api_calls_per_day})",
     )
     parser.add_argument(
@@ -114,17 +137,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--timespan",
         type=str,
-        help="GDELT only: relative time window (e.g., 6h, 1d, 1w, 3m). Overrides GDELT_TIMESPAN env var.",
+        help="gdelt (DOC API) only: relative time window (e.g., 6h, 1d, 1w, 3m). Overrides GDELT_TIMESPAN env var.",
     )
     parser.add_argument(
         "--start-date",
         type=str,
-        help="GDELT only: start date for historical collection (YYYY-MM-DD). Overrides --timespan.",
+        help="gdelt (DOC API) only: start date for historical collection (YYYY-MM-DD). Overrides --timespan.",
     )
     parser.add_argument(
         "--end-date",
         type=str,
-        help="GDELT only: end date for historical collection (YYYY-MM-DD). Use with --start-date.",
+        help="gdelt (DOC API) only: end date for historical collection (YYYY-MM-DD). Use with --start-date.",
     )
     parser.add_argument(
         "-v",
@@ -149,6 +172,34 @@ def parse_date(date_str: str) -> datetime:
     return datetime.strptime(date_str, "%Y-%m-%d")
 
 
+def report(logger: logging.Logger, stats, unit: str) -> int:
+    """Log the run's summary; 2 when it recorded errors, else 0."""
+    logger.info(f"Collection complete:")
+    logger.info(f"  Fetches ({unit}): {stats.api_calls}")
+    logger.info(f"  New articles: {stats.articles_fetched}")
+    logger.info(f"  Duplicate IDs skipped: {stats.articles_duplicates}")
+    logger.info(f"  Duplicate titles skipped: {stats.articles_duplicate_title}")
+    logger.info(f"  Filtered (no brand): {stats.articles_no_brand}")
+    logger.info(f"  Filtered (blocked domain): {stats.articles_blocked_domain}")
+    logger.info(f"  Articles scraped: {stats.articles_scraped}")
+    logger.info(f"  Scrape failures: {stats.articles_scrape_failed}")
+    logger.info(f"  Failed {unit}: {format_fetch_failures(stats.fetch_failures)}")
+    logger.info(f"  Retried {unit}: {stats.metrics.retried} ({stats.metrics.recovered} recovered)")
+    logger.info(f"  Unparseable articles: {stats.articles_unparseable}")
+    if stats.metrics.dropped:
+        logger.info(f"  Dropped rows: {dict(sorted(stats.metrics.dropped.items()))}")
+
+    if stats.errors:
+        logger.warning(f"  Errors encountered: {len(stats.errors)}")
+        for error in stats.errors[:5]:
+            logger.warning(f"    - {error}")
+        if len(stats.errors) > 5:
+            logger.warning(f"    ... and {len(stats.errors) - 5} more")
+        return 2
+
+    return 0
+
+
 def main() -> int:
     """Main entry point."""
     args = parse_args()
@@ -163,7 +214,29 @@ def main() -> int:
         logger.info("Tip: Use --source gdelt to collect from GDELT (no API key needed)")
         return 1
 
-    # Parse and validate date range options (GDELT only)
+    if args.source == GKG_SOURCE:
+        refused = [
+            flag
+            for flag, given in (
+                ("--max-calls", args.max_calls is not None),
+                ("--timespan", args.timespan is not None),
+                ("--start-date", args.start_date is not None),
+                ("--end-date", args.end_date is not None),
+                ("--with-keywords", args.with_keywords),
+            )
+            if given
+        ]
+        if refused:
+            logger.error(f"{', '.join(refused)} cannot be used with --source {GKG_SOURCE}")
+            return 1
+    if args.max_files is not None and (args.source != GKG_SOURCE or args.scrape_only):
+        logger.error(f"--max-files is only supported with --source {GKG_SOURCE}, and not with --scrape-only")
+        return 1
+    if args.max_files is not None and args.max_files < 1:
+        logger.error("--max-files must be at least 1")
+        return 1
+
+    # Parse and validate date range options (gdelt, the DOC API, only)
     start_datetime = None
     end_datetime = None
     timespan = args.timespan
@@ -190,6 +263,21 @@ def main() -> int:
         timespan = None
 
     try:
+        if args.source == GKG_SOURCE and args.scrape_only:
+            # The bulk path's scrape phase needs no API client (NewsCollector would build one)
+            logger.info("Running scrape-only mode")
+            stats = scrape_pending(db, ArticleScraper(), limit=args.scrape_limit, dry_run=args.dry_run)
+            return report(logger, stats, unit="files")
+
+        if args.source == GKG_SOURCE:
+            logger.info(f"Running {GKG_SOURCE} collection")
+            stats = GkgCollector().collect(
+                max_files=args.max_files,
+                scrape_limit=args.scrape_limit,
+                dry_run=args.dry_run,
+            )
+            return report(logger, stats, unit="files")
+
         collector = NewsCollector(source=args.source)
 
         brand_only = not args.with_keywords
@@ -204,7 +292,7 @@ def main() -> int:
             mode = "brand-only" if brand_only else "with keywords"
             logger.info(f"Running {args.source.upper()} collection in {mode} mode")
             stats = collector.collect_daily_news(
-                max_calls=args.max_calls,
+                max_calls=args.max_calls if args.max_calls is not None else settings.max_api_calls_per_day,
                 scrape_limit=args.scrape_limit,
                 dry_run=args.dry_run,
                 brand_only=brand_only,
@@ -213,27 +301,7 @@ def main() -> int:
                 timespan=timespan,
             )
 
-        logger.info(f"Collection complete:")
-        logger.info(f"  API calls made: {stats.api_calls}")
-        logger.info(f"  New articles: {stats.articles_fetched}")
-        logger.info(f"  Duplicate IDs skipped: {stats.articles_duplicates}")
-        logger.info(f"  Duplicate titles skipped: {stats.articles_duplicate_title}")
-        logger.info(f"  Filtered (no brand): {stats.articles_no_brand}")
-        logger.info(f"  Articles scraped: {stats.articles_scraped}")
-        logger.info(f"  Scrape failures: {stats.articles_scrape_failed}")
-        logger.info(f"  Failed calls: {format_fetch_failures(stats.fetch_failures)}")
-        logger.info(f"  Retried calls: {stats.metrics.retried} ({stats.metrics.recovered} recovered)")
-        logger.info(f"  Unparseable articles: {stats.articles_unparseable}")
-
-        if stats.errors:
-            logger.warning(f"  Errors encountered: {len(stats.errors)}")
-            for error in stats.errors[:5]:
-                logger.warning(f"    - {error}")
-            if len(stats.errors) > 5:
-                logger.warning(f"    ... and {len(stats.errors) - 5} more")
-            return 2
-
-        return 0
+        return report(logger, stats, unit="calls")
 
     except Exception as e:
         logger.exception(f"Collection failed: {e}")

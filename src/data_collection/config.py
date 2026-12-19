@@ -34,6 +34,17 @@ class Settings(BaseModel):
     gkg_max_uncompressed_bytes: int = Field(
         default_factory=lambda: int(os.getenv("GKG_MAX_UNCOMPRESSED_BYTES", str(64 * 1024 * 1024)))
     )
+    # The bulk GKG path's run (#392, D076): files one run processes, the age of the newest listed
+    # file past which the feed is stale, and how far back a live run catches up
+    gkg_max_files_per_run: int = Field(
+        default_factory=lambda: int(os.getenv("GKG_MAX_FILES_PER_RUN", "48"))
+    )
+    gkg_stale_after_minutes: int = Field(
+        default_factory=lambda: int(os.getenv("GKG_STALE_AFTER_MINUTES", "90"))
+    )
+    gkg_catchup_max_days: int = Field(
+        default_factory=lambda: int(os.getenv("GKG_CATCHUP_MAX_DAYS", "3"))
+    )
     project_root: Path = Field(
         default_factory=lambda: Path(__file__).parent.parent.parent
     )

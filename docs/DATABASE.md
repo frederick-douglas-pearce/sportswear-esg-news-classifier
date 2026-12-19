@@ -54,9 +54,29 @@ writes them reaches the collector. A dry run writes no row.
 | `articles_dropped` | JSONB | Items left out by rule, by reason (the GKG parser's `non_web`, `no_title`, `no_brand`); not the collector's no-brand filter |
 | `articles_fetched` | Integer | Articles inserted as new rows, counted once their session committed (before #391 a dry run also wrote a row, counting articles it would have saved) |
 | `articles_duplicates` | Integer | Articles skipped as duplicates by ID: repeated within the run or already stored |
-| `api_calls_made` | Integer | Superseded by `fetches_attempted`: from 010 written when the run completes, the same count for call runs and NULL for file runs; a run killed before it completed keeps the insert default 0 |
+| `api_calls_made` | Integer | Superseded by `fetches_attempted`: from 010 written when the run completes, the same count for call runs and NULL for file runs; a call run killed before it completed keeps the insert default 0, a file run NULL (written at creation, #392, D076 §10) |
 | `articles_scraped`, `articles_scrape_failed` | Integer | The run's scrape phase over the shared pending queue, whatever source inserted the articles, counted once the phase committed; not a measure of the run's source |
-| `error_message` | Text | A `partial` run's first five errors, a `failed` run's exception |
+| `error_message` | Text | A `partial` run's first five errors; a `failed` run's exception followed by the errors recorded before it (five entries at most, then a count of the rest; D075 §4 as amended by D076) |
+
+## GKG Files Table
+
+`gkg_files` (migration `011_gkg_files.sql`, #392, D076; `init_db()` builds the same table, compared in
+`tests/test_gkg_collector_db.py::test_migration_011_builds_what_the_model_builds`) holds
+one row per GDELT GKG file the bulk path (`--source gdelt_gkg`) has resolved. A file's articles and
+its `processed` row commit in one transaction. Apply 011 before the bulk path runs (010 first).
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `stamp` | String(14), PK | The file's UTC stamp, `YYYYMMDDHHMMSS`; sorts as time |
+| `url`, `size`, `md5` | Text, BigInteger, String | As GDELT listed the file; a `failed` file is retried from them |
+| `status` | String | `processed`, `refused` (the parser refused it, or its listed size is over the parser's limit; not retried; deleting the row re-queues it while its stamp is inside the live window) or `failed` (retried by later live runs, at most a quarter of each run's file bound, at least one) |
+| `failure` | String | The last failure's class (`rate_limited`, `http_error`, `transport`, `checksum`, `parse`), or `error` for an exception while the file was read or saved; NULL when processed |
+| `attempts` | Integer | Times a run read the file |
+| `articles_returned` | Integer | Brand-matched articles the parser returned, before the collector's filters; NULL unless processed |
+| `rows_unparseable` | Integer | Rows the parser could not read; NULL unless processed |
+| `run_id` | UUID, FK | The `collection_runs` row that last resolved the file |
+| `run_mode` | String | `live` or `backfill`, from the run that first claimed the file; never changed. A live run's window starts no earlier than the oldest live row, and it retries live rows only |
+| `processed_at` | DateTime (tz) | When the row was last resolved |
 
 ## Labeling Tables
 

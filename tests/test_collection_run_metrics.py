@@ -2,7 +2,7 @@
 
 Clients run for real against an httpx MockTransport and the database is a mock. The
 RUN_DB_TESTS tier in tests/test_database.py writes hand-built metrics through the Database API
-and reads them back; no database test runs the collector end to end (#392's plan).
+and reads them back; tests/test_gkg_collector_db.py runs each collector end to end (#392).
 """
 
 from contextlib import contextmanager

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Generator
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, null, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -156,7 +156,8 @@ class Database:
         Both are required, so no caller records a backfill as `live` by omission (D075 §6).
         Written at creation so a run that raises, or is killed, still says what it was fetching
         (D075 §2). `source` is the fetch path: a run on the bulk path passes `gdelt_gkg`
-        whatever its CLI flag (#392). A ValueError names a source outside `SOURCE_UNITS` or a
+        whatever its CLI flag (#392). A file-unit run's `api_calls_made` is NULL from creation
+        (D076 §10). A ValueError names a source outside `SOURCE_UNITS` or a
         mode outside `RUN_MODES`.
         """
         fetch_unit(source)
@@ -168,6 +169,11 @@ class Database:
             source=source,
             run_mode=run_mode,
         )
+        if fetch_unit(source) == "file":
+            # A file run makes no API call: NULL from creation, so a run killed before it
+            # completes does not read as 0 calls (D076 §10, amending D075 §5). SQL NULL, since
+            # the ORM writes the column's default of 0 over a Python None
+            run.api_calls_made = null()
         session.add(run)
         session.flush()
         return run
