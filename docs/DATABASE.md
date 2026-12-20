@@ -43,8 +43,8 @@ writes them reaches the collector. A dry run writes no row.
 |--------|------|-------------|
 | `started_at`, `completed_at` | DateTime (tz) | Time-zone aware from 010; earlier values were UTC and are read as UTC |
 | `status` | String | `running`, `success`, `partial` (errors recorded) or `failed` (the run raised) |
-| `source` | String | The fetch path: `newsdata`, `gdelt` (the DOC API) or `gdelt_gkg` (bulk GKG files). Not the CLI flag, and not an article's provenance (`raw_response["source"]`, D074) |
-| `run_mode` | String | `live`, or `backfill` for a run given a start date (`gdelt_backfill.py`, `--start-date`), which reads past news and is not part of a live source's health record |
+| `source` | String | The fetch path: `newsdata` or `gdelt_gkg` (bulk GKG files); `gdelt` on rows from the DOC API, deleted in #393. Not the CLI flag, and not an article's provenance (`raw_response["source"]`, D074) |
+| `run_mode` | String | `live`, or `backfill` for a run over past news (rows from the deleted `gdelt_backfill.py`; the GKG backfill, #394), which is not part of a live source's health record. A row that stays `running` is inferred stopped, not known to be, and does not say which kind of run wrote it: see [COLLECTION.md](COLLECTION.md#scheduled-collection-cron) for what can leave one (D077) |
 | `fetches_attempted` | Integer | Fetches that returned a result: calls for `newsdata` and `gdelt`, files for `gdelt_gkg` (`fetch_failures.SOURCE_UNITS`). A retried fetch counts once; a fetch that raised ends the run `failed` and is not counted |
 | `fetches_succeeded` | Integer | Fetches with a usable result; plus the sum of `fetch_failures`, equals `fetches_attempted` |
 | `fetch_failures` | JSONB | Failed fetches by class (`rate_limited`, `http_error`, `transport`, `parse`, `checksum`) |
@@ -385,8 +385,6 @@ The restore command includes safety features:
 | `NEWSDATA_API_KEY` | NewsData.io API key | Required (for NewsData) |
 | `MAX_API_CALLS_PER_DAY` | API rate limit | `200` |
 | `SCRAPE_DELAY_SECONDS` | Delay between scrape requests | `2` |
-| `GDELT_TIMESPAN` | Default GDELT time window | `3m` |
-| `GDELT_MAX_RECORDS` | Max records per GDELT query | `250` |
 | `GKG_MAX_UNCOMPRESSED_BYTES` | Largest unzipped GKG file the bulk parser reads (#390) | `67108864` |
 
 ### LLM Labeling

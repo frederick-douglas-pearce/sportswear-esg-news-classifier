@@ -20,10 +20,11 @@ COLLECT_SCHEDULE="0 0,6,12,18 * * *"
 COLLECT_ENTRY="$COLLECT_SCHEDULE $COLLECT_SCRIPT"
 COLLECT_COMMENT="# ESG News Collector - API fetch + scrape (4x daily)"
 
-# GDELT collection: runs at 3am, 9am, 3pm, 9pm (4x daily, offset from NewsData collection)
-SCRAPE_SCHEDULE="0 3,9,15,21 * * *"
+# GDELT collection from the bulk GKG files: hourly at minute 30 (offset from NewsData collection
+# at :00), about 4 files per run; cron_scrape.sh bounds each run to 50 minutes (#393, D077)
+SCRAPE_SCHEDULE="30 * * * *"
 SCRAPE_ENTRY="$SCRAPE_SCHEDULE $SCRAPE_SCRIPT"
-SCRAPE_COMMENT="# ESG News GDELT - collect from GDELT + scrape (4x daily)"
+SCRAPE_COMMENT="# ESG News GDELT - bulk GKG files + scrape (hourly)"
 
 # Monitoring: runs daily at 6am UTC
 MONITOR_SCHEDULE="0 6 * * *"
@@ -35,7 +36,8 @@ BACKUP_SCHEDULE="0 2 * * *"
 BACKUP_ENTRY="$BACKUP_SCHEDULE $BACKUP_SCRIPT backup"
 BACKUP_COMMENT="# ESG Database Backup - daily with rotation"
 
-# Agent daily labeling: runs at 6:30am (after collection completes)
+# Agent daily labeling: runs at 6:30am, after the 6am NewsData run starts; the hourly GDELT run
+# starts the same minute, and labeling reads only articles whose scrape has committed
 AGENT_LABELING_SCHEDULE="30 6 * * *"
 AGENT_LABELING_ENTRY="$AGENT_LABELING_SCHEDULE $AGENT_SCRIPT daily_labeling"
 AGENT_LABELING_COMMENT="# ESG Agent - daily labeling workflow"
@@ -71,13 +73,34 @@ install_collect() {
     fi
 }
 
+# The crontab's live lines that run the GDELT script (comment lines excluded, as cron excludes
+# them); empty when none. The job is installed as install-scrape writes it only when this is
+# exactly $SCRAPE_ENTRY: one line, the current schedule, nothing prefixed (#393)
+scrape_lines() {
+    crontab -l 2>/dev/null | grep -F "$SCRAPE_SCRIPT" | grep -v '^[[:space:]]*#'
+}
+
+# Print lines indented under a status label
+indented() {
+    sed 's/^/            /'
+}
+
 install_scrape() {
-    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
+    local lines
+    lines="$(scrape_lines)"
+    if [ "$lines" = "$SCRAPE_ENTRY" ]; then
         echo "GDELT job already installed."
-    else
-        (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
-        echo "✓ GDELT job installed (3am, 9am, 3pm, 9pm)"
+        return
     fi
+    if [ -n "$lines" ]; then
+        # Another schedule (the DOC API's 4x-daily job before #393), a duplicate, or a prefix on
+        # the job line: remove every line naming the script, then install the entry
+        echo "Replacing the installed GDELT job:"
+        echo "$lines" | indented
+        remove_scrape
+    fi
+    (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
+    echo "✓ GDELT job installed (hourly at :30)"
 }
 
 remove_collect() {
@@ -90,8 +113,8 @@ remove_collect() {
 }
 
 remove_scrape() {
-    if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-        crontab -l | grep -v "$SCRAPE_SCRIPT" | grep -v "ESG News GDELT" | grep -v "ESG News Scraper" | crontab -
+    if crontab -l 2>/dev/null | grep -qF "$SCRAPE_SCRIPT"; then
+        crontab -l | grep -vF "$SCRAPE_SCRIPT" | grep -v "ESG News GDELT" | grep -v "ESG News Scraper" | crontab -
         echo "✓ GDELT job removed."
     else
         echo "No GDELT job found."
@@ -296,8 +319,13 @@ case "$1" in
         else
             echo "Collection: NOT INSTALLED"
         fi
-        if crontab -l 2>/dev/null | grep -q "$SCRAPE_SCRIPT"; then
-            echo "GDELT:      ACTIVE (3am, 9am, 3pm, 9pm)"
+        SCRAPE_LINES="$(scrape_lines)"
+        if [ "$SCRAPE_LINES" = "$SCRAPE_ENTRY" ]; then
+            echo "GDELT:      ACTIVE (hourly at :30)"
+        elif [ -n "$SCRAPE_LINES" ]; then
+            echo "GDELT:      NOT AS INSTALL-SCRAPE WRITES IT:"
+            echo "$SCRAPE_LINES" | indented
+            echo "            run ./scripts/setup_cron.sh install-scrape to replace it"
         else
             echo "GDELT:      NOT INSTALLED"
         fi
@@ -333,7 +361,7 @@ case "$1" in
         fi
         echo ""
         echo "Current crontab:"
-        crontab -l 2>/dev/null | grep -E "(ESG|cron_|backup_)" || echo "(no ESG jobs)"
+        crontab -l 2>/dev/null | grep -E "(ESG|cron_|backup_|^GDELT_)" || echo "(no ESG jobs)"
         ;;
     *)
         echo "ESG News Collector - Cron Setup"
@@ -363,7 +391,7 @@ case "$1" in
         echo ""
         echo "Schedule:"
         echo "  NewsData (API + scrape):   midnight, 6am, noon, 6pm"
-        echo "  GDELT (free API + scrape): 3am, 9am, 3pm, 9pm"
+        echo "  GDELT (bulk GKG + scrape): hourly at :30"
         echo "  Backup (daily rotation):   2am"
         echo "  Monitoring (standalone):   6am UTC daily"
         echo "  Agent drift monitoring:    5:30am daily"

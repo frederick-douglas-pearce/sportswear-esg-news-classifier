@@ -564,22 +564,9 @@ class TestDataCollectionPipelineIntegration:
             with patch("src.data_collection.collector.NewsDataClient") as MockClient:
                 MockClient.return_value = MagicMock()
 
-                collector = NewsCollector(source="newsdata")
+                collector = NewsCollector()
 
                 assert collector.source == "newsdata"
-                MockClient.assert_called_once()
-
-    def test_news_collector_gdelt_source(self):
-        """Test NewsCollector initializes GDELT client when specified."""
-        from src.data_collection.collector import NewsCollector
-
-        with patch("src.data_collection.collector.db"):
-            with patch("src.data_collection.collector.GDELTClient") as MockClient:
-                MockClient.return_value = MagicMock()
-
-                collector = NewsCollector(source="gdelt")
-
-                assert collector.source == "gdelt"
                 MockClient.assert_called_once()
 
     def test_scraper_initialization(self):

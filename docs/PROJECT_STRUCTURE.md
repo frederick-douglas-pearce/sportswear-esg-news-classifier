@@ -23,7 +23,6 @@ sportswear-esg-news-classifier/
 │   ├── label_articles.py       # CLI script for LLM-based labeling
 │   ├── export_training_data.py # Export labeled data for ML training
 │   ├── export_website_feed.py  # Export JSON/Atom feeds for website
-│   ├── gdelt_backfill.py       # Historical backfill script (3 months)
 │   ├── cleanup_non_english.py  # Remove non-English articles from database
 │   ├── cleanup_false_positives.py # Identify/remove false positive brand matches
 │   ├── train.py                # Unified training script for FP/EP classifiers
@@ -34,7 +33,7 @@ sportswear-esg-news-classifier/
 │   ├── backup_db.sh            # Database backup script with rotation
 │   ├── deploy_cloudrun.sh      # Google Cloud Run deployment script
 │   ├── cron_collect.sh         # Cron wrapper for NewsData.io collection
-│   ├── cron_scrape.sh          # Cron wrapper for GDELT collection
+│   ├── cron_scrape.sh          # Cron wrapper for GDELT bulk GKG collection (hourly, wall clock)
 │   ├── cron_monitor.sh         # Cron wrapper for drift monitoring
 │   └── setup_cron.sh           # User-friendly cron management
 ├── notebooks/
@@ -60,11 +59,15 @@ sportswear-esg-news-classifier/
 │   │   ├── __init__.py
 │   │   ├── config.py           # Settings, brands, keywords, API configuration
 │   │   ├── api_client.py       # NewsData.io API wrapper with query generation
-│   │   ├── gdelt_client.py     # GDELT DOC 2.0 API wrapper (free, 3 months history)
+│   │   ├── brand_match.py      # Brand patterns and the scraper's brand test
+│   │   ├── fetch_failures.py   # FetchResult, failure classes, run metrics, source vocabulary
+│   │   ├── gkg_feed.py         # GDELT GKG file list and downloads (#392)
+│   │   ├── gkg_parser.py       # One GKG file to article records (#390)
+│   │   ├── gkg_collector.py    # Bulk GDELT run: each file once, oldest first (#392, D076)
 │   │   ├── scraper.py          # Full article text extraction with language detection
 │   │   ├── database.py         # PostgreSQL operations with SQLAlchemy
 │   │   ├── models.py           # SQLAlchemy models (Article, CollectionRun, labeling tables)
-│   │   └── collector.py        # Orchestrates API collection + scraping phases
+│   │   └── collector.py        # NewsData collection; shared filtering, saving, scraping, run record
 │   ├── labeling/
 │   │   ├── __init__.py
 │   │   ├── config.py           # Labeling settings, prompts, category definitions
@@ -119,10 +122,13 @@ sportswear-esg-news-classifier/
 │       ├── monitoring.py       # Evidently drift detection
 │       ├── reference_data.py   # Reference dataset management
 │       └── alerts.py           # Webhook notifications (Slack/Discord)
-└── tests/                      # 548 tests
+└── tests/
     ├── conftest.py             # Shared pytest fixtures
     ├── test_api_client.py      # NewsData.io client unit tests
-    ├── test_gdelt_client.py    # GDELT client unit tests
+    ├── test_cron_wrappers.py   # Cron wrappers' exit codes, the GDELT job's command, setup_cron.sh
+    ├── test_gkg_parser.py      # GKG file parsing
+    ├── test_gkg_feed.py        # GKG file list and downloads
+    ├── test_gkg_collector.py   # Bulk GDELT run (test_gkg_collector_db.py: its PostgreSQL tier)
     ├── test_scraper.py         # Scraper and language detection tests
     ├── test_collector.py       # Collector unit tests
     ├── test_database.py        # Database integration tests (requires PostgreSQL)

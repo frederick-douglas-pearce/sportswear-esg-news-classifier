@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Generator
 
-from sqlalchemy import create_engine, null, text
+from sqlalchemy import create_engine, null, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -128,27 +128,37 @@ class Database:
         content: str | None,
         status: str,
         error: str | None = None,
-    ) -> None:
-        """Update article with scraped content.
+    ) -> bool:
+        """Store a scrape's result on an article still pending scrape; whether a row was written.
 
         If scraping fails (status is 'failed' or 'skipped'), also marks the
         article as 'unlabelable' since we can't label without content. The content is stored
         as given: None for every failure except a scrape skipped because the content names
         none of the article's brands (#227).
+
+        The write is one UPDATE whose WHERE clause requires `scrape_status = 'pending'`, so the
+        check and the write cannot be split: when two scrape phases overlap and both scrape an
+        article, the first committed write wins and the second changes nothing and returns False
+        (#393, D077). A row's scrape result is never overwritten here.
         """
-        article = session.query(Article).filter_by(article_id=article_id).first()
-        if article:
+        values = {
             # Normalize at the DB boundary so stored content is clean regardless
             # of the write path (matches title/description in upsert_article).
-            article.full_content = normalize_text(content)
-            article.scrape_status = status
-            article.scrape_error = error
-            article.scraped_at = datetime.now(timezone.utc)
-
-            # Mark as unlabelable if scraping failed - can't label without content
-            if status in ('failed', 'skipped'):
-                article.labeling_status = 'unlabelable'
-                article.labeling_error = scrape_failure_reason(status, error)
+            "full_content": normalize_text(content),
+            "scrape_status": status,
+            "scrape_error": error,
+            "scraped_at": datetime.now(timezone.utc),
+        }
+        # Mark as unlabelable if scraping failed - can't label without content
+        if status in ('failed', 'skipped'):
+            values["labeling_status"] = 'unlabelable'
+            values["labeling_error"] = scrape_failure_reason(status, error)
+        result = session.execute(
+            update(Article)
+            .where(Article.article_id == article_id, Article.scrape_status == "pending")
+            .values(**values)
+        )
+        return result.rowcount == 1
 
     def create_collection_run(self, session: Session, *, source: str, run_mode: str) -> CollectionRun:
         """Create a new collection run record, with its source and mode written from the start.
