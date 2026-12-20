@@ -236,11 +236,23 @@ def test_install_scrape_leaves_a_commented_out_line_and_adds_the_entry(tmp_path)
     assert f"30 * * * * {script}" in lines
 
 
+# How setup_cron.sh indents the crontab lines it lists under a label
+INDENT = "            "
+
+
+def replacement_listing(out):
+    """The lines install-scrape prints from "Replacing the installed GDELT job:" to the removal."""
+    lines = out.splitlines()
+    start = lines.index("Replacing the installed GDELT job:")
+    end = lines.index("✓ GDELT job removed.")
+    return lines[start + 1:end]
+
+
 def test_install_scrape_leaves_one_entry_where_there_were_two(tmp_path):
     script = scrape_script(tmp_path)
     out, crontab = run_setup(tmp_path, "install-scrape", crontab=f"30 * * * * {script}\n30 * * * * {script}\n")
 
-    assert "Replacing the installed GDELT job:" in out
+    assert replacement_listing(out) == [INDENT + f"30 * * * * {script}", INDENT + f"30 * * * * {script}"]
     assert [line for line in crontab.splitlines() if "cron_scrape.sh" in line] == [f"30 * * * * {script}"]
 
 
@@ -250,41 +262,51 @@ def test_install_scrape_replaces_a_prefix_on_the_job_line(tmp_path):
     prefixed = f"30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}\n"
     out, crontab = run_setup(tmp_path, "install-scrape", crontab=prefixed)
 
-    assert "Replacing the installed GDELT job:" in out
+    assert replacement_listing(out) == [INDENT + f"30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}"]
     assert [line for line in crontab.splitlines() if "cron_scrape.sh" in line] == [f"30 * * * * {script}"]
     assert "GDELT_WALL_CLOCK_SECONDS" not in crontab
 
 
+ACTIVE = "GDELT:      ACTIVE (hourly at :30)"
+NOT_INSTALLED = "GDELT:      NOT INSTALLED"
 NOT_AS_WRITTEN = "GDELT:      NOT AS INSTALL-SCRAPE WRITES IT:"
-INDENT = "            "
+REMEDY = INDENT + "run ./scripts/setup_cron.sh install-scrape to replace it"
 
 
 @pytest.mark.parametrize(
     "entry, expected",
     [
-        ("30 * * * * {script}", ["GDELT:      ACTIVE (hourly at :30)"]),
-        ("#0 3,9,15,21 * * * {script}\n30 * * * * {script}", ["GDELT:      ACTIVE (hourly at :30)"]),
-        ("#0 3,9,15,21 * * * {script}", ["GDELT:      NOT INSTALLED"]),
-        ("0 3,9,15,21 * * * {script}", [NOT_AS_WRITTEN, INDENT + "0 3,9,15,21 * * * {script}"]),
+        ("30 * * * * {script}", [ACTIVE]),
+        ("#0 3,9,15,21 * * * {script}\n30 * * * * {script}", [ACTIVE]),
+        ("  \t# 0 3,9,15,21 * * * {script}\n30 * * * * {script}", [ACTIVE]),
+        ("#0 3,9,15,21 * * * {script}", [NOT_INSTALLED]),
+        ("  \t# 0 3,9,15,21 * * * {script}", [NOT_INSTALLED]),
+        ("0 3,9,15,21 * * * {script}", [NOT_AS_WRITTEN, INDENT + "0 3,9,15,21 * * * {script}", REMEDY]),
         (
             "30 * * * * {script}\n0 3,9,15,21 * * * {script}",
-            [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}", INDENT + "0 3,9,15,21 * * * {script}"],
+            [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}", INDENT + "0 3,9,15,21 * * * {script}", REMEDY],
         ),
-        ("30 * * * * {script}\n30 * * * * {script}", [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}"]),
+        (
+            "30 * * * * {script}\n30 * * * * {script}",
+            [NOT_AS_WRITTEN, INDENT + "30 * * * * {script}", INDENT + "30 * * * * {script}", REMEDY],
+        ),
         (
             "30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}",
-            [NOT_AS_WRITTEN, INDENT + "30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}"],
+            [NOT_AS_WRITTEN, INDENT + "30 * * * * GDELT_WALL_CLOCK_SECONDS=1800 {script}", REMEDY],
         ),
-        (None, ["GDELT:      NOT INSTALLED"]),
+        (None, [NOT_INSTALLED]),
     ],
-    ids=["current", "current-beside-comment", "comment-only", "old-schedule", "current-beside-old",
-         "duplicate", "prefix-on-job-line", "absent"],
+    ids=["current", "current-beside-comment", "current-beside-indented-comment", "comment-only",
+         "indented-comment-only", "old-schedule", "current-beside-old", "duplicate", "prefix-on-job-line",
+         "absent"],
 )
 def test_status_reports_the_installed_gdelt_schedule(tmp_path, entry, expected):
+    """The whole GDELT block of status, from its label to the next job's line."""
     script = scrape_script(tmp_path)
     crontab = entry.format(script=script) + "\n" if entry else None
     out, _ = run_setup(tmp_path, "status", crontab=crontab)
 
     lines = out.splitlines()
-    first = lines.index(expected[0].format(script=script))
-    assert lines[first:first + len(expected)] == [line.format(script=script) for line in expected]
+    start = next(i for i, line in enumerate(lines) if line.startswith("GDELT:"))
+    end = next(i for i, line in enumerate(lines) if line.startswith("Monitoring:"))
+    assert lines[start:end] == [line.format(script=script) for line in expected]
