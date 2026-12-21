@@ -75,8 +75,9 @@ permissions:
 # A newly triggered publish replacing a pending one is harmless: it checks out
 # a later main, which carries the older run's posts. A RE-RUN is not: it keeps
 # its original github.sha, so re-running an old failed publish can cancel a
-# pending newer one and republish older content. Dispatch from main instead
-# (posts/README.md; a guard is #320). (Forward-compat: multi-branch would key
+# pending newer one. The `sync` job's stale-run guard (#320, D078) then refuses
+# it, since main holds the newer commit, so older content is not republished;
+# dispatch from main to publish. (Forward-compat: multi-branch would key
 # on the target branch, at job level, where `matrix` is available; it is not
 # available in a workflow-level group.)
 #
@@ -116,7 +117,8 @@ jobs:
   # No `if:` here or on `sync`: a skipped build-check would skip `sync` silently. With
   # no dated post, the called workflow skips every step after its detect step and
   # passes, and `sync` then exits green at its own detect step. A failed build is
-  # recovered by a dispatch from main once fixed, never a re-run (#320).
+  # recovered by a dispatch from main once fixed, never a re-run: a re-run behind a
+# later posts/ change is refused by `sync`'s stale-run guard (#320, D078).
   build-check:
     uses: ./.github/workflows/site-build-check.yml
 
@@ -147,8 +149,15 @@ jobs:
         uses: actions/checkout@v6
         with:
           path: source
-          # Nothing in this job talks to this repo after the clone, and the
-          # publisher reads files under this tree by frontmatter path.
+          # Full history, without file contents, so the next guard can test
+          # github.sha's ancestry against main. Blobless: the history's blobs are
+          # large, and the guard reads commits and trees only; checkout still
+          # materializes the files at github.sha, which the publisher reads.
+          fetch-depth: 0
+          filter: blob:none
+          # The publisher reads files under this tree by frontmatter path. The
+          # only later talk to this repo is the next guard's anonymous fetch of
+          # main (the repo is public), which needs no credential.
           persist-credentials: false
 
       # Runs BEFORE the PAT preflight on purpose: the token is only needed to
@@ -172,6 +181,68 @@ jobs:
             echo "Found ${#posts[@]} publishable post(s)."
             echo "found=true" >> "${GITHUB_OUTPUT}"
           fi
+
+      # A re-run keeps its original github.sha, so re-running an old failed
+      # publish would push older posts over newer ones (#320, D078). Refuse any
+      # publishing run whose sha is behind a later commit on main that changes the
+      # publisher's inputs, before the PAT, the Pages clone and the transform.
+      # A run overtaken by a second post merge is refused too (loud, harmless: the
+      # newer run is queued behind it in the concurrency group and publishes).
+      #
+      # It fetches main ITSELF, into a ref checkout never writes. Do not compare
+      # against refs/remotes/origin/main: when main has moved past github.sha,
+      # actions/checkout (v6, fetch-depth 0) fetches again with
+      # +<sha>:refs/remotes/origin/main and requires the two to match, so that
+      # ref is always github.sha here and a guard reading it never refuses.
+      #
+      # What it cannot catch: a re-run of a run created before this guard
+      # existed runs that run's workflow file, which has no guard.
+      - name: Guard — refuse a run behind a later posts/ change
+        if: ${{ steps.detect.outputs.found == 'true' }}
+        working-directory: source
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          # Fail rather than wait on a credential prompt if the repo goes private.
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          # The publisher's inputs. OG cards are covered because they live
+          # under posts/images/ (a convention the publisher does not enforce).
+          guarded=(posts/ tooling/publish-to-pages.py)
+
+          # Only a dry run is exempt: it pushes nothing, and a preview
+          # dispatched from a feature branch lacks main's newer posts by design.
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "Dry run: not checking for a later change on main (nothing is pushed)."
+            exit 0
+          fi
+
+          # Anonymous: the checkout persisted no credential. A failed fetch
+          # fails the step (no main to compare against is not "nothing newer").
+          git fetch --no-tags --filter=blob:none origin "+refs/heads/main:refs/pages-sync/main"
+
+          if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
+            echo "::error::pages-sync: commit ${GITHUB_SHA} is not in the checkout, so it cannot be compared with main. POST NOT PUBLISHED."
+            exit 1
+          fi
+          # An older sha is always an ancestor, so this alone proves nothing;
+          # it refuses a sha main no longer contains (main rewritten past it).
+          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/pages-sync/main; then
+            echo "::error::pages-sync: ${GITHUB_SHA:0:7} is no longer on main. Refusing to publish it. POST NOT PUBLISHED — dispatch the workflow from main."
+            exit 1
+          fi
+
+          # An assignment, not a process substitution, so a rev-list failure
+          # fails the step instead of reading as an empty list.
+          newer="$(git rev-list "${GITHUB_SHA}..refs/pages-sync/main" -- "${guarded[@]}")"
+          if [ -n "${newer}" ]; then
+            mapfile -t commits <<< "${newer}"
+            newest="${commits[0]}"
+            subject="$(git log -1 --format=%s "${newest}")"
+            echo "::error::pages-sync: main has ${#commits[@]} later commit(s) changing ${guarded[*]}; the newest is ${newest:0:7} (${subject}). Refusing to publish the older ${GITHUB_SHA:0:7}. POST NOT PUBLISHED — a newer pages-sync run is queued and will publish; if none ran, dispatch the workflow from main."
+            exit 1
+          fi
+          echo "No later commit on main changes ${guarded[*]}; publishing ${GITHUB_SHA:0:7}."
 
       - name: Preflight — require the Pages PAT
         if: ${{ steps.detect.outputs.found == 'true' }}

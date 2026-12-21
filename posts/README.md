@@ -465,7 +465,7 @@ log line naming one of this repo's posts may be the site's own `main`: check the
 latest Deploy site run. On a pull request the built site is uploaded as the `built-site` artifact
 (7 days): unzip it and serve it with `python3 -m http.server` to look at a post, at phone width
 too. After a failed `pages-sync`, fix the cause and **dispatch the workflow from `main`; never
-re-run the failed run** (see below).
+re-run the failed run**. A re-run behind a later change to `posts/` is refused (see below).
 
 There is no local equivalent of the workflow: it needs Ruby and the site's gems. To look at a built
 post, use the pull request's `built-site` artifact.
@@ -510,8 +510,23 @@ branch restriction (only reviewed `main` runs in the environment). Never dump `e
 and never upload the workspace as an artifact.
 
 **Do not re-run an old failed publish.** A re-run keeps its original commit, so it can cancel a
-pending newer publish and put older content back on the site. Dispatch the workflow from `main`
-instead (#320 tracks a guard).
+pending newer publish. Dispatch the workflow from `main` instead.
+
+The `sync` job's stale-run guard (#320, D078) refuses any publishing run whose commit is behind a
+later commit on `main` that changes the publisher's inputs: `posts/` (OG cards included, because
+they live under `posts/images/`) or `tooling/publish-to-pages.py`. It also refuses a commit that
+`main` no longer contains. The refusal comes before the token, the Pages clone and the transform,
+and it names the newest such commit and the count. Dry runs are exempt.
+
+- **Two post merges minutes apart.** The first run can be refused while the newer run, queued
+  behind it, publishes. The red run is expected.
+- **A change and its revert** still refuse. Dispatch from `main`.
+- **Runs created before the guard existed.** A re-run of such a run uses that run's workflow file,
+  which has no guard. Do not re-run those.
+
+The guard fetches `main` itself, without credentials, into `refs/pages-sync/main`. It does not read
+`origin/main`, because `actions/checkout` resets that ref to the run's commit when `main` has
+moved.
 
 ## Tests
 

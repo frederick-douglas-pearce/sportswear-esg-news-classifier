@@ -31,6 +31,20 @@ The refusal has two halves, and each can break while the other stays green:
   remote ignores an `http.https://github.com/` header, so whether GitHub accepts it is
   not tested here; its key and value are pinned instead.
 
+#320 added a stale-run guard (D078), pinned by two classes:
+
+* **`TestStaleRunGuard`** -- the guard step's script, as committed, runs in a clone set up the
+  way `actions/checkout` leaves it when main has moved past `github.sha` (local `main` and
+  `origin/main` at the sha), against a local bare remote whose `main` is ahead.
+  - It is refused behind a later commit on `posts/` or `tooling/publish-to-pages.py`, naming the
+    newest such commit, and publishes behind anything else.
+  - It also refuses a sha no longer on main, an unknown sha and a failed fetch.
+  - Only `DRY_RUN` exactly `true` skips it.
+  - Its one fetch carries no credential.
+* **`TestStaleRunGuardShape`** -- the blobless full-history source checkout, the step's place
+  between detect and the PAT preflight, its condition and environment, and that it compares
+  against its own fetched ref, never a remote-tracking one.
+
 **What no test here covers.** This guard does not bound which refs may *dispatch* the
 workflow, and dispatching reaches the `PAGES_SYNC_TOKEN` secret. The boundary for that
 is the `pages-sync` environment's deployment-branch restriction to `main`, a repository
@@ -581,3 +595,270 @@ class TestPublishCredentials:
         assert _FAKE_TOKEN not in run.result.stdout + run.result.stderr
         subjects = _git("--git-dir", str(run.bare), "log", "--format=%s", "main").splitlines()
         assert subjects == ["seed"]
+
+
+# --- #320, D078: the stale-run guard -------------------------------------------------
+
+_STALE_NAME = "Guard — refuse a run behind a later posts/ change"
+_SOURCE_CHECKOUT_NAME = "Checkout source (this repo)"
+_DETECT_IF = "${{ steps.detect.outputs.found == 'true' }}"
+
+
+class _Source:
+    """A bare "source" remote, and the checkout `actions/checkout` leaves for a sha.
+
+    The checkout models checkout v6's end state with `fetch-depth: 0` when main has
+    moved past `github.sha`: all of main's history fetched, then
+    `+<sha>:refs/remotes/origin/main` fetched again, local `main` at the sha. So
+    `origin/main` is the sha, and only the guard's own fetch can see main's tip.
+    """
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp = tmp_path
+        self.bare = tmp_path / "source.git"
+        _git("init", "-q", "--bare", "-b", "main", str(self.bare))
+        _git("--git-dir", str(self.bare), "config", "uploadpack.allowFilter", "true")
+        self.seed = tmp_path / "seed"
+        _git("clone", "-q", str(self.bare), str(self.seed))
+        _commit_file(self.seed, "posts/2026-12-01-launch.md", "v1\n", "Add the launch post")
+        _commit_file(self.seed, "tooling/publish-to-pages.py", "# v1\n", "Add the publisher")
+        self.push()
+
+        self.log = tmp_path / "calls.jsonl"
+        self.log.touch()
+        real_git = shutil.which("git")
+        assert real_git
+        self.bin = tmp_path / "bin"
+        self.bin.mkdir()
+        wrapper = self.bin / "git"
+        wrapper.write_text(
+            _GIT_WRAPPER.format(tool="git", python=sys.executable, log=str(self.log), real_git=real_git),
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o755)
+
+    def commit(self, rel: str, text: str, message: str) -> str:
+        _commit_file(self.seed, rel, text, message)
+        return self.head()
+
+    def head(self) -> str:
+        return _git("rev-parse", "HEAD", cwd=self.seed).strip()
+
+    def push(self, *, force: bool = False) -> None:
+        _git("push", "-q", *(["--force"] if force else []), "origin", "HEAD:main", cwd=self.seed)
+
+    def checkout(self, sha: str) -> Path:
+        clone = self.tmp / "ws" / "source"
+        _git("clone", "-q", "--no-checkout", str(self.bare), str(clone))
+        _git("update-ref", "refs/remotes/origin/main", sha, cwd=clone)
+        _git("checkout", "-q", "-B", "main", sha, cwd=clone)
+        assert _git("rev-parse", "refs/remotes/origin/main", cwd=clone).strip() == sha
+        return clone
+
+    def run(self, clone: Path, sha: str, dry_run: str = "false") -> subprocess.CompletedProcess:
+        step = _step(_STALE_NAME)
+        static_env = {k: v for k, v in step["env"].items() if k != "DRY_RUN"}
+        home = self.tmp / "home"
+        home.mkdir(exist_ok=True)
+        env = {
+            "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HOME": str(home),
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "GITHUB_SHA": sha,
+            "DRY_RUN": dry_run,
+            **static_env,
+        }
+        return subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            cwd=clone,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def git_calls(self) -> list[dict]:
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+
+def _refused(result: subprocess.CompletedProcess) -> bool:
+    output = result.stdout + result.stderr
+    return result.returncode != 0 and "POST NOT PUBLISHED" in output
+
+
+class TestStaleRunGuard:
+    """A publishing run behind a later commit on the publisher's inputs is refused (#320)."""
+
+    def test_a_run_behind_a_later_posts_change_is_refused_naming_it(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        newer = src.commit("posts/2026-12-01-launch.md", "v2\n", "Edit the launch post")
+        src.push()
+        clone = src.checkout(sha)
+        result = src.run(clone, sha)
+        assert _refused(result), result.stdout + result.stderr
+        assert f"the newest is {newer[:7]} (Edit the launch post)" in result.stdout
+        assert "1 later commit(s)" in result.stdout
+
+    def test_several_later_changes_name_the_newest_and_the_count(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit("posts/2026-12-01-launch.md", "v2\n", "Edit once")
+        src.commit("src/unrelated.py", "x = 1\n", "Unrelated")
+        newest = src.commit("posts/2026-12-01-launch.md", "v3\n", "Edit twice")
+        src.push()
+        result = src.run(src.checkout(sha), sha)
+        assert _refused(result)
+        assert "2 later commit(s)" in result.stdout
+        assert f"the newest is {newest[:7]} (Edit twice)" in result.stdout
+
+    @pytest.mark.parametrize(
+        "rel", ["posts/images/launch/og-card.png", "posts/2026-12-15-second.md", "tooling/publish-to-pages.py"]
+    )
+    def test_every_publisher_input_is_guarded(self, tmp_path: Path, rel: str) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit(rel, "later\n", "Change a publisher input")
+        src.push()
+        assert _refused(src.run(src.checkout(sha), sha))
+
+    @pytest.mark.parametrize(
+        "rel", ["src/digest/pack.py", "tooling/check-og-cards.py", "docs/notes.md", "postsx/a.md"]
+    )
+    def test_a_run_behind_only_other_commits_publishes(self, tmp_path: Path, rel: str) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit(rel, "later\n", "Change something else")
+        src.push()
+        result = src.run(src.checkout(sha), sha)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"publishing {sha[:7]}" in result.stdout
+
+    def test_a_run_at_mains_tip_publishes(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        result = src.run(src.checkout(sha), sha)
+        assert result.returncode == 0, result.stdout + result.stderr
+
+    def test_only_a_dry_run_is_exempt(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit("posts/2026-12-01-launch.md", "v2\n", "Edit the launch post")
+        src.push()
+        clone = src.checkout(sha)
+        assert src.run(clone, sha, dry_run="true").returncode == 0
+        # Anything else Actions could render, including an empty string, checks.
+        for value in ("false", "", "True", "1"):
+            assert _refused(src.run(clone, sha, dry_run=value)), value
+
+    def test_a_failed_fetch_fails_the_step(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        clone = src.checkout(sha)
+        _git("remote", "set-url", "origin", str(tmp_path / "missing.git"), cwd=clone)
+        result = src.run(clone, sha)
+        assert result.returncode != 0
+        assert "publishing" not in result.stdout
+
+    def test_an_unknown_sha_is_refused(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        clone = src.checkout(sha)
+        result = src.run(clone, "0" * 40)
+        assert _refused(result)
+        assert "is not in the checkout" in result.stdout
+
+    def test_a_sha_no_longer_on_main_is_refused(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        base = src.head()
+        sha = src.commit("posts/2026-12-01-launch.md", "unreviewed\n", "Edit the launch post")
+        src.push()
+        clone = src.checkout(sha)
+        # main is rewritten past the sha, by a commit touching nothing guarded.
+        _git("reset", "-q", "--hard", base, cwd=src.seed)
+        src.commit("src/unrelated.py", "x = 1\n", "Unrelated")
+        src.push(force=True)
+        result = src.run(clone, sha)
+        assert _refused(result)
+        assert "is no longer on main" in result.stdout
+
+    def test_a_merge_bringing_in_an_older_branchs_posts_change_is_refused(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        _git("checkout", "-q", "-b", "side", cwd=src.seed)
+        side = src.commit("posts/2026-12-01-launch.md", "from side\n", "Edit on a side branch")
+        _git("checkout", "-q", "main", cwd=src.seed)
+        sha = src.commit("src/unrelated.py", "x = 1\n", "Unrelated")
+        src.push()
+        clone = src.checkout(sha)
+        _git("merge", "-q", "--no-ff", "-m", "Merge side", "side", cwd=src.seed)
+        src.push()
+        result = src.run(clone, sha)
+        assert _refused(result)
+        assert side[:7] in result.stdout
+
+    def test_a_change_and_its_revert_are_refused(self, tmp_path: Path) -> None:
+        # rev-list semantics (D078): the net tree is unchanged, and the run is
+        # still refused. Loud and rare; a dispatch from main publishes.
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit("posts/2026-12-01-launch.md", "v2\n", "Edit the launch post")
+        _git("revert", "--no-edit", "HEAD", cwd=src.seed)
+        src.push()
+        assert _refused(src.run(src.checkout(sha), sha))
+
+    def test_the_guard_reads_its_own_fetch_of_main_anonymously(self, tmp_path: Path) -> None:
+        src = _Source(tmp_path)
+        sha = src.head()
+        src.commit("posts/2026-12-01-launch.md", "v2\n", "Edit the launch post")
+        src.push()
+        clone = src.checkout(sha)
+        assert _refused(src.run(clone, sha))
+        fetches = [c for c in src.git_calls() if c["argv"][:1] == ["fetch"]]
+        assert len(fetches) == 1
+        assert "+refs/heads/main:refs/pages-sync/main" in fetches[0]["argv"]
+        for call in src.git_calls():
+            assert not any(k.startswith("GIT_CONFIG_") and k not in {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"}
+                           for k in call["env"]), call["argv"]
+            assert not any("extraheader" in a.lower() for a in call["argv"]), call["argv"]
+            assert "PAGES_SYNC_TOKEN" not in call["env"]
+
+
+class TestStaleRunGuardShape:
+    """Where the stale-run guard sits and what it reads, off the workflow file (#320)."""
+
+    def test_the_source_checkout_fetches_blobless_history_and_persists_nothing(self) -> None:
+        with_ = _step(_SOURCE_CHECKOUT_NAME)["with"]
+        assert with_["fetch-depth"] == 0
+        assert with_["filter"] == "blob:none"
+        assert with_["persist-credentials"] is False
+        assert "ref" not in with_
+
+    def test_it_runs_after_detect_and_before_the_token_the_clone_and_publish(self) -> None:
+        names = [s.get("name") for s in _steps()]
+        order = [
+            _GUARD_NAME,
+            _SOURCE_CHECKOUT_NAME,
+            "Detect publishable posts",
+            _STALE_NAME,
+            "Preflight — require the Pages PAT",
+            "Checkout Pages repo",
+            _PUBLISH_NAME,
+        ]
+        assert [n for n in names if n in order] == order
+
+    def test_its_condition_env_and_shell(self) -> None:
+        step = _step(_STALE_NAME)
+        assert step["if"] == _DETECT_IF
+        assert step["env"] == {"DRY_RUN": _DRY_RUN_EXPR, "GIT_TERMINAL_PROMPT": "0"}
+        assert step["working-directory"] == "source"
+        for key in ("shell", "continue-on-error", "uses"):
+            assert key not in step
+        assert not re.search(r"\bsecrets\b", yaml.safe_dump(step))
+
+    def test_it_compares_against_its_own_ref_never_a_remote_tracking_one(self) -> None:
+        code = _code_lines(_step(_STALE_NAME)["run"])
+        assert any("+refs/heads/main:refs/pages-sync/main" in line for line in code)
+        assert not any("refs/remotes" in line or "origin/main" in line for line in code)
+        remote = [line for line in code if re.search(r"\bgit\s+(push|fetch|pull|ls-remote|clone)\b", line)]
+        assert len(remote) == 1 and remote[0].startswith("git fetch ")
