@@ -4,6 +4,11 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-21: The GDELT cron runs at minute 35 (#410, D077 amended)
+
+- **Schedule**: `setup_cron.sh` schedules `cron_scrape.sh` hourly at :35 instead of :30. GDELT lists each 15-minute GKG file before it serves it, and a run starting at :30 asked for the :30 file about 3 s later: 4 of the first 27 bulk runs got HTTP 404 on it and exited 2 (`partial`), each file processed by the next run. :35 gives the newest file 5 minutes. A 404 on the newest file can still happen if GDELT publishes late; #410 counts them before deciding whether that 404 should stop being a run error.
+- **Owner**: reinstall the job (`./scripts/setup_cron.sh install-scrape`), which replaces the installed :30 entry; `status` reports the :30 entry as not what `install-scrape` writes until then.
+
 ### 2026-12-19: The GDELT cron runs the bulk path, and the DOC client is deleted (#393, D077)
 
 - **Cron**: `scripts/cron_scrape.sh` runs `collect_news.py --source gdelt_gkg --scrape-limit 50` (`--frozen --no-sync` kept, #51) under `timeout --kill-after=60 3000`: SIGTERM at 3000 s, SIGKILL 60 s later. `GDELT_WALL_CLOCK_SECONDS` in the wrapper's own environment (the wrapper does not read the project's dotenv file; set it as its own line in the crontab above the job line (e.g. `GDELT_WALL_CLOCK_SECONDS=1800`), which `setup_cron.sh` leaves alone and which applies to the jobs below it (only this wrapper reads it); not as a prefix on the job line, which `install-scrape` replaces) overrides 3000; a value that is not a positive whole number of seconds is logged and exits 2. `setup_cron.sh` schedules it hourly at :30; `install-scrape` (and `install`) replaces the crontab's live lines naming the script unless they are exactly the entry (another schedule, a duplicate, a prefix on the job line; comment lines are not counted, but a replacement removes them too), and `status` then lists every such line. The owner reinstalls the job: `./scripts/setup_cron.sh install-scrape`.

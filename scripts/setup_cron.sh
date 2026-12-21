@@ -20,9 +20,11 @@ COLLECT_SCHEDULE="0 0,6,12,18 * * *"
 COLLECT_ENTRY="$COLLECT_SCHEDULE $COLLECT_SCRIPT"
 COLLECT_COMMENT="# ESG News Collector - API fetch + scrape (4x daily)"
 
-# GDELT collection from the bulk GKG files: hourly at minute 30 (offset from NewsData collection
-# at :00), about 4 files per run; cron_scrape.sh bounds each run to 50 minutes (#393, D077)
-SCRAPE_SCHEDULE="30 * * * *"
+# GDELT collection from the bulk GKG files: hourly at minute 35 (offset from NewsData collection
+# at :00), about 4 files per run; cron_scrape.sh bounds each run to 50 minutes (#393, D077).
+# Not :30: GDELT lists a file at its quarter hour before it serves it, and a run starting that
+# minute got a 404 on the newest file in 4 of its first 27 runs (#410)
+SCRAPE_SCHEDULE="35 * * * *"
 SCRAPE_ENTRY="$SCRAPE_SCHEDULE $SCRAPE_SCRIPT"
 SCRAPE_COMMENT="# ESG News GDELT - bulk GKG files + scrape (hourly)"
 
@@ -37,7 +39,7 @@ BACKUP_ENTRY="$BACKUP_SCHEDULE $BACKUP_SCRIPT backup"
 BACKUP_COMMENT="# ESG Database Backup - daily with rotation"
 
 # Agent daily labeling: runs at 6:30am, after the 6am NewsData run starts; the hourly GDELT run
-# starts the same minute, and labeling reads only articles whose scrape has committed
+# starts at 6:35, and labeling reads only articles whose scrape has committed
 AGENT_LABELING_SCHEDULE="30 6 * * *"
 AGENT_LABELING_ENTRY="$AGENT_LABELING_SCHEDULE $AGENT_SCRIPT daily_labeling"
 AGENT_LABELING_COMMENT="# ESG Agent - daily labeling workflow"
@@ -100,7 +102,7 @@ install_scrape() {
         remove_scrape
     fi
     (crontab -l 2>/dev/null || true; echo "$SCRAPE_COMMENT"; echo "$SCRAPE_ENTRY") | crontab -
-    echo "✓ GDELT job installed (hourly at :30)"
+    echo "✓ GDELT job installed (hourly at :35)"
 }
 
 remove_collect() {
@@ -321,7 +323,7 @@ case "$1" in
         fi
         SCRAPE_LINES="$(scrape_lines)"
         if [ "$SCRAPE_LINES" = "$SCRAPE_ENTRY" ]; then
-            echo "GDELT:      ACTIVE (hourly at :30)"
+            echo "GDELT:      ACTIVE (hourly at :35)"
         elif [ -n "$SCRAPE_LINES" ]; then
             echo "GDELT:      NOT AS INSTALL-SCRAPE WRITES IT:"
             echo "$SCRAPE_LINES" | indented
@@ -391,7 +393,7 @@ case "$1" in
         echo ""
         echo "Schedule:"
         echo "  NewsData (API + scrape):   midnight, 6am, noon, 6pm"
-        echo "  GDELT (bulk GKG + scrape): hourly at :30"
+        echo "  GDELT (bulk GKG + scrape): hourly at :35"
         echo "  Backup (daily rotation):   2am"
         echo "  Monitoring (standalone):   6am UTC daily"
         echo "  Agent drift monitoring:    5:30am daily"
