@@ -231,8 +231,15 @@ jobs:
           fi
           # An older sha is always an ancestor, so this alone proves nothing;
           # it refuses a sha main no longer contains (main rewritten past it).
-          if ! git merge-base --is-ancestor "${GITHUB_SHA}" refs/pages-sync/main; then
+          # Exit 1 is "not an ancestor"; any other non-zero is git failing, which
+          # refuses too, under its own message.
+          rc=0
+          git merge-base --is-ancestor "${GITHUB_SHA}" refs/pages-sync/main || rc=$?
+          if [ "${rc}" -eq 1 ]; then
             echo "::error::pages-sync: ${GITHUB_SHA:0:7} is no longer on main. Refusing to publish it. POST NOT PUBLISHED — dispatch the workflow from main."
+            exit 1
+          elif [ "${rc}" -ne 0 ]; then
+            echo "::error::pages-sync: could not test whether ${GITHUB_SHA:0:7} is on main (git merge-base exited ${rc}). POST NOT PUBLISHED."
             exit 1
           fi
 
@@ -250,8 +257,14 @@ jobs:
           # equals one parent's on them is not listed (history simplification),
           # so a merge resolution can still leave main's paths different from
           # the sha's. Compare the trees too (tree objects only, no blobs).
-          if ! git diff-tree -r --quiet "${GITHUB_SHA}" refs/pages-sync/main -- "${guarded[@]}"; then
+          # Exit 1 is "differ"; any other non-zero is git failing.
+          rc=0
+          git diff-tree -r --quiet "${GITHUB_SHA}" refs/pages-sync/main -- "${guarded[@]}" || rc=$?
+          if [ "${rc}" -eq 1 ]; then
             echo "::error::pages-sync: main's ${guarded[*]} differ from ${GITHUB_SHA:0:7}'s although no later commit is listed as changing them (a merge resolution). Refusing to publish ${GITHUB_SHA:0:7}. POST NOT PUBLISHED by this run — dispatch the workflow from main."
+            exit 1
+          elif [ "${rc}" -ne 0 ]; then
+            echo "::error::pages-sync: could not compare main's ${guarded[*]} with ${GITHUB_SHA:0:7}'s (git diff-tree exited ${rc}). POST NOT PUBLISHED."
             exit 1
           fi
           echo "No later commit on main changes ${guarded[*]}; publishing ${GITHUB_SHA:0:7}."

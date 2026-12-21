@@ -39,7 +39,8 @@ The refusal has two halves, and each can break while the other stays green:
   - It is refused behind a later commit on `posts/` or `tooling/publish-to-pages.py`, naming the
     newest such commit, and publishes behind anything else.
   - It also refuses a merge resolution `rev-list` does not list, a sha no longer on main, an
-    unknown sha, a failed fetch and a failed `rev-list`.
+    unknown sha, a failed fetch, a failed `rev-list`, and a failing `merge-base` or `diff-tree`
+    under its own message (exit 1 is an answer; another non-zero is git failing).
   - Only `DRY_RUN` exactly `true` skips it.
   - Its one fetch carries no credential.
 * **`TestStaleRunGuardShape`** -- the blobless full-history source checkout, the step's place
@@ -795,6 +796,27 @@ class TestStaleRunGuard:
         assert result.returncode != 0
         assert "publishing" not in result.stdout
         assert any(c["argv"][:1] == ["rev-list"] for c in src.git_calls())
+
+    @pytest.mark.parametrize(
+        ("subcommand", "cause", "not_cause"),
+        [
+            ("merge-base", "could not test whether", "is no longer on main"),
+            ("diff-tree", "could not compare", "a merge resolution"),
+        ],
+    )
+    def test_a_failing_comparison_is_refused_under_its_own_cause(
+        self, tmp_path: Path, subcommand: str, cause: str, not_cause: str
+    ) -> None:
+        # Exit 1 from these commands is an answer; any other non-zero is git
+        # failing, which refuses without claiming the answer.
+        src = _Source(tmp_path)
+        sha = src.head()
+        clone = src.checkout(sha)
+        result = src.run(clone, sha, fail=subcommand)
+        assert _refused(result), result.stdout + result.stderr
+        assert cause in result.stdout
+        assert "exited 128" in result.stdout
+        assert not_cause not in result.stdout
 
     def test_a_merge_resolution_rev_list_does_not_list_is_refused(self, tmp_path: Path) -> None:
         # main's merge takes the side parent's posts/ (dropping a post the sha

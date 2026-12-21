@@ -5434,7 +5434,9 @@ the "Re-run failed jobs" button, are more likely.
      difference. This catches a merge whose result equals one parent's on those paths: history
      simplification leaves such a merge out of `rev-list`. The comparison reads tree objects only.
 
-   Any failing command refuses.
+   Any failing command refuses. `merge-base --is-ancestor` and `diff-tree --quiet` answer with
+   exit 1; any other non-zero exit from them refuses under a "could not compare" message, not
+   theirs.
 
    A run behind a change and its revert is still refused. That refusal is loud and rare.
 4. **Guarded paths:** the publisher's inputs, `posts/` and `tooling/publish-to-pages.py` (owner).
