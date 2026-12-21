@@ -5411,8 +5411,9 @@ the "Re-run failed jobs" button, are more likely.
      them.
    - No newer run is promised. A change to `tooling/publish-to-pages.py` alone triggers none (the
      push filter is `posts/**`), a re-run can cancel the pending one, and newer runs may already
-     have finished. Every refusal therefore says to dispatch from main. A dispatch is harmless when
-     nothing differs, because the publisher compares content.
+     have finished. Every refusal message therefore says to dispatch from main (a failed fetch or
+     `rev-list` stops the step with git's own error). A dispatch is harmless when nothing differs,
+     because the publisher compares content.
    - **Cost:** a red run whenever a later change overtakes a run. Adding
      `tooling/publish-to-pages.py` to the push trigger, so that a newer run always exists, was
      deferred at code review: it would change when the shared Pages site is written.
@@ -5435,8 +5436,8 @@ the "Re-run failed jobs" button, are more likely.
      simplification leaves such a merge out of `rev-list`. The comparison reads tree objects only.
 
    Any failing command refuses. `merge-base --is-ancestor` and `diff-tree --quiet` answer with
-   exit 1; any other non-zero exit from them refuses under a "could not compare" message, not
-   theirs.
+   exit 1; any other non-zero exit from them refuses under its own "could not …" message, not the
+   message for their answer.
 
    A run behind a change and its revert is still refused. That refusal is loud and rare.
 4. **Guarded paths:** the publisher's inputs, `posts/` and `tooling/publish-to-pages.py` (owner).

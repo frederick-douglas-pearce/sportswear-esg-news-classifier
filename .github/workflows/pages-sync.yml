@@ -191,7 +191,8 @@ jobs:
       # newer run publishes: a change to tooling/publish-to-pages.py alone
       # triggers none (the push filter is posts/**), a re-run can cancel the
       # pending one, and newer runs may already have finished. So every refusal
-      # says to dispatch from main, which pushes nothing if main's posts are
+      # message says to dispatch from main (a failed fetch or rev-list stops the
+      # step with git's own error), which pushes nothing if main's posts are
       # already on the site (the publisher compares content).
       #
       # It fetches main ITSELF, into a ref checkout never writes. Do not compare
@@ -226,7 +227,7 @@ jobs:
           git fetch --no-tags --filter=blob:none origin "+refs/heads/main:refs/pages-sync/main"
 
           if ! git cat-file -e "${GITHUB_SHA}^{commit}" 2>/dev/null; then
-            echo "::error::pages-sync: commit ${GITHUB_SHA} is not in the checkout, so it cannot be compared with main. POST NOT PUBLISHED."
+            echo "::error::pages-sync: commit ${GITHUB_SHA} is not in the checkout, so it cannot be compared with main. POST NOT PUBLISHED — dispatch the workflow from main."
             exit 1
           fi
           # An older sha is always an ancestor, so this alone proves nothing;
@@ -239,7 +240,7 @@ jobs:
             echo "::error::pages-sync: ${GITHUB_SHA:0:7} is no longer on main. Refusing to publish it. POST NOT PUBLISHED — dispatch the workflow from main."
             exit 1
           elif [ "${rc}" -ne 0 ]; then
-            echo "::error::pages-sync: could not test whether ${GITHUB_SHA:0:7} is on main (git merge-base exited ${rc}). POST NOT PUBLISHED."
+            echo "::error::pages-sync: could not test whether ${GITHUB_SHA:0:7} is on main (git merge-base exited ${rc}). POST NOT PUBLISHED — dispatch the workflow from main."
             exit 1
           fi
 
@@ -264,7 +265,7 @@ jobs:
             echo "::error::pages-sync: main's ${guarded[*]} differ from ${GITHUB_SHA:0:7}'s although no later commit is listed as changing them (a merge resolution). Refusing to publish ${GITHUB_SHA:0:7}. POST NOT PUBLISHED by this run — dispatch the workflow from main."
             exit 1
           elif [ "${rc}" -ne 0 ]; then
-            echo "::error::pages-sync: could not compare main's ${guarded[*]} with ${GITHUB_SHA:0:7}'s (git diff-tree exited ${rc}). POST NOT PUBLISHED."
+            echo "::error::pages-sync: could not compare main's ${guarded[*]} with ${GITHUB_SHA:0:7}'s (git diff-tree exited ${rc}). POST NOT PUBLISHED — dispatch the workflow from main."
             exit 1
           fi
           echo "No later commit on main changes ${guarded[*]}; publishing ${GITHUB_SHA:0:7}."
