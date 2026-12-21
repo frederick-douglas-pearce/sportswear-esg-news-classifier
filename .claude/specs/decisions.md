@@ -5350,6 +5350,13 @@ owner decided on 2026-12-15 to delete the DOC client.
    then records the held lock, exits 2, and still runs its scrape phase (the lock covers file reading
    only, D076). Declined: a watchdog in the wrapper counting wall time across a suspend (scope ruling
    on PR #413: a second kill path in shell, for a residual #396 can tolerate).
+   *Amended 2026-12-21 (#410, owner):* the schedule is hourly at minute 35, not 30. GDELT lists a
+   file at its quarter-hour stamp before it serves it, and a run starting at :30 asks for the :30 file
+   about 3 s later: 4 of the bulk path's first 27 runs (2026-12-19 to 2026-12-21) got an HTTP 404 on
+   that file, recorded `partial` and exited 2; the next run processed each file. Five minutes of
+   margin narrows the race and does not close it; treating a 404 on the newest listed file as not yet
+   available (a change to D076's run errors) waits for #410's count of 404s on the newest file at :35.
+   A run still ends before the next starts (50-minute wall clock).
 2. A run stopped at the wall clock is not recorded by the process: SIGTERM's default action ends it,
    its connection closes, the in-flight file's transaction and claim roll back, and the live lock is
    released. Its `collection_runs` row stays `running` with its source and mode (D075 §4). A

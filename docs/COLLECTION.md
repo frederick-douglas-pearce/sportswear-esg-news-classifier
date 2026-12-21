@@ -167,7 +167,7 @@ tail -f logs/gdelt_$(date +%Y%m%d).log        # GDELT logs
 | Time | Job | Description |
 |------|-----|-------------|
 | 12am, 6am, 12pm, 6pm | NewsData | NewsData.io API (50 calls) + scrape (100 articles) |
-| Hourly at :30 | GDELT | Bulk GKG files since the last run (`--source gdelt_gkg`, about 4) + scrape (50 articles), stopped at 50 minutes |
+| Hourly at :35 | GDELT | Bulk GKG files since the last run (`--source gdelt_gkg`, about 4) + scrape (50 articles), stopped at 50 minutes |
 
 **The GDELT job's wall clock** (#393, D077). `scripts/cron_scrape.sh` runs the bulk path under
 `timeout --kill-after=60 3000`, which signals uv and Python both: SIGTERM at 3000 s, SIGKILL 60 s

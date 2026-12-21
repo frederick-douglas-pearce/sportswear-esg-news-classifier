@@ -3,7 +3,7 @@
 # Reads every GKG file published since the last run (GDELT publishes one every 15 minutes),
 # oldest first, then scrapes pending articles. Free, no API key.
 #
-# Schedule: hourly at minute 30 (scripts/setup_cron.sh), about 4 files per run.
+# Schedule: hourly at minute 35 (scripts/setup_cron.sh), about 4 files per run.
 # Wall clock: the run is sent SIGTERM after GDELT_WALL_CLOCK_SECONDS (default 3000, 50 minutes;
 # read from this script's environment, not from the project's dotenv file: set it on its own line
 # in the crontab above the job line, e.g. GDELT_WALL_CLOCK_SECONDS=1800, which setup_cron.sh leaves
