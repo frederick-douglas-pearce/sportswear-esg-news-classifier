@@ -3767,7 +3767,9 @@ action majors than the rest of the repo, on Node 20.
    case-sensitive comparison, so a dispatch from a branch named `Main` lands in the publish group
    (the guard still refuses it). A re-run keeps its original `github.sha`, so re-running an old
    failed publish can still replace a pending newer one; `posts/README.md` says to dispatch from
-   `main` instead, and a guard is #320.
+   `main` instead, and a guard is #320. *Amended 2026-12-21 by D078 (#320):* the guard exists.
+   Such a re-run can still cancel the pending run, and is then refused when `main` holds a later
+   change to the publisher's inputs.
 4. checkout and setup-python are on the repo's current major, v6. setup-node is on v7, as the Pages
    site uses (no other workflow here used setup-node), with Node 22, a supported LTS.
    `TestCredentialShape.test_every_workflow_uses_one_major_per_action`
@@ -5404,9 +5406,16 @@ the "Re-run failed jobs" button, are more likely.
    - **Placement:** after the detect step and before the PAT preflight, the Pages clone and the
      transform.
    - It names no secret, and its condition is the detect step's, with no status function.
-   - It refuses every publishing run, not only re-runs (fork A): `pages-sync` never pushes `posts/`
-     older than main's at the guard. The cost is a red run when two post merges land minutes apart;
-     the queued newer run then publishes.
+   - It refuses every publishing run, not only re-runs (fork A): `pages-sync` never publishes when
+     main's guarded paths, as fetched by the guard, differ from the sha's or a later commit changes
+     them.
+   - No newer run is promised. A change to `tooling/publish-to-pages.py` alone triggers none (the
+     push filter is `posts/**`), a re-run can cancel the pending one, and newer runs may already
+     have finished. Every refusal therefore says to dispatch from main. A dispatch is harmless when
+     nothing differs, because the publisher compares content.
+   - **Cost:** a red run whenever a later change overtakes a run. Adding
+     `tooling/publish-to-pages.py` to the push trigger, so that a newer run always exists, was
+     deferred at code review: it would change when the shared Pages site is written.
    - Dry runs (`DRY_RUN` exactly `true`) are exempt.
 2. **The guard fetches main itself,** anonymously and blobless, into `refs/pages-sync/main` (with
    `GIT_TERMINAL_PROMPT=0`). It does not read `refs/remotes/origin/main`, because
@@ -5421,8 +5430,13 @@ the "Re-run failed jobs" button, are more likely.
    - the sha is not an ancestor of main;
    - `git rev-list <sha>..refs/pages-sync/main` over the guarded paths is non-empty. The message
      names the newest such commit and the count.
+   - `git diff-tree -r --quiet <sha> refs/pages-sync/main` over the guarded paths reports a
+     difference. This catches a merge whose result equals one parent's on those paths: history
+     simplification leaves such a merge out of `rev-list`. The comparison reads tree objects only.
 
-   A change followed by its revert still refuses. That refusal is loud and rare.
+   Any failing command refuses.
+
+   A run behind a change and its revert is still refused. That refusal is loud and rare.
 4. **Guarded paths:** the publisher's inputs, `posts/` and `tooling/publish-to-pages.py` (owner).
    After a publisher fix and a dispatch, a re-run of an older sha would otherwise republish with
    the older transform, and content-compare would push it. #320's second criterion is amended to

@@ -5,8 +5,9 @@ name: Pages sync
 # in tooling/publish-to-pages.py; this Action owns auth + the reconcile-retry
 # push to a shared branch. Ported from `claude-code-loop` with its logic
 # unchanged except #318's hardening (no persisted credentials, the PAT scoped
-# to push and fetch, the concurrency key; D051) and #342's `build-check` job,
-# which `sync` needs (D071); a re-port must keep both.
+# to push and fetch, the concurrency key; D051), #342's `build-check` job,
+# which `sync` needs (D071), and #320's stale-run guard with its full-history
+# source checkout (D078); a re-port must keep all three.
 # Loop ported it from `us-presidential-vote-analysis`, which ported it from
 # `claude-code-sessions`. All four publish into the SAME Pages site; this repo is
 # the FOURTH, and also writes the site's daily ESG feed from its `website_export`
@@ -118,7 +119,7 @@ jobs:
   # no dated post, the called workflow skips every step after its detect step and
   # passes, and `sync` then exits green at its own detect step. A failed build is
   # recovered by a dispatch from main once fixed, never a re-run: a re-run behind a
-# later posts/ change is refused by `sync`'s stale-run guard (#320, D078).
+  # later posts/ change is refused by `sync`'s stale-run guard (#320, D078).
   build-check:
     uses: ./.github/workflows/site-build-check.yml
 
@@ -186,8 +187,12 @@ jobs:
       # publish would push older posts over newer ones (#320, D078). Refuse any
       # publishing run whose sha is behind a later commit on main that changes the
       # publisher's inputs, before the PAT, the Pages clone and the transform.
-      # A run overtaken by a second post merge is refused too (loud, harmless: the
-      # newer run is queued behind it in the concurrency group and publishes).
+      # A run overtaken by a later change is refused too, and nothing promises a
+      # newer run publishes: a change to tooling/publish-to-pages.py alone
+      # triggers none (the push filter is posts/**), a re-run can cancel the
+      # pending one, and newer runs may already have finished. So every refusal
+      # says to dispatch from main, which pushes nothing if main's posts are
+      # already on the site (the publisher compares content).
       #
       # It fetches main ITSELF, into a ref checkout never writes. Do not compare
       # against refs/remotes/origin/main: when main has moved past github.sha,
@@ -210,8 +215,7 @@ jobs:
           # under posts/images/ (a convention the publisher does not enforce).
           guarded=(posts/ tooling/publish-to-pages.py)
 
-          # Only a dry run is exempt: it pushes nothing, and a preview
-          # dispatched from a feature branch lacks main's newer posts by design.
+          # Only a dry run is exempt: it pushes nothing.
           if [ "${DRY_RUN}" = "true" ]; then
             echo "Dry run: not checking for a later change on main (nothing is pushed)."
             exit 0
@@ -239,7 +243,15 @@ jobs:
             mapfile -t commits <<< "${newer}"
             newest="${commits[0]}"
             subject="$(git log -1 --format=%s "${newest}")"
-            echo "::error::pages-sync: main has ${#commits[@]} later commit(s) changing ${guarded[*]}; the newest is ${newest:0:7} (${subject}). Refusing to publish the older ${GITHUB_SHA:0:7}. POST NOT PUBLISHED — a newer pages-sync run is queued and will publish; if none ran, dispatch the workflow from main."
+            echo "::error::pages-sync: main has ${#commits[@]} later commit(s) changing ${guarded[*]}; the newest is ${newest:0:7} (${subject}). Refusing to publish the older ${GITHUB_SHA:0:7}. POST NOT PUBLISHED by this run — dispatch the workflow from main (harmless if a later run already published main's posts)."
+            exit 1
+          fi
+          # rev-list lists commits that change the paths; a merge whose result
+          # equals one parent's on them is not listed (history simplification),
+          # so a merge resolution can still leave main's paths different from
+          # the sha's. Compare the trees too (tree objects only, no blobs).
+          if ! git diff-tree -r --quiet "${GITHUB_SHA}" refs/pages-sync/main -- "${guarded[@]}"; then
+            echo "::error::pages-sync: main's ${guarded[*]} differ from ${GITHUB_SHA:0:7}'s although no later commit is listed as changing them (a merge resolution). Refusing to publish ${GITHUB_SHA:0:7}. POST NOT PUBLISHED by this run — dispatch the workflow from main."
             exit 1
           fi
           echo "No later commit on main changes ${guarded[*]}; publishing ${GITHUB_SHA:0:7}."

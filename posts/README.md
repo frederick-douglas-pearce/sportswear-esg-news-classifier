@@ -515,11 +515,20 @@ pending newer publish. Dispatch the workflow from `main` instead.
 The `sync` job's stale-run guard (#320, D078) refuses any publishing run whose commit is behind a
 later commit on `main` that changes the publisher's inputs: `posts/` (OG cards included, because
 they live under `posts/images/`) or `tooling/publish-to-pages.py`. It also refuses a commit that
-`main` no longer contains. The refusal comes before the token, the Pages clone and the transform,
-and it names the newest such commit and the count. Dry runs are exempt.
+`main` no longer contains, a commit whose guarded paths differ from `main`'s though no later
+commit is listed as changing them (a merge resolution), and a run whose fetch of `main` fails.
+Every refusal comes before the token, the Pages clone and the transform. A refusal for a later
+change names the newest such commit and the count. Dry runs are exempt.
 
-- **Two post merges minutes apart.** The first run can be refused while the newer run, queued
-  behind it, publishes. The red run is expected.
+A refused run publishes nothing, and no newer run is promised. **After a refusal, dispatch the
+workflow from `main`.** If a later run already published `main`'s posts, the dispatch pushes
+nothing (the publisher compares content).
+
+- **Two post merges minutes apart.** The first run can be refused. The newer run, queued behind
+  it, publishes unless something cancels it.
+- **A change to `tooling/publish-to-pages.py` alone** triggers no run, because the push filter is
+  `posts/**`. A post run it overtakes is refused with nothing queued, so dispatch from `main`.
+- **A re-run** can cancel the pending newer run before it is refused itself. Dispatch from `main`.
 - **A change and its revert** still refuse. Dispatch from `main`.
 - **Runs created before the guard existed.** A re-run of such a run uses that run's workflow file,
   which has no guard. Do not re-run those.

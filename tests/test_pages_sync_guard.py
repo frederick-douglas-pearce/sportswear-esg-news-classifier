@@ -33,19 +33,23 @@ The refusal has two halves, and each can break while the other stays green:
 
 #320 added a stale-run guard (D078), pinned by two classes:
 
-* **`TestStaleRunGuard`** -- the guard step's script, as committed, runs in a clone set up the
-  way `actions/checkout` leaves it when main has moved past `github.sha` (local `main` and
-  `origin/main` at the sha), against a local bare remote whose `main` is ahead.
+* **`TestStaleRunGuard`** -- the guard step's script, as committed, runs in a full clone whose
+  refs are set the way `actions/checkout` leaves them when main has moved past `github.sha`
+  (local `main` and `origin/main` at the sha), against a local bare remote whose `main` is ahead.
   - It is refused behind a later commit on `posts/` or `tooling/publish-to-pages.py`, naming the
     newest such commit, and publishes behind anything else.
-  - It also refuses a sha no longer on main, an unknown sha and a failed fetch.
+  - It also refuses a merge resolution `rev-list` does not list, a sha no longer on main, an
+    unknown sha, a failed fetch and a failed `rev-list`.
   - Only `DRY_RUN` exactly `true` skips it.
   - Its one fetch carries no credential.
 * **`TestStaleRunGuardShape`** -- the blobless full-history source checkout, the step's place
-  between detect and the PAT preflight, its condition and environment, and that it compares
-  against its own fetched ref, never a remote-tracking one.
+  between detect and the PAT preflight, its condition and environment, that its comparisons name
+  its own fetched ref, and that no code line names `refs/remotes` or `origin/main`.
 
-**What no test here covers.** This guard does not bound which refs may *dispatch* the
+**What no test here covers.** The stale-run guard's checkout is modeled, not run:
+`_Source.checkout` is a full clone, not the blobless partial clone `filter: blob:none` makes, with
+`origin/main` moved by `update-ref`. That checkout v6 resets `origin/main` to the sha is read from
+its source (D078 §2). This guard does not bound which refs may *dispatch* the
 workflow, and dispatching reaches the `PAGES_SYNC_TOKEN` secret. The boundary for that
 is the `pages-sync` environment's deployment-branch restriction to `main`, a repository
 setting this repo's tests cannot read (posts/README.md -> Owner setup).
@@ -600,6 +604,12 @@ class TestPublishCredentials:
 # --- #320, D078: the stale-run guard -------------------------------------------------
 
 _STALE_NAME = "Guard — refuse a run behind a later posts/ change"
+
+_FAILING_GIT = _RECORDER + '''
+if sys.argv[1:2] == [{fail!r}]:
+    sys.exit(128)
+os.execv({real_git!r}, [{real_git!r}] + sys.argv[1:])
+'''
 _SOURCE_CHECKOUT_NAME = "Checkout source (this repo)"
 _DETECT_IF = "${{ steps.detect.outputs.found == 'true' }}"
 
@@ -607,10 +617,11 @@ _DETECT_IF = "${{ steps.detect.outputs.found == 'true' }}"
 class _Source:
     """A bare "source" remote, and the checkout `actions/checkout` leaves for a sha.
 
-    The checkout models checkout v6's end state with `fetch-depth: 0` when main has
-    moved past `github.sha`: all of main's history fetched, then
-    `+<sha>:refs/remotes/origin/main` fetched again, local `main` at the sha. So
-    `origin/main` is the sha, and only the guard's own fetch can see main's tip.
+    The checkout is a full clone (not the blobless partial clone the workflow's
+    `filter: blob:none` makes) whose refs are set the way checkout v6 leaves them with
+    `fetch-depth: 0` when main has moved past `github.sha`: main's newer commits present
+    but unreferenced, `refs/remotes/origin/main` and local `main` at the sha. So only the
+    guard's own fetch can see main's tip.
     """
 
     def __init__(self, tmp_path: Path) -> None:
@@ -630,11 +641,14 @@ class _Source:
         assert real_git
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
+        self.real_git = real_git
+        self._write_git_wrapper(fail=None)
+
+    def _write_git_wrapper(self, fail: str | None) -> None:
+        fmt = {"tool": "git", "python": sys.executable, "log": str(self.log), "real_git": self.real_git}
+        source = (_FAILING_GIT if fail else _GIT_WRAPPER).format(fail=fail, **fmt)
         wrapper = self.bin / "git"
-        wrapper.write_text(
-            _GIT_WRAPPER.format(tool="git", python=sys.executable, log=str(self.log), real_git=real_git),
-            encoding="utf-8",
-        )
+        wrapper.write_text(source, encoding="utf-8")
         wrapper.chmod(0o755)
 
     def commit(self, rel: str, text: str, message: str) -> str:
@@ -655,7 +669,11 @@ class _Source:
         assert _git("rev-parse", "refs/remotes/origin/main", cwd=clone).strip() == sha
         return clone
 
-    def run(self, clone: Path, sha: str, dry_run: str = "false") -> subprocess.CompletedProcess:
+    def run(
+        self, clone: Path, sha: str, dry_run: str = "false", fail: str | None = None
+    ) -> subprocess.CompletedProcess:
+        # `fail`: a git subcommand the wrapper makes exit 128, as a failing git would.
+        self._write_git_wrapper(fail=fail)
         step = _step(_STALE_NAME)
         static_env = {k: v for k, v in step["env"].items() if k != "DRY_RUN"}
         home = self.tmp / "home"
@@ -760,6 +778,45 @@ class TestStaleRunGuard:
         result = src.run(clone, sha)
         assert result.returncode != 0
         assert "publishing" not in result.stdout
+        # The fetch's own failure stops the step: no later check runs and refuses
+        # in its place (a `fetch || true` would be refused as "no longer on main").
+        assert "no longer on main" not in result.stdout
+        assert "is not in the checkout" not in result.stdout
+        assert src.git_calls()[-1]["argv"][:1] == ["fetch"]
+
+    def test_a_failed_rev_list_fails_the_step(self, tmp_path: Path) -> None:
+        # A rev-list that fails must not read as "nothing newer" (an assignment
+        # from a failed command substitution exits under set -e; a process
+        # substitution would not).
+        src = _Source(tmp_path)
+        sha = src.head()
+        clone = src.checkout(sha)
+        result = src.run(clone, sha, fail="rev-list")
+        assert result.returncode != 0
+        assert "publishing" not in result.stdout
+        assert any(c["argv"][:1] == ["rev-list"] for c in src.git_calls())
+
+    def test_a_merge_resolution_rev_list_does_not_list_is_refused(self, tmp_path: Path) -> None:
+        # main's merge takes the side parent's posts/ (dropping a post the sha
+        # added); history simplification leaves it out of rev-list, so only the
+        # tree comparison sees it.
+        src = _Source(tmp_path)
+        base = src.head()
+        sha = src.commit("posts/2026-12-15-second.md", "second\n", "Add a second post")
+        src.push()
+        clone = src.checkout(sha)
+        _git("checkout", "-q", "-b", "side", base, cwd=src.seed)
+        src.commit("src/unrelated.py", "x = 1\n", "Unrelated")
+        _git("checkout", "-q", "main", cwd=src.seed)
+        _git("merge", "-q", "--no-ff", "--no-commit", "side", cwd=src.seed)
+        _git("rm", "-q", "posts/2026-12-15-second.md", cwd=src.seed)
+        _git("commit", "-q", "-m", "Merge side, taking its posts/", cwd=src.seed)
+        src.push()
+        listed = _git("rev-list", f"{sha}..origin/main", "--", "posts/", "tooling/publish-to-pages.py", cwd=src.seed)
+        assert listed == ""
+        result = src.run(clone, sha)
+        assert _refused(result), result.stdout + result.stderr
+        assert "a merge resolution" in result.stdout
 
     def test_an_unknown_sha_is_refused(self, tmp_path: Path) -> None:
         src = _Source(tmp_path)
@@ -860,5 +917,9 @@ class TestStaleRunGuardShape:
         code = _code_lines(_step(_STALE_NAME)["run"])
         assert any("+refs/heads/main:refs/pages-sync/main" in line for line in code)
         assert not any("refs/remotes" in line or "origin/main" in line for line in code)
+        # Every comparison names the guard's own ref.
+        for command in ("merge-base --is-ancestor", "rev-list", "diff-tree -r --quiet"):
+            lines = [line for line in code if f"git {command}" in line]
+            assert lines and all("refs/pages-sync/main" in line for line in lines), command
         remote = [line for line in code if re.search(r"\bgit\s+(push|fetch|pull|ls-remote|clone)\b", line)]
         assert len(remote) == 1 and remote[0].startswith("git fetch ")

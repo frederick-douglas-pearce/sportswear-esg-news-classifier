@@ -8,14 +8,16 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 - **Guard**: a `sync` step, `Guard — refuse a run behind a later posts/ change`, runs after detect and before the PAT preflight, the Pages clone and the transform. It fetches `main` (anonymous, blobless) into `refs/pages-sync/main` and refuses the run:
   - when a commit in `<sha>..main` changes `posts/` or `tooling/publish-to-pages.py` (the error names the newest such commit and the count);
+  - when those paths differ between the sha's tree and main's (a merge resolution `rev-list` does not list);
   - when the sha is not on `main`;
-  - when the fetch fails.
+  - when the fetch or any check fails.
 
   Dry runs are exempt.
 - **Why its own fetch**: with `fetch-depth: 0`, `actions/checkout` fetches again with `+<sha>:refs/remotes/origin/main` when `main` has moved, so `origin/main` is always the run's sha.
 - **Checkout**: the source checkout takes `fetch-depth: 0` and `filter: blob:none` (history without file contents), still with no persisted credential.
-- **Scope**: every publishing run is checked, so a run overtaken by a second post merge is refused while the queued newer run publishes. A re-run of a run created before this change has no guard. #320's second criterion now names the publisher's inputs (owner).
-- **Tests**: `tests/test_pages_sync_guard.py` runs the step against a local bare remote, with the checkout in the state `actions/checkout` leaves (`origin/main` at the sha). It pins the step's place, condition, environment and the ref it compares against.
+- **After a refusal**: dispatch from `main`. No newer run is promised: a change to `tooling/publish-to-pages.py` alone triggers none, and a re-run can cancel the pending one. A dispatch pushes nothing if the site already has `main`'s posts.
+- **Scope**: every publishing run is checked, not only re-runs. A re-run of a run created before this change has no guard. #320's second criterion now names the publisher's inputs (owner).
+- **Tests**: `tests/test_pages_sync_guard.py` runs the step against a local bare remote, in a full clone whose refs are set the way `actions/checkout` leaves them (`origin/main` at the sha). It pins the step's place, condition and environment, and the ref it compares against.
 
 ### 2026-12-21: The GDELT cron runs at minute 35 (#410, D077 amended)
 
