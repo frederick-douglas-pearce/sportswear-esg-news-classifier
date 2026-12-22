@@ -3767,7 +3767,9 @@ action majors than the rest of the repo, on Node 20.
    case-sensitive comparison, so a dispatch from a branch named `Main` lands in the publish group
    (the guard still refuses it). A re-run keeps its original `github.sha`, so re-running an old
    failed publish can still replace a pending newer one; `posts/README.md` says to dispatch from
-   `main` instead, and a guard is #320.
+   `main` instead, and a guard is #320. *Amended 2026-12-21 by D078 (#320):* the guard exists.
+   Such a re-run can still cancel the pending run, and is then refused when `main` holds a later
+   change to the publisher's inputs.
 4. checkout and setup-python are on the repo's current major, v6. setup-node is on v7, as the Pages
    site uses (no other workflow here used setup-node), with Node 22, a supported LTS.
    `TestCredentialShape.test_every_workflow_uses_one_major_per_action`
@@ -5389,3 +5391,62 @@ owner decided on 2026-12-15 to delete the DOC client.
 
 **Consequences.** The NewsData cron has no wall clock, so #396 has no such bound for `newsdata` rows.
 The digest methods footer's "brand-name queries" wording is #395's.
+
+## D078: pages-sync Refuses a Run Behind a Later Commit on the Publisher's Inputs, Fetching main Itself (#320)
+
+**Status:** Accepted (owner, 2026-12-21, at #320's plan gate; architect review 2026-12-21)
+
+**Context.** A re-run of a `pages-sync` run keeps its original `github.sha`. It joins the
+`pages-sync-publish` concurrency group, where it can cancel a pending newer publish and push older
+`posts/` content. Since #342 (D071), `sync` needs `build-check`, so failed publishes, and with them
+the "Re-run failed jobs" button, are more likely.
+
+**Decision.**
+1. **A step, `Guard — refuse a run behind a later posts/ change`,** in `sync`.
+   - **Placement:** after the detect step and before the PAT preflight, the Pages clone and the
+     transform.
+   - It names no secret, and its condition is the detect step's, with no status function.
+   - It refuses every publishing run, not only re-runs (fork A): `pages-sync` never publishes when
+     main's guarded paths, as fetched by the guard, differ from the sha's or a later commit changes
+     them.
+   - No newer run is promised. A change to `tooling/publish-to-pages.py` alone triggers none (the
+     push filter is `posts/**`), a re-run can cancel the pending one, and newer runs may already
+     have finished. Every refusal message therefore says to dispatch from main (a failed fetch or
+     `rev-list` stops the step with git's own error). A dispatch is harmless when nothing differs,
+     because the publisher compares content.
+   - **Cost:** a red run whenever a later change overtakes a run. Adding
+     `tooling/publish-to-pages.py` to the push trigger, so that a newer run always exists, was
+     deferred at code review: it would change when the shared Pages site is written.
+   - Dry runs (`DRY_RUN` exactly `true`) are exempt.
+2. **The guard fetches main itself,** anonymously and blobless, into `refs/pages-sync/main` (with
+   `GIT_TERMINAL_PROMPT=0`). It does not read `refs/remotes/origin/main`, because
+   `actions/checkout` (v6, `src/git-source-provider.ts`, `src/ref-helper.ts`) resets that ref to
+   `github.sha` when the branch has moved: with `fetch-depth: 0`, checkout fetches again with
+   `+<sha>:refs/remotes/origin/main` and requires the two to match. A guard comparing against
+   `origin/main` would never refuse. The source checkout takes `fetch-depth: 0` and
+   `filter: blob:none` for the sha's ancestry.
+3. **Refusal conditions:**
+   - the fetch fails;
+   - the sha is not a commit;
+   - the sha is not an ancestor of main;
+   - `git rev-list <sha>..refs/pages-sync/main` over the guarded paths is non-empty. The message
+     names the newest such commit and the count.
+   - `git diff-tree -r --quiet <sha> refs/pages-sync/main` over the guarded paths reports a
+     difference. This catches a merge whose result equals one parent's on those paths: history
+     simplification leaves such a merge out of `rev-list`. The comparison reads tree objects only.
+
+   Any failing command refuses. `merge-base --is-ancestor` and `diff-tree --quiet` answer with
+   exit 1; any other non-zero exit from them refuses under its own "could not …" message, not the
+   message for their answer.
+
+   A run behind a change and its revert is still refused. That refusal is loud and rare.
+4. **Guarded paths:** the publisher's inputs, `posts/` and `tooling/publish-to-pages.py` (owner).
+   After a publisher fix and a dispatch, a re-run of an older sha would otherwise republish with
+   the older transform, and content-compare would push it. #320's second criterion is amended to
+   match.
+5. **Accepted gaps:**
+   - A re-run of a run created before this change uses that run's workflow file, which has no
+     guard.
+   - OG cards are covered only because they live under `posts/images/`, a convention the publisher
+     does not enforce.
+   - A re-port from or to the sibling repos must keep the guard; it is repo-local logic (D051 §5).

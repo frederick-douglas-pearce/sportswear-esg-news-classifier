@@ -4,6 +4,21 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-21: pages-sync refuses a run behind a later change to the publisher's inputs (#320, D078)
+
+- **Guard**: a `sync` step, `Guard — refuse a run behind a later posts/ change`, runs after detect and before the PAT preflight, the Pages clone and the transform. It fetches `main` (anonymous, blobless) into `refs/pages-sync/main` and refuses the run:
+  - when a commit in `<sha>..main` changes `posts/` or `tooling/publish-to-pages.py` (the error names the newest such commit and the count);
+  - when those paths differ between the sha's tree and main's (a merge resolution `rev-list` does not list);
+  - when the sha is not on `main`;
+  - when the fetch or any check fails.
+
+  Dry runs are exempt.
+- **Why its own fetch**: with `fetch-depth: 0`, `actions/checkout` fetches again with `+<sha>:refs/remotes/origin/main` when `main` has moved, so `origin/main` is always the run's sha.
+- **Checkout**: the source checkout takes `fetch-depth: 0` and `filter: blob:none` (history without file contents), still with no persisted credential.
+- **After a refusal**: dispatch from `main`. No newer run is promised: a change to `tooling/publish-to-pages.py` alone triggers none, and a re-run can cancel the pending one. A dispatch pushes nothing if the site already has `main`'s posts.
+- **Scope**: every publishing run is checked, not only re-runs. A re-run of a run created before this change has no guard. #320's second criterion now names the publisher's inputs (owner).
+- **Tests**: `tests/test_pages_sync_guard.py` runs the step against a local bare remote, in a full clone whose refs are set the way `actions/checkout` leaves them (`origin/main` at the sha). It pins the step's place, condition and environment, and the ref it compares against.
+
 ### 2026-12-21: The GDELT cron runs at minute 35 (#410, D077 amended)
 
 - **Schedule**: `setup_cron.sh` schedules `cron_scrape.sh` hourly at :35 instead of :30. GDELT lists each 15-minute GKG file before it serves it, and a run starting at :30 asked for the :30 file about 3 s later: 4 of the first 27 bulk runs got HTTP 404 on it and exited 2 (`partial`), each file processed by the next run. :35 gives the newest file 5 minutes. A 404 on the newest file can still happen if GDELT publishes late; #410 counts them before deciding whether that 404 should stop being a run error.
