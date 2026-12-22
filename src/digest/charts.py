@@ -316,8 +316,9 @@ def funnel_caption(pack: dict[str, Any]) -> str:
     # funnel_values refuses a status the sentence does not describe, and a labeled article
     # outside the third count. The pack splits the remainder only by labeling status, and a
     # status is not a cause (an unlabelable article failed to scrape or named none of its
-    # brands), so the sentence names the causes without counting them. Skips with no sportswear
-    # judgment are not separated in the pack and are an accepted residual (D065, amended #386)
+    # brands), so the sentence names the causes without counting them. Skips outside the judged
+    # count fall in the remainder, and the pack does not split them by reason; an accepted
+    # residual (D065, amended #386)
     other = collected - judged
     if other == 0:
         remainder = ""

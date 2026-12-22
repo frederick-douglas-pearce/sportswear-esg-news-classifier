@@ -4581,7 +4581,7 @@ remainder only by labeling status (`funnel.by_status`), and a status is not a ca
 `unlabelable` article failed to scrape or named none of its brands), so the sentence names the
 causes without counting them. The short labels keep "ESG" (`charts.FUNNEL_LABELS`, the OG card,
 the weekly chart): the series counts Digital as an ESG category, and the caption under the bar
-spells the four out. So that the sentence is never published false, `charts.funnel_values`, which
+spells the four out. So that the sentence does not misdescribe an article's status, `charts.funnel_values`, which
 the funnel chart, the view-4 methods footer and the OG card all read, refuses a pack holding an
 article in a status the sentence does not describe (any `funnel.by_status` outside
 `charts.FUNNEL_STATUSES`: `labeled`, `skipped`, `false_positive`, `unlabelable`, `deduplicated`; so
