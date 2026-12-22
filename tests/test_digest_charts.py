@@ -140,6 +140,36 @@ class TestFunnel:
         figure, _ = parse(charts.funnel_svg(chart_pack(collected=5000, judged=1, labeled=1)))
         assert "1 was about the brands themselves, and 1 of those was about" in caption(figure)
 
+    def test_the_third_count_names_every_category_it_includes(self):
+        # The third count is every labeled judged article, a Digital-only one included (#386)
+        text = charts.funnel_caption(chart_pack())
+        assert "7 of those were about environmental, social, governance or digital topics." in text
+        for _, label in charts.CATEGORIES:
+            assert label.lower() in text
+
+    def test_the_remainder_is_counted_and_not_called_a_judgment(self):
+        # Most of it was never judged: could not be read, or a title duplicate (#386)
+        text = charts.funnel_caption(chart_pack(collected=159, judged=81, labeled=7))
+        assert (
+            "The other 78 were not about the brands, could not be read, or repeated another "
+            "article's headline. Counted before near-duplicate stories were removed."
+        ) in text
+        assert text.endswith("Counted before near-duplicate stories were removed.")
+
+    def test_a_remainder_of_one_reads_was(self):
+        text = charts.funnel_caption(chart_pack(collected=82, judged=81, labeled=7))
+        assert "The other article was not about the brands, could not be read, or repeated another article's headline." in text
+
+    def test_no_remainder_states_none(self):
+        text = charts.funnel_caption(chart_pack(collected=81, judged=81, labeled=7))
+        assert "The other" not in text
+        assert "could not be read" not in text
+        assert "topics. Counted before near-duplicate stories were removed." in text
+
+    def test_more_judged_than_collected_is_refused(self):
+        with pytest.raises(DigestInputError, match="judged_articles"):
+            charts.funnel_caption(chart_pack(collected=80, judged=81, labeled=7))
+
     def test_a_tiny_count_is_still_drawn_and_zero_is_not(self):
         _, svg = parse(charts.funnel_svg(chart_pack(collected=5000, judged=1, labeled=0)))
         assert [b.get("width") for b in by_class(svg, "dc-funnel-bar")] == ["302", "2", "0"]
