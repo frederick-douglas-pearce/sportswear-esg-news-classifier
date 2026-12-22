@@ -208,7 +208,12 @@ class TestFunnel:
         from src.data_collection.models import VALID_LABELING_STATUSES
         assert charts.FUNNEL_STATUSES <= set(VALID_LABELING_STATUSES)
 
-    @pytest.mark.parametrize("status", sorted(charts.FUNNEL_STATUSES - {"labeled"}))
+    def test_the_described_statuses_are_the_five_the_sentence_names(self):
+        # Pinned literally: a status dropped from the set would refuse every real pack, and one
+        # added would let the sentence misdescribe it (#386)
+        assert charts.FUNNEL_STATUSES == {"labeled", "skipped", "false_positive", "unlabelable", "deduplicated"}
+
+    @pytest.mark.parametrize("status", ["skipped", "false_positive", "unlabelable", "deduplicated"])
     def test_each_status_the_sentence_describes_is_accepted(self, status):
         # "labeled" beyond the ESG count is the next test's refusal
         base = chart_pack()["funnel"]["by_status"]
