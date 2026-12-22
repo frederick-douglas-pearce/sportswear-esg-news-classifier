@@ -5417,6 +5417,11 @@ the "Re-run failed jobs" button, are more likely.
    - **Cost:** a red run whenever a later change overtakes a run. Adding
      `tooling/publish-to-pages.py` to the push trigger, so that a newer run always exists, was
      deferred at code review: it would change when the shared Pages site is written.
+   - **Amended 2026-12-22 (#416, owner): manual dispatch stays the policy.** The push trigger
+     stays `posts/**`. After a publisher change, or a refusal, the owner runs a dry-run dispatch
+     from main, then a publishing one. A trigger on the publisher would re-transform and push every
+     published post to a site shared with three sibling publishers and the feed export, with no dry
+     run first, to save one dispatch per rare publisher change.
    - Dry runs (`DRY_RUN` exactly `true`) are exempt.
 2. **The guard fetches main itself,** anonymously and blobless, into `refs/pages-sync/main` (with
    `GIT_TERMINAL_PROMPT=0`). It does not read `refs/remotes/origin/main`, because
