@@ -97,6 +97,10 @@ SQ, STEP, RING = 12, 20, 3  # mark size, mark pitch, ring offset
 GAP = 2  # between a weekly bar's ESG part and the rest
 MIN_PART = 2  # smallest drawn height of a non-zero ESG part, and width of a non-zero funnel bar
 FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG topics")
+# The labeling statuses the funnel caption's remainder sentence describes ("not about the brands,
+# could not be read, or repeated another article's headline"), with the two inside the counts; a
+# pack holding any other status is refused (#386)
+FUNNEL_STATUSES = frozenset({"labeled", "skipped", "false_positive", "unlabelable", "deduplicated"})
 TOO_FEW = "too few to call a trend"  # a category row with fewer items than the pack's min_n
 GLYPH_EM = 0.62  # a conservative average glyph width, in ems, for spacing labels in an unknown font
 LABEL_MARGIN = 4  # least space between two labels on one line
@@ -257,33 +261,63 @@ def expected_ids(pack: dict[str, Any], trend_days: int) -> list[str]:
 
 
 def funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int]]:
-    """The window's dates and the funnel's three counts, in ``FUNNEL_LABELS``' order."""
+    """The window's dates and the funnel's three counts, in ``FUNNEL_LABELS``' order.
+
+    Refuses a pack the funnel caption would misstate (#386): counts out of order, an article in
+    a labeling status the caption's remainder sentence does not describe (``FUNNEL_STATUSES``),
+    or a labeled article outside the third count. The chart, the view-4 methods footer and the
+    OG card all read the counts here, so they refuse together.
+    """
     try:
         window = _dict(pack["window"], "window")
         start, end = _day(window["start"]), _day(window["end"])
-        values = (
-            _count(_dict(pack["funnel"], "funnel")["collected"], "funnel.collected"),
+        funnel = _dict(pack["funnel"], "funnel")
+        collected, judged, labeled = values = (
+            _count(funnel["collected"], "funnel.collected"),
             _count(_dict(pack["esg_share"], "esg_share")["judged_articles"], "esg_share.judged_articles"),
             _count(pack["esg_share"]["labeled_judged_articles"], "esg_share.labeled_judged_articles"),
         )
+        by_status = {
+            status: _count(n, f"funnel.by_status.{status}")
+            for status, n in _dict(funnel["by_status"], "funnel.by_status").items()
+        }
     except KeyError as e:
         raise DigestInputError(f"pack has no {e.args[0]}") from e
+    if judged > collected:
+        raise DigestInputError(f"pack esg_share.judged_articles {judged} exceeds funnel.collected {collected}")
+    if labeled > judged:
+        raise DigestInputError(
+            f"pack esg_share.labeled_judged_articles {labeled} exceeds esg_share.judged_articles {judged}"
+        )
+    undescribed = sorted(status for status, n in by_status.items() if n and status not in FUNNEL_STATUSES)
+    if undescribed:
+        listed = ", ".join(f"{by_status[status]} {status}" for status in undescribed)
+        raise DigestInputError(
+            f"pack funnel.by_status holds {listed}: the funnel caption would call them not about "
+            "the brands, unreadable or duplicates; label them, or resolve them, and rebuild the pack"
+        )
+    if by_status.get("labeled", 0) > labeled:
+        raise DigestInputError(
+            f"pack funnel.by_status holds {by_status['labeled']} labeled articles but "
+            f"esg_share.labeled_judged_articles is {labeled}: the funnel caption would call the "
+            "labeled articles without a sportswear judgment not about the brands"
+        )
     return start, end, values
 
 
 def funnel_caption(pack: dict[str, Any]) -> str:
-    """The funnel's three counts in words: the chart's caption and the methods footer's funnel
-    (one wording, D065)."""
+    """The funnel's three counts in words, and the articles between the first two (left out at
+    0): the chart's caption and the methods footer's funnel (one wording, D065)."""
     start, end, (collected, judged, labeled) = funnel_values(pack)
-    if judged > collected:
-        raise DigestInputError(
-            f"pack esg_share.judged_articles {judged} exceeds funnel.collected {collected}"
-        )
     of_those = "none" if judged == 0 else str(labeled)
     # The third count is every labeled judged article, so it names every category, Digital
-    # included (#386). The remainder holds articles never judged (unlabelable, a title duplicate)
-    # beside ones judged not about the brands, so it is not called a judgment; the pack cannot
-    # split it by cause (#386)
+    # included (#386). The remainder can hold articles never judged (unlabelable, a title
+    # duplicate) beside ones judged not about the brands, so it is not called a judgment.
+    # funnel_values refuses a status the sentence does not describe, and a labeled article
+    # outside the third count. The pack splits the remainder only by labeling status, and a
+    # status is not a cause (an unlabelable article failed to scrape or named none of its
+    # brands), so the sentence names the causes without counting them. Skips with no sportswear
+    # judgment are not separated in the pack and are an accepted residual (D065, amended #386)
     other = collected - judged
     if other == 0:
         remainder = ""

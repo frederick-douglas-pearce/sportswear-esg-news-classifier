@@ -4575,11 +4575,25 @@ categories as "environmental, social, governance or digital topics", since
 `esg_share.labeled_judged_articles` counts every labeled judged article, a Digital-only one
 included; the count is unchanged. It adds one sentence for the articles between the first and
 second counts, "The other <n> were not about the brands, could not be read, or repeated another
-article's headline." (singular at 1, left out at 0), so the remainder, which holds articles never
-judged (`unlabelable`, `deduplicated`), is not read as a judgment. The pack cannot split it by cause, and
-articles not yet labeled at build time are not named (#341). The short labels keep "ESG"
-(`charts.FUNNEL_LABELS`, the OG card, the weekly chart): the series counts Digital as an ESG
-category, and the caption under the bar spells the four out.)*
+article's headline." (singular at 1, left out at 0), so the remainder, which can hold articles
+never judged (`unlabelable`, `deduplicated`), is not read as a judgment. The pack splits the
+remainder only by labeling status (`funnel.by_status`), and a status is not a cause (an
+`unlabelable` article failed to scrape or named none of its brands), so the sentence names the
+causes without counting them. The short labels keep "ESG" (`charts.FUNNEL_LABELS`, the OG card,
+the weekly chart): the series counts Digital as an ESG category, and the caption under the bar
+spells the four out. So that the sentence is never published false, `charts.funnel_values`, which
+the funnel chart, the view-4 methods footer and the OG card all read, refuses a pack holding an
+article in a status the sentence does not describe (any `funnel.by_status` outside
+`charts.FUNNEL_STATUSES`: `labeled`, `skipped`, `false_positive`, `unlabelable`, `deduplicated`; so
+`pending`, `failed` and any later status), a labeled article outside the third count
+(`by_status.labeled` above `esg_share.labeled_judged_articles`: labeled with no sportswear
+judgment, such as a human label), and counts out of order (judged above collected, labeled above
+judged). The architect's scope ruling on PR #419's review recommended this narrow refusal; the owner
+chose it. Its price: a pack built while window articles are still pending or failed is refused
+until they are labeled or resolved; the freshness check before the build stays #341. Accepted
+residual: skips outside the judged count (a reply with no verdict, a brand left unjudged, an
+unattributed skip, or a judged skip with no sportswear `brand_judgments` row) fall in the
+remainder, and the pack does not separate them by reason.)*
 
 ## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
 

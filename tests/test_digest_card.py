@@ -108,6 +108,22 @@ class TestFunnelPanel:
     def test_none_judged_shows_the_zero_the_chart_shows(self):
         assert rows(brief(chart_pack(judged=0, labeled=0)), 0)[1:3] == [["About the brands", "0"], ["About ESG topics", "0"]]
 
+    @pytest.mark.parametrize(
+        "pack",
+        [
+            pytest.param(lambda: chart_pack(collected=80, judged=81, labeled=7), id="judged-over-collected"),
+            pytest.param(lambda: chart_pack(collected=160, by_status={"pending": 1}), id="pending"),
+            pytest.param(lambda: chart_pack(by_status={"labeled": 8, "false_positive": 77}), id="labeled-outside-esg"),
+        ],
+    )
+    def test_a_pack_the_funnel_caption_refuses_gives_no_card(self, pack):
+        # The card states the funnel's counts beside the post's caption, so it refuses with it (#386)
+        p = pack()
+        with pytest.raises(DigestInputError):
+            charts.funnel_caption(p)
+        with pytest.raises(DigestInputError):
+            card_brief(p, DAYS)
+
     def test_the_share_is_never_a_percent(self):
         text = card_brief(chart_pack(), DAYS)
         assert "%" not in text and "0.086" not in text
