@@ -4570,6 +4570,17 @@ output, like a chart change (D064), re-renders the committed posts' blocks or ve
 *(Amended 2026-12-14, #342, D071: the production build covers them; feed reading is a manual check
 in #314's acceptance list.)*
 
+*(Amended 2026-12-22, #386, owner at the plan gate: §8's funnel wording names the third count's
+categories as "environmental, social, governance or digital topics", since
+`esg_share.labeled_judged_articles` counts every labeled judged article, a Digital-only one
+included; the count is unchanged. It adds one sentence for the articles between the first and
+second counts, "The other <n> were not about the brands, could not be read, or repeated another
+article's headline." (singular at 1, left out at 0), so the remainder, which holds articles never
+judged (`unlabelable`, `deduplicated`), is not read as a judgment. The pack cannot split it by cause, and
+articles not yet labeled at build time are not named (#341). The short labels keep "ESG"
+(`charts.FUNNEL_LABELS`, the OG card, the weekly chart): the series counts Digital as an ESG
+category, and the caption under the bar spells the four out.)*
+
 ## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
 
 **Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 drafts and the v0.3.1

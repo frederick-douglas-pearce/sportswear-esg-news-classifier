@@ -4,6 +4,12 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-22: The digest funnel caption names Digital and does not call the remainder a judgment (#386, D065 amended)
+
+- **Categories**: `charts.funnel_caption`, the funnel chart's caption and the view-4 methods footer's funnel (one wording), says the third count's articles were "about environmental, social, governance or digital topics". The count, `esg_share.labeled_judged_articles`, is unchanged and includes Digital-only articles.
+- **Remainder**: a new sentence states the articles between the first and second counts, "The other <n> were not about the brands, could not be read, or repeated another article's headline." (singular at 1, left out at 0), so articles never judged (`unlabelable`, `deduplicated`) are not read as judged not to be about the brands. A pack whose `judged_articles` exceeds `funnel.collected` is refused.
+- **Unchanged**: the short labels keep "ESG" (`charts.FUNNEL_LABELS`, the OG card's left panel, the weekly chart), the views 1-3 footer, and the pack. No digest post is committed, so nothing is re-rendered; the launch post's funnel description stays true and #395 re-checks it.
+
 ### 2026-12-21: pages-sync refuses a run behind a later change to the publisher's inputs (#320, D078)
 
 - **Guard**: a `sync` step, `Guard — refuse a run behind a later posts/ change`, runs after detect and before the PAT preflight, the Pages clone and the transform. It fetches `main` (anonymous, blobless) into `refs/pages-sync/main` and refuses the run:

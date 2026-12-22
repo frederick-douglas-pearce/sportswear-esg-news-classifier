@@ -6,7 +6,9 @@ screen reader hears them once and a feed reader that drops SVG keeps them):
 
 - ``funnel``: the window's three counts, ``funnel.collected`` (mentioned a tracked brand),
   ``esg_share.judged_articles`` (about the brands) and ``esg_share.labeled_judged_articles``
-  (about ESG topics), counted before near-duplicate removal.
+  (about ESG topics, which the caption names as environmental, social, governance or digital:
+  a Digital-only article counts, #386), counted before near-duplicate removal. The caption
+  counts the articles between the first and second bars without calling them a judgment.
 - ``weekly``: one bar per ``trends[<days>].weekly`` row, its height the week's ``judged`` articles,
   the ``labeled`` part at its foot in the ESG color and set off by a gap; the window's weeks are
   outlined. After near-duplicate removal (D063 §5); ``collected`` is not plotted, and the caption
@@ -273,12 +275,29 @@ def funnel_caption(pack: dict[str, Any]) -> str:
     """The funnel's three counts in words: the chart's caption and the methods footer's funnel
     (one wording, D065)."""
     start, end, (collected, judged, labeled) = funnel_values(pack)
+    if judged > collected:
+        raise DigestInputError(
+            f"pack esg_share.judged_articles {judged} exceeds funnel.collected {collected}"
+        )
     of_those = "none" if judged == 0 else str(labeled)
+    # The third count is every labeled judged article, so it names every category, Digital
+    # included (#386). The remainder holds articles never judged (unlabelable, a title duplicate)
+    # beside ones judged not about the brands, so it is not called a judgment; the pack cannot
+    # split it by cause (#386)
+    other = collected - judged
+    if other == 0:
+        remainder = ""
+    else:
+        subject = "The other article was" if other == 1 else f"The other {other} were"
+        remainder = (
+            f"{subject} not about the brands, could not be read, or repeated another article's "
+            "headline. "
+        )
     return (
         f"From {_window(start, end)}, {_plural(collected, 'article')} mentioned a brand we track; {judged} "
         f"{_were(judged)} about the brands themselves, and {of_those} of those "
-        f"{_were(labeled if judged else 0)} about environmental, social or governance topics. "
-        "Counted before near-duplicate stories were removed."
+        f"{_were(labeled if judged else 0)} about environmental, social, governance or digital topics. "
+        f"{remainder}Counted before near-duplicate stories were removed."
     )
 
 
