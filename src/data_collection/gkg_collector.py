@@ -12,7 +12,7 @@ savepoint, and one that violates a unique index (an id or title stored meanwhile
 matches a stored one only after normalization) counts as a duplicate, so it never fails its file
 (D076 amendment §3). A run claims a file before downloading it: a new stamp by inserting its row,
 a ``failed`` one by locking its row with SKIP LOCKED. A claim on a new stamp that another
-transaction holds (a backfill's, #394) waits for it and then skips the file if it was resolved.
+transaction holds waits for it and then skips the file if it was resolved.
 
 The live lock: a live run holds a PostgreSQL advisory lock (``LIVE_LOCK_KEY``) across reading files
 and judging days. A second live run that cannot take it records a run error and reads no file, so
@@ -49,7 +49,8 @@ live run reads only stamps after the slot before its oldest live row, and retrie
 (``BACKFILL_LOCK_KEY``), never the live one, so two backfills never interleave and a long one never
 stops the live path. It has no stale-feed or catch-up check, stops after
 ``BACKFILL_FAILURE_STREAK`` failed files in a row, and judges each day it touched once every listed
-file of the day in its range is resolved (``backfill_days_to_judge``). It does not scrape: its rows
+file of the day in its range is resolved (``backfill_days_to_judge``; never the day of an end that is
+not a UTC midnight, which it reads only part of). It does not scrape: its rows
 wait in the shared queue, newest published first (``database.newest_published_first``), behind the
 live rows. Resuming is re-invoking it: resolved files drop out of the plan.
 """
@@ -116,7 +117,7 @@ BACKFILL_FAILURE_STREAK = 10
 # How many files a backfill's dry run reads to measure, spread evenly over its range
 DRY_SAMPLE_FILES = 96
 
-# A typical scrape: the delay between requests plus a fetch, about 4 s (#394's measured volume)
+# A typical scrape: SCRAPE_DELAY_SECONDS' 2 s default plus a fetch, about 4 s (#394's plan; assumed, not measured)
 TYPICAL_SCRAPE_SECONDS = 4.0
 
 # How many days before the earliest file a run touched it reads back to judge days
@@ -314,15 +315,19 @@ def plan_backfill(rows: dict[str, StateRow], listed: list[GkgListing], *, max_fi
     return RunPlan(candidates=candidates, remainder=remainder, errors=[])
 
 
-def backfill_days_to_judge(rows: dict[str, StateRow], listed: set[str], touched: set[str]) -> list[date]:
-    """The days a backfill judges: the ones it touched that are now complete (#394, D079).
+def backfill_days_to_judge(rows: dict[str, StateRow], listed: set[str], touched: set[str], end_stamp: str) -> list[date]:
+    """The days a backfill judges: the ones it touched that are now complete (#394, D079 §6).
 
     A day is complete when every stamp of it the backfill knows of, listed in its range or with a
     row there, has a row that is not `failed`. Counting the listed stamps, not 96 slots, keeps a day
     GDELT skipped a slot of judgeable; judging only touched days keeps a later invocation from
-    repeating an earlier one's errors.
+    repeating an earlier one's errors. The day of an `end_stamp` that is not a UTC midnight (the
+    oldest live row, by default) is never judged: the backfill reads only its part before the end,
+    and judging the day on that part would report a day with brand matches after the end as having
+    none. Neither run judges that day (D079 §6).
     """
-    days = sorted({stamp_day(stamp) for stamp in touched})
+    partial = stamp_day(end_stamp) if not end_stamp.endswith("000000") else None
+    days = sorted({stamp_day(stamp) for stamp in touched} - {partial})
     known = set(listed) | set(rows)
     complete = []
     for day in days:
@@ -333,7 +338,9 @@ def backfill_days_to_judge(rows: dict[str, StateRow], listed: set[str], touched:
 
 
 def scrape_seconds(articles: int) -> tuple[float, float]:
-    """Scraping `articles` one after another: typical, and worst case (every request timing out)."""
+    """Scraping `articles` one after another: typical, and a slow case (the delay plus one request
+    timeout each). Not a bound: the timeout is per connect and per read, and the scraper's library
+    makes further requests to check for binary content."""
     return articles * TYPICAL_SCRAPE_SECONDS, articles * (settings.scrape_delay_seconds + REQUEST_TIMEOUT_SECONDS)
 
 
@@ -342,12 +349,12 @@ def _hours(seconds: float) -> str:
 
 
 def scrape_time_line(pending: int) -> str:
-    """The pending-scrape count with its typical and worst-case scrape times."""
-    typical, worst = scrape_seconds(pending)
+    """The pending-scrape count with its typical and slow-case scrape times."""
+    typical, slow = scrape_seconds(pending)
     return (
         f"{pending} articles pending scrape (every source): typical {_hours(typical)} "
-        f"({TYPICAL_SCRAPE_SECONDS:g} s each), worst case {_hours(worst)} "
-        f"(SCRAPE_DELAY_SECONDS {settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each)"
+        f"({TYPICAL_SCRAPE_SECONDS:g} s each), slow case {_hours(slow)} "
+        f"(SCRAPE_DELAY_SECONDS {settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each; not a bound)"
     )
 
 
@@ -393,21 +400,21 @@ class BackfillEstimate:
         if self.sampled:
             per_file = self.sample_seconds / self.sampled
             lines.append(
-                f"sampled {self.sampled} files spread over the range: {per_file:.1f} s a file measured; "
-                f"reading the {self.to_read} files takes about {_hours(per_file * self.to_read)}"
+                f"sampled {self.sampled} files spread over the {self.to_read} to read: {per_file:.1f} s a file measured; "
+                f"reading them takes about {_hours(per_file * self.to_read)}"
             )
         candidates = self.candidates()
         if candidates is None:
             lines.append("candidates: no sampled file was read, so no estimate")
         else:
-            typical, worst = scrape_seconds(candidates)
+            typical, slow = scrape_seconds(candidates)
             lines.append(
-                f"candidates (an estimate, and an upper bound: a dry read dedups only within its sample, "
-                f"not against stored rows): about {candidates} ({self.sample_candidates} in {self.sample_read} sampled files)"
+                f"candidates (an estimate from the sample, likely high: a dry read dedups only within its "
+                f"sample, not against stored rows): about {candidates} ({self.sample_candidates} in {self.sample_read} sampled files)"
             )
             lines.append(
-                f"scrape time for them: worst case {_hours(worst)} (SCRAPE_DELAY_SECONDS "
-                f"{settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each), "
+                f"scrape time for them: slow case {_hours(slow)} (SCRAPE_DELAY_SECONDS "
+                f"{settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each; not a bound), "
                 f"typical {_hours(typical)} ({TYPICAL_SCRAPE_SECONDS:g} s each)"
             )
         return lines
@@ -421,8 +428,12 @@ def backfill_bounds(start: date, end: date | None, oldest_live: str | None, now:
     """A backfill's range as stamps `[start, end)` (#394, D079).
 
     `end` defaults to the oldest live row's stamp. Refused (BackfillRefused): no live row and no `end`; an `end`
-    after the oldest live row; a start not before the end; a range over BACKFILL_MAX_DAYS; a start
-    more than BACKFILL_REACH_DAYS before now (the master list's tail is not read past that).
+    after today (UTC), which could reach the newest listed file a first live run reads, or after the
+    oldest live row; a start not before the end; a range over BACKFILL_MAX_DAYS; a start more than
+    BACKFILL_REACH_DAYS before now (the refusal bound, inside the master-list tail's reach).
+    With a live row, the range ends below it; with none, it ends at or before today's midnight,
+    and a first live run reads the newest listed file, which is not before that once GDELT has
+    listed the day's first file (D079 §3).
     """
     start_stamp = start.strftime("%Y%m%d") + "000000"
     if end is None:
@@ -431,6 +442,9 @@ def backfill_bounds(start: date, end: date | None, oldest_live: str | None, now:
         end_stamp = oldest_live
     else:
         end_stamp = end.strftime("%Y%m%d") + "000000"
+        today = now.astimezone(timezone.utc).date()
+        if end > today:
+            raise BackfillRefused(f"--end {end.isoformat()} is after today ({today.isoformat()}, UTC)")
         if oldest_live is not None and end_stamp > oldest_live:
             raise BackfillRefused(
                 f"--end {end.isoformat()} is after the oldest live file, {oldest_live}; the live path reads from there"
@@ -714,7 +728,7 @@ class GkgCollector:
             stats.errors.extend(run_errors + file_errors)
 
     def _backfill_dry(self, stats, listed, rows, plan: RunPlan, sample_files, file_errors) -> None:
-        """Read a sample of the planned files, spread over the range, and log the estimate (no row written)."""
+        """Read a sample spread over the planned files (with --max-files, that chunk) and log the estimate (no row written)."""
         sample = [plan.candidates[i] for i in sample_indices(len(plan.candidates), sample_files)]
         seen_ids: set[str] = set()
         seen_titles: set[str] = set()
@@ -758,7 +772,7 @@ class GkgCollector:
                 left = len(plan.candidates) - position - 1 + plan.remainder
                 run_errors.append(
                     f"{GKG_SOURCE}: backfill stopped after {streak} failed files in a row; "
-                    f"{left} files left for a later invocation"
+                    f"{left} planned files not read, and the failed files are retried by the next invocation"
                 )
                 break
 
@@ -774,7 +788,7 @@ class GkgCollector:
         if touched:
             with self.db.get_session() as session:
                 after = load_range(session, start_stamp, end_stamp)
-            for day in backfill_days_to_judge(after, {listing.stamp for listing in listed}, touched):
+            for day in backfill_days_to_judge(after, {listing.stamp for listing in listed}, touched, end_stamp):
                 error = zero_match_error(after, day)
                 if error:
                     run_errors.append(error)

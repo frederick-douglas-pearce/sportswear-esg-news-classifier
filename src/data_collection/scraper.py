@@ -22,7 +22,8 @@ from .text_normalize import normalize_text
 
 logger = logging.getLogger(__name__)
 
-# The longest one page download may take (the backfill's worst-case scrape time reads it, #394)
+# The page fetch's requests timeout: per connect and per read, not a cap on the download (the
+# backfill's slow-case scrape time reads it, #394)
 REQUEST_TIMEOUT_SECONDS = 30
 
 USER_AGENTS = [

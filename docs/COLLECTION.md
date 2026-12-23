@@ -107,8 +107,7 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   or title counts as a duplicate and never fails its file.
 - **One live run at a time.** A live run holds a database advisory lock while it reads files and
   judges days; a second live run records an error ("holds the live lock"), reads no file and exits
-  2. Backfill runs (#394) do not take it. A live run waits for a file a backfill is reading, then
-  skips it.
+  2. Backfill runs (#394) do not take it; a backfill never reads a file in the live window (D079 §3).
 - **Integrity.** Listings are read over HTTPS only, with no redirects and TLS verified, from exactly
   `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
@@ -142,7 +141,7 @@ not scrape. The DOC API's `scripts/gdelt_backfill.py` was deleted with its clien
 
 ```bash
 # The plan and a measured sample: files to read, bytes, seconds per file and the read time, a
-# candidate estimate (an upper bound) and its worst-case scrape time; writes no rows
+# candidate estimate (likely high) and its slow-case scrape time; writes no rows
 uv run python scripts/collect_news.py --source gdelt_gkg --backfill --start 2026-09-28 --dry-run
 
 # Read the range (all of it, or in --max-files chunks); re-invoke to resume or retry failed files
@@ -150,31 +149,37 @@ timeout --kill-after=60 8h uv run python scripts/collect_news.py --source gdelt_
 ```
 
 - **Range.** Refused before any run starts (exit 1): no live file and no `--end`; an `--end` after
-  the oldest live file; a start not before the end; a range over 120 days; a start more than 180
-  days ago (the master list's tail is not read further back).
+  today (UTC) or after the oldest live file; a start not before the end; a range over 120 days; a
+  start more than 180 days ago (the refusal bound; the tail read reaches further). `--scrape-limit`
+  is refused with `--backfill`.
 - **Which files.** Every listed file in the range with no `gkg_files` row, oldest first, plus the
-  backfill's own `failed` rows (a quarter of `--max-files` when given). A live row in the range,
-  and every resolved row, is left. A live run never retries a backfill row.
+  backfill's own `failed` rows (a quarter of `--max-files`, at least one, when given). Every
+  resolved row is left. A live run never retries a backfill row.
 - **Locks.** A backfill takes its own advisory lock, never the live one: a second backfill records
   an error and reads nothing, and the hourly live run goes on while a backfill reads.
 - **Run errors** (exit 2): another backfill holds the backfill lock; a failed or refused file; an
   unreadable file list; 10 failed files in a row, which ends the reading (a network drop; re-invoke
-  later); a day the backfill touched that is now complete (every listed file of the day in the range
-  resolved) with no brand-matched article. No stale-feed or catch-up check.
+  later; the failed files are retried then); a day the backfill touched that is now complete (every
+  listed file of the day in the range resolved) with no brand-matched article. The day of an end
+  that is not midnight (the oldest live file's, by default) is never judged: the backfill reads only
+  its part before the end. No stale-feed or catch-up check.
 - **Wall clock.** A manual run has none, so a stalled request would hold its file's transaction;
   wrap an unattended run in `timeout --kill-after=60 <N>h`. A run stopped by it keeps every file it
   committed and leaves its `collection_runs` row `running` (D077 §2).
 - **Scrape.** The closing summary prints the exact pending-scrape count with its typical (4 s an
-  article) and worst-case (`SCRAPE_DELAY_SECONDS` plus a 30 s timeout) times. Scrape with
-  `--scrape-only --scrape-limit <count>` under a `timeout`. Both pending queues are taken newest
-  published first, so the hourly cron's scrape takes live rows before backfilled ones (D079 §9).
+  article, assumed) and slow-case (`SCRAPE_DELAY_SECONDS` plus a 30 s timeout; not a bound) times.
+  Scrape with `--scrape-only --scrape-limit <count>` under a `timeout`. Both pending queues are
+  taken newest published first (undated rows last), so the hourly cron's scrape takes live rows
+  before backfilled ones (D079 §9).
 
 **The owner's run sequence for #314's windows** (D079 §10):
 
 1. `./scripts/backup_db.sh backup`.
 2. The dry run above; read its counts and measured read time.
 3. The read, in one sitting or `--max-files` chunks, under `timeout`.
-4. The scrape: `timeout --kill-after=60 14h uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only --scrape-limit 12000`.
+4. The scrape: `timeout --kill-after=60 <N>h uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only --scrape-limit <count>`,
+   with `<count>` the pending-scrape count the read printed and `<N>` above its typical time;
+   re-run for what a timeout leaves.
 5. Labeling, not through `daily_labeling` (its run is killed at 1800 s, the FP pre-filter's batch
    call times out at 30 s, and an overlapping manual run labels the same articles twice):
    `./scripts/setup_cron.sh remove-agent-labeling`; compute the worst case (labelable count ×

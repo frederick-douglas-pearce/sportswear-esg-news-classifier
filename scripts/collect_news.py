@@ -11,7 +11,7 @@ Options:
     --dry-run           Don't save to database, just show what would be done
     --max-calls N       Maximum API calls to make (default: 200)
     --scrape-only       Only scrape pending articles, skip API collection
-    --scrape-limit N    Maximum articles to scrape (default: 100)
+    --scrape-limit N    Maximum articles to scrape (default: 100; not with --backfill)
     --with-keywords     Search with brand + keyword combinations (old behavior)
     --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48;
                         a backfill reads every file in its range unless given)
@@ -68,6 +68,10 @@ from src.data_collection.gkg_collector import DRY_SAMPLE_FILES, BackfillRefused,
 from src.data_collection.scraper import ArticleScraper
 
 
+# The scrape limit when --scrape-limit is not given
+DEFAULT_SCRAPE_LIMIT = 100
+
+
 def setup_logging(verbose: bool = False) -> None:
     """Configure logging for the script."""
     level = logging.DEBUG if verbose else logging.INFO
@@ -102,7 +106,7 @@ def parse_args() -> argparse.Namespace:
         "--max-files",
         type=int,
         default=None,
-        help=f"{GKG_SOURCE} only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)",
+        help=f"{GKG_SOURCE} only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48; a backfill reads every file in its range unless given)",
     )
     parser.add_argument(
         "--backfill",
@@ -141,8 +145,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--scrape-limit",
         type=int,
-        default=100,
-        help="Maximum articles to scrape (default: 100)",
+        default=None,
+        help=f"Maximum articles to scrape (default: {DEFAULT_SCRAPE_LIMIT}; not with --backfill, which does not scrape)",
     )
     parser.add_argument(
         "--with-keywords",
@@ -224,6 +228,11 @@ def main() -> int:
     if args.backfill and (args.source != GKG_SOURCE or args.scrape_only):
         logger.error(f"--backfill is only supported with --source {GKG_SOURCE}, and not with --scrape-only")
         return 1
+    if args.backfill and args.scrape_limit is not None:
+        logger.error("--scrape-limit cannot be used with --backfill: a backfill does not scrape (scrape with --scrape-only)")
+        return 1
+    if args.scrape_limit is None:
+        args.scrape_limit = DEFAULT_SCRAPE_LIMIT
     if args.backfill and args.start is None:
         logger.error("--backfill needs --start")
         return 1

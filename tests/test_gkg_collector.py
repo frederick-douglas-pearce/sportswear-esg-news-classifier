@@ -625,10 +625,10 @@ def test_a_resumed_backfill_reads_only_what_the_interrupted_one_left():
     assert stamps(bf_plan(done, BF)) == BF[7:]
 
 
-def judge(rows, listed, touched):
+def judge(rows, listed, touched, end_stamp="20261010000000"):
     from src.data_collection.gkg_collector import backfill_days_to_judge
 
-    return backfill_days_to_judge(rows, set(listed), set(touched))
+    return backfill_days_to_judge(rows, set(listed), set(touched), end_stamp)
 
 
 BF_DAY = stamps_from("20261005000000", 96)
@@ -656,6 +656,14 @@ def test_a_slot_gdelt_never_listed_does_not_stop_a_day_being_judged():
 def test_a_day_the_backfill_did_not_touch_is_not_judged_again():
     rows = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY + BF_NEXT))
     assert judge(rows, BF_DAY + BF_NEXT, BF_NEXT[:1]) == [stamp_day(BF_NEXT[0])]
+
+
+def test_the_day_of_an_end_that_is_not_midnight_is_never_judged():
+    """D079 §6: the backfill reads only the part of that day before the end (the oldest live row)."""
+    part = BF_DAY[:12]  # 00:00 to 02:45; the end is 03:00
+    rows = rows_of(*(state(s, run_mode="backfill") for s in part))
+    assert judge(rows, part, part, end_stamp=BF_DAY[12]) == []
+    assert judge(rows, part, part, end_stamp=BF_NEXT[0]) == [stamp_day(BF_DAY[0])]  # a midnight end: judged
 
 
 def test_a_refused_file_resolves_its_day():
@@ -686,6 +694,8 @@ def test_a_backfill_ends_at_the_oldest_live_file_by_default():
         ((2026, 12, 20), None, "20261219110000", "not before"),
         ((2026, 8, 1), (2026, 12, 1), None, "over 120 days"),
         ((2026, 6, 1), (2026, 7, 1), None, "more than 180 days ago"),
+        ((2026, 12, 1), (2026, 12, 24), None, "after today"),
+        ((2026, 12, 1), (2027, 1, 10), None, "after today"),
     ],
 )
 def test_a_backfill_range_is_refused_before_any_run_starts(start, end, oldest_live, refusal):
@@ -702,6 +712,7 @@ def test_the_longest_range_and_the_furthest_start_are_accepted():
 
     assert bounds(date(2026, 8, 21), date(2026, 12, 19), oldest_live=None)  # exactly 120 days
     assert bounds(date(2026, 6, 26), date(2026, 7, 1), oldest_live=None)  # exactly 180 days before now
+    assert bounds(date(2026, 12, 1), date(2026, 12, 23), oldest_live=None) == ("20261201000000", "20261223000000")  # today
 
 
 @pytest.mark.parametrize("n, k, expected", [(10, 3, [0, 4, 9]), (10, 1, [0]), (3, 5, [0, 1, 2]), (0, 5, []), (5, 0, [])])
@@ -711,14 +722,14 @@ def test_a_sample_is_spread_from_the_first_file_to_the_last(n, k, expected):
     assert sample_indices(n, k) == expected
 
 
-def test_scrape_time_worst_case_is_the_delay_plus_the_scrapers_timeout(monkeypatch):
+def test_scrape_time_slow_case_is_the_delay_plus_the_scrapers_timeout(monkeypatch):
     from src.data_collection import gkg_collector
 
     monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(scrape_delay_seconds=2.0))
     assert gkg_collector.scrape_seconds(100) == (400.0, 100 * (2.0 + gkg_collector.REQUEST_TIMEOUT_SECONDS))
     assert gkg_collector.REQUEST_TIMEOUT_SECONDS == 30
     line = gkg_collector.scrape_time_line(900)
-    assert line.startswith("900 articles pending scrape") and "typical 1.0 h" in line and "worst case 8.0 h" in line
+    assert line.startswith("900 articles pending scrape") and "typical 1.0 h" in line and "slow case 8.0 h" in line
 
 
 def estimate(**overrides):
@@ -730,15 +741,15 @@ def estimate(**overrides):
     return BackfillEstimate(**fields)
 
 
-def test_the_dry_run_estimate_reports_counts_time_and_an_upper_bound(monkeypatch):
+def test_the_dry_run_estimate_reports_counts_time_and_a_likely_high_estimate(monkeypatch):
     from src.data_collection import gkg_collector
 
     monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(scrape_delay_seconds=2.0))
     lines = estimate().lines()
     assert lines[0] == "100 files listed in the range, 10 already resolved, 90 to read (2 retries), 3.00 GB to download"
-    assert "2.0 s a file measured" in lines[1] and "about 0.1 h" in lines[1]
-    assert "upper bound" in lines[2] and "about 120" in lines[2]
-    assert lines[3].startswith("scrape time for them: worst case 1.1 h") and "typical 0.1 h" in lines[3]
+    assert "spread over the 90 to read: 2.0 s a file measured" in lines[1] and "about 0.1 h" in lines[1]
+    assert "likely high" in lines[2] and "about 120" in lines[2]
+    assert lines[3].startswith("scrape time for them: slow case 1.1 h") and "typical 0.1 h" in lines[3]
 
 
 def test_the_estimate_scales_candidates_by_the_files_that_were_read():
@@ -818,6 +829,7 @@ def test_a_backfill_with_recorded_errors_exits_2():
         ["--source", GKG_SOURCE, "--end", "2026-12-01"],
         ["--source", GKG_SOURCE, "--dry-run", "--sample-files", "5"],
         ["--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28", "--sample-files", "5"],
+        ["--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28", "--scrape-limit", "5000"],
     ],
 )
 def test_backfill_flags_are_refused_out_of_place(argv):

@@ -1346,3 +1346,25 @@ class TestRelabelClearsEarlierLabels(TestStoredLabelingReasons):
         database, _ = self._run([self._sportswear("Nike", esg=True)])
         database.delete_llm_brand_labels.assert_not_called()
         database.save_brand_labels.assert_called_once()
+
+
+class TestTitleDedupKeepsTheEarliestPublishedCopy:
+    """The labeling queue is taken newest published first (#394, D079 §9); title dedup still keeps
+    the original report, not a later repost of it."""
+
+    def test_the_earliest_published_copy_survives_whatever_the_batch_order(self):
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        repost = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 11, 28)}
+        undated = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": None}
+        unique, duplicates = pipeline._deduplicate_by_title([repost, undated, original], dry_run=True)
+        assert [a["id"] for a in unique] == [original["id"]]
+        assert {a["id"] for a in duplicates} == {repost["id"], undated["id"]}
+
+    def test_undated_copies_are_kept_by_id_when_none_is_dated(self):
+        pipeline = LabelingPipeline(database=MagicMock())
+        first, second = sorted(({"id": uuid4(), "title": "Adidas story", "published_at": None} for _ in range(2)), key=lambda a: str(a["id"]))
+        unique, _ = pipeline._deduplicate_by_title([second, first], dry_run=True)
+        assert [a["id"] for a in unique] == [first["id"]]

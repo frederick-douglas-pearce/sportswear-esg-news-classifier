@@ -946,12 +946,15 @@ def test_a_backfill_reads_its_range_once_and_marks_its_rows_backfill(database):
     assert backfill(database, fake).errors == [] and downloads(fake) == []  # nothing read twice
 
 
-def test_a_backfill_never_reads_a_file_a_live_row_holds(database):
+def test_a_backfill_ends_at_the_oldest_live_row_even_a_failed_one(database):
+    """A live row, failed or not, ends the default range (the end bound), so no live row is ever
+    inside a backfill's range; plan_backfill's skip of live rows is pinned by the unit test
+    test_a_backfill_skips_files_with_any_row_live_or_backfill."""
     live_row(database, BF_LIVE)
-    live_row(database, BF_RANGE[4], status="failed")  # a live row inside the range is the live path's
+    live_row(database, BF_RANGE[4], status="failed")  # now the oldest live row: the range ends before it
     fake = bf_fake()
     backfill(database, fake)
-    assert BF_RANGE[4] not in downloads(fake)
+    assert downloads(fake) == BF_RANGE[:4]
     assert (files_table(database)[BF_RANGE[4]].status, files_table(database)[BF_RANGE[4]].run_mode) == ("failed", "live")
 
 
@@ -1024,7 +1027,7 @@ def test_a_backfill_stops_after_ten_failed_files_in_a_row(database):
     stats = backfill(database, fake)
     assert BACKFILL_FAILURE_STREAK == 10
     assert sorted(set(downloads(fake))) == day[:10]
-    assert any("stopped after 10 failed files in a row; 10 files left" in e for e in stats.errors)
+    assert any("stopped after 10 failed files in a row; 10 planned files not read, and the failed files are retried" in e for e in stats.errors)
     assert {r.status for r in files_table(database).values() if r.run_mode == "backfill"} == {"failed"}
 
 
@@ -1037,7 +1040,7 @@ def test_a_success_resets_the_failure_streak(database):
     fake.responses = {s: [unavailable, unavailable] for i, s in enumerate(day) if i != 9}  # file 10 succeeds
     stats = backfill(database, fake)
     assert sorted(set(downloads(fake))) == day  # nine failed, one read, ten failed: the tenth in a row stops it at the end
-    assert any("stopped after 10 failed files in a row; 0 files left" in e for e in stats.errors)
+    assert any("stopped after 10 failed files in a row; 0 planned files not read" in e for e in stats.errors)
 
 
 def test_a_backfill_judges_a_day_it_completed_with_no_brand_match(database):
@@ -1061,7 +1064,9 @@ def test_a_backfill_chunk_judges_only_the_days_it_touched(database):
 
 
 def test_a_live_run_does_not_judge_a_day_the_backfill_completed(database):
-    day = stamps_from("20261001000000", 96)
+    """The 09-30 row makes 10-01 complete before the live run as well as after it, so only the live
+    path's before/after comparison keeps it from being judged."""
+    day = ["20260930234500"] + stamps_from("20261001000000", 96)
     for s in day:
         with database.get_session() as session:
             session.add(GkgFile(stamp=s, url="u", size=1, md5="a" * 32, status="processed", attempts=1,
@@ -1136,9 +1141,9 @@ def test_a_backfill_dry_run_writes_nothing_and_reports_the_plan_and_sample(datab
     assert stats.articles_fetched == 3
     text_ = caplog.text
     assert "12 files listed in the range, 1 already resolved, 11 to read (0 retries)" in text_
-    assert "sampled 3 files spread over the range: 2.0 s a file measured" in text_
-    assert "upper bound" in text_ and "about 11 (3 in 3 sampled files)" in text_
-    assert "scrape time for them: worst case" in text_
+    assert "sampled 3 files spread over the 11 to read: 2.0 s a file measured" in text_
+    assert "likely high" in text_ and "about 11 (3 in 3 sampled files)" in text_
+    assert "scrape time for them: slow case" in text_
 
 
 def test_a_backfill_reports_the_exact_pending_scrape_count(database, caplog):
@@ -1177,3 +1182,39 @@ def test_a_backfill_through_the_cli(database):
     ):
         assert collect_news.main() == 0
     assert downloads(fake) == BF_RANGE[:3]
+
+
+def test_a_backfill_reads_a_tail_longer_than_the_live_cap(database):
+    """The backfill passes its own cap and start size to since() (D079 §2): its start is further back
+    than the live cap reaches, so a backfill using the live defaults would refuse the listing."""
+    from src.data_collection.gkg_feed import TAIL_MAX_BYTES
+
+    from datetime import date
+
+    listed = stamps_from("20261001000000", 96 * 80)  # 80 days: a master tail over TAIL_MAX_BYTES
+    in_range = set(listed[:96])  # 2026-10-01, the range [10-01, 10-02)
+    fake = FakeGdelt({s: (gkg_file(s) if s in in_range else b"x") for s in listed})
+    assert len(fake.master_text()) > TAIL_MAX_BYTES
+    stats = backfill(database, fake, end=date(2026, 10, 2))
+    assert stats.errors == [] and downloads(fake) == listed[:96]
+    ranges = [r.headers["range"] for r in fake.requests if str(r.url).endswith("masterfilelist.txt")]
+    assert int(ranges[-1].removeprefix("bytes=-")) > TAIL_MAX_BYTES
+
+
+def test_a_zero_match_file_before_a_mid_day_end_is_not_judged(database):
+    """D079 §6: the oldest live row's day is read only in part, so neither run judges it."""
+    live_row(database, BF_LIVE)  # 03:00: the backfill reads 2026-10-01 00:00 to 02:45 only
+    fake = FakeGdelt({s: gkg_file(s, "Weather report for the weekend") for s in BF_ALL})
+    stats = backfill(database, fake)
+    assert downloads(fake) == BF_RANGE and stats.errors == []
+
+
+def test_an_end_after_today_is_refused_before_any_run(database):
+    from datetime import date
+
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    fake = bf_fake()
+    with pytest.raises(BackfillRefused, match="after today"):
+        backfill(database, fake, end=date(2026, 10, 3), now=stamp_time("20261002120000"))
+    assert fake.requests == [] and runs(database) == []

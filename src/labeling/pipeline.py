@@ -3,6 +3,7 @@
 import logging
 import math
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import Decimal
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -284,8 +285,10 @@ class LabelingPipeline:
         """Deduplicate articles by title similarity using difflib.
 
         Uses SequenceMatcher to find articles with similar titles (likely the same
-        story from different sources). Keeps the first occurrence and marks
-        duplicates as skipped.
+        story from different sources). Keeps the earliest published copy (undated
+        articles last, then by id) and marks the others `deduplicated`: the batch
+        is selected newest published first (#394, D079 §9), so it is sorted oldest
+        first here, and the original report survives rather than a later repost.
 
         Args:
             articles: List of article dicts with id, title, etc.
@@ -297,6 +300,11 @@ class LabelingPipeline:
         """
         if not articles or len(articles) <= 1:
             return articles, []
+
+        articles = sorted(
+            articles,
+            key=lambda a: (a.get("published_at") is None, a.get("published_at") or datetime.min, str(a["id"])),
+        )
 
         unique_articles: list[dict[str, Any]] = []
         duplicate_articles: list[dict[str, Any]] = []

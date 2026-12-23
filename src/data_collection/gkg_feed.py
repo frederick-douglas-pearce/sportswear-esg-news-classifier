@@ -66,8 +66,9 @@ TAIL_MAX_BYTES = 2 * 1024 * 1024
 MAX_CATCHUP_DAYS = 30
 
 # A backfill (#394) reads the tail back to its start date, at most BACKFILL_REACH_DAYS before now:
-# about 31 KB a day, so the cap covers about 260 days (tested in
-# tests/test_gkg_feed.py::test_the_backfill_tail_covers_the_backfill_reach). It starts the read near
+# about 31 KB a day, so the cap covers about 260 days, past the reach
+# (tests/test_gkg_feed.py::test_the_backfill_tail_covers_the_backfill_reach checks that the reach
+# and a day fit, at GDELT's line lengths with headroom). It starts the read near
 # the size its reach needs (TAIL_BYTES_PER_DAY a day, a little over the real size) rather than at
 # TAIL_START_BYTES, so it does not double its way up.
 BACKFILL_TAIL_MAX_BYTES = 8 * 1024 * 1024

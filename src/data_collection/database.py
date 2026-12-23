@@ -36,17 +36,18 @@ def scrape_failure_reason(status: str, error: str | None) -> str:
 
 
 def newest_published_first() -> tuple:
-    """The order both pending queues are taken in: newest published first (#394, D079).
+    """The order both pending queues are taken in: newest published first (#394, D079 §9).
 
     The scrape queue (`Database.get_articles_pending_scrape`) and the labeling queue
     (`LabelingDatabase.get_articles_pending_labeling`) are stacks, not queues: the most recent
     articles matter most to a reader, so a backlog of older rows (a GKG backfill's, saved after the
-    live rows) is taken after them. A row with no `published_at` sorts by when it was saved.
-    `published_at` is a naive UTC timestamp and `created_at` a time-zone-aware one, so `created_at`
-    is converted to UTC explicitly (`AT TIME ZONE 'UTC'`), never by the session's TimeZone. `id`
-    breaks ties.
+    live rows) is taken after them. A row with no `published_at` is treated as the oldest: it comes
+    after every dated row, the undated ones newest saved first; `id` breaks ties. Each column is
+    compared only with itself, so the order needs no time-zone conversion and is the same in any
+    session time zone, whether `created_at` is stored with a time zone (the model) or without
+    (production's older DDL).
     """
-    return (func.coalesce(Article.published_at, func.timezone("UTC", Article.created_at)).desc(), Article.id)
+    return (Article.published_at.desc().nulls_last(), Article.created_at.desc().nulls_last(), Article.id)
 
 
 class Database:

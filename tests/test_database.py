@@ -191,24 +191,29 @@ def _queued(session, article_id, published_at, created_at, **fields):
 
 
 _UTC = timezone.utc
-# Saved first: two live rows, one with no published date. Saved later: a backfill's older rows.
+# Saved first: live rows (two dated, two undated). Saved later: a backfill's older rows.
 _QUEUE = [
     ("live-newer", datetime(2026, 12, 21, 10, 0), datetime(2026, 12, 21, 10, 5, tzinfo=_UTC)),
     ("live-older", datetime(2026, 12, 20, 3, 0), datetime(2026, 12, 20, 3, 5, tzinfo=_UTC)),
-    ("no-date", None, datetime(2026, 12, 20, 1, 0, tzinfo=_UTC)),
+    ("undated-older", None, datetime(2026, 12, 20, 1, 0, tzinfo=_UTC)),
+    ("undated-newer", None, datetime(2026, 12, 22, 1, 0, tzinfo=_UTC)),
     ("backfill-newer", datetime(2026, 11, 2, 9, 0), datetime(2026, 12, 23, 9, 0, tzinfo=_UTC)),
     ("backfill-older", datetime(2026, 10, 1, 9, 0), datetime(2026, 12, 23, 9, 1, tzinfo=_UTC)),
+    ("tie-b", datetime(2026, 10, 1, 8, 0), datetime(2026, 12, 23, 9, 2, tzinfo=_UTC)),
+    ("tie-a", datetime(2026, 10, 1, 8, 0), datetime(2026, 12, 23, 9, 2, tzinfo=_UTC)),
 ]
-_NEWEST_FIRST = ["live-newer", "live-older", "no-date", "backfill-newer", "backfill-older"]
+# Dated rows newest published first, whenever they were saved; then the undated ones, newest saved
+# first; a full tie (same published and saved time) by id
+_DATED = ["live-newer", "live-older", "backfill-newer", "backfill-older"]
+_UNDATED = ["undated-newer", "undated-older"]
 
 
 @requires_postgres
 class TestPendingQueuesNewestPublishedFirst:
-    """Both pending queues are taken newest published first (#394, D079), in any session time zone.
+    """Both pending queues are taken newest published first, undated rows last (#394, D079 §9).
 
-    `no-date` (saved 01:00 UTC) sorts by when it was saved, after `live-older` (published 03:00
-    UTC). Read in an Asia/Tokyo session, an ordering that let the session convert `created_at`
-    would put it first.
+    The order compares each column only with itself, so it needs no time-zone conversion; the
+    queues are read in a UTC and an Asia/Tokyo session to show the result is the same.
     """
 
     @pytest.fixture
@@ -218,27 +223,37 @@ class TestPendingQueuesNewestPublishedFirst:
             for article_id, published_at, created_at in _QUEUE:
                 _queued(session, f"scrape-{article_id}", published_at, created_at)  # scrape_status pending
                 _queued(session, f"label-{article_id}", published_at, created_at, **labelable)
-        return test_db
+        with test_db.get_session() as session:
+            ids = {a.article_id: a.id for a in session.query(Article).all()}
+        return test_db, ids
 
-    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo", "America/Los_Angeles"])
+    @staticmethod
+    def expected(prefix, ids):
+        ties = sorted(["tie-a", "tie-b"], key=lambda name: ids[f"{prefix}-{name}"])
+        return [f"{prefix}-{name}" for name in _DATED + ties + _UNDATED]
+
+    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
     def test_the_scrape_queue(self, queued, zone):
-        with queued.get_session() as session:
+        database, ids = queued
+        with database.get_session() as session:
             session.execute(text(f"SET LOCAL TIME ZONE '{zone}'"))
-            pending = queued.get_articles_pending_scrape(session, limit=10)
-            assert [a.article_id for a in pending] == [f"scrape-{name}" for name in _NEWEST_FIRST]
+            pending = database.get_articles_pending_scrape(session, limit=20)
+            assert [a.article_id for a in pending] == self.expected("scrape", ids)
 
-    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo", "America/Los_Angeles"])
+    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
     def test_the_labeling_queue(self, queued, zone):
         from src.labeling.database import LabelingDatabase
 
-        with queued.get_session() as session:
+        database, ids = queued
+        with database.get_session() as session:
             session.execute(text(f"SET LOCAL TIME ZONE '{zone}'"))
-            pending = LabelingDatabase(database=queued).get_articles_pending_labeling(session, limit=10)
-            assert [a.article_id for a in pending] == [f"label-{name}" for name in _NEWEST_FIRST]
+            pending = LabelingDatabase(database=database).get_articles_pending_labeling(session, limit=20)
+            assert [a.article_id for a in pending] == self.expected("label", ids)
 
     def test_a_limit_takes_the_newest(self, queued):
-        with queued.get_session() as session:
-            pending = queued.get_articles_pending_scrape(session, limit=2)
+        database, _ = queued
+        with database.get_session() as session:
+            pending = database.get_articles_pending_scrape(session, limit=2)
             assert [a.article_id for a in pending] == ["scrape-live-newer", "scrape-live-older"]
 
 
