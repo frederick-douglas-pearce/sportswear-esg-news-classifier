@@ -1383,3 +1383,20 @@ class TestTitleDedupKeepsTheEarliestPublishedCopy:
         unique, duplicates = pipeline._deduplicate_by_title([newer, repost, older, original, undated], dry_run=True)
         assert [a["id"] for a in unique] == [newer["id"], older["id"], original["id"], undated["id"]]
         assert [a["id"] for a in duplicates] == [repost["id"]]
+
+    def test_both_lists_keep_the_input_order_even_when_it_is_not_by_date(self):
+        """The batch's own order is restored, not re-derived from the dates: an input that is not
+        newest first comes back as given, and so do the duplicates."""
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        older = {"id": uuid4(), "title": "Adidas reports a carbon cut", "published_at": datetime(2026, 10, 2)}
+        repost_a = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        newer = {"id": uuid4(), "title": "Puma opens a factory in Vietnam", "published_at": datetime(2026, 12, 20)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 9, 30)}
+        repost_b = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 10, 15)}
+        undated = {"id": uuid4(), "title": "Asics names a new chief", "published_at": None}
+        batch = [older, repost_a, newer, original, repost_b, undated]
+        unique, duplicates = pipeline._deduplicate_by_title(batch, dry_run=True)
+        assert [a["id"] for a in unique] == [older["id"], newer["id"], original["id"], undated["id"]]
+        assert [a["id"] for a in duplicates] == [repost_a["id"], repost_b["id"]]
