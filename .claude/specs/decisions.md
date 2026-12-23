@@ -5524,7 +5524,9 @@ built.
    and reads nothing.
 5. **No live-only checks.** No stale-feed or catch-up-ceiling error. A circuit breaker ends reading
    after `BACKFILL_FAILURE_STREAK` (10) failed files in a row (a network drop); the rows stay
-   `failed` for the next invocation. Resuming is re-invoking: resolved files drop out of the plan.
+   `failed` and are retried by later invocations (all at once without `--max-files`, a quarter of
+   `--max-files`, at least one, at a time with it). Resuming is re-invoking: resolved files drop
+   out of the plan.
 6. **Day judging.** A backfill judges only the days it touched that are now complete: every stamp
    of the day it knows of (listed in its range, or with a row there) has a row that is not
    `failed`. Counting listed stamps, not 96 slots, keeps a day GDELT skipped a slot of judgeable;
@@ -5546,8 +5548,8 @@ built.
    typical one (4 s, assumed, not measured).
 8. **No inline scrape.** A backfill does not scrape. Its closing summary prints the exact
    pending-scrape count with its typical and slow-case scrape times; the owner scrapes with
-   `--scrape-only --scrape-limit <that count>`. The breaker's error names the planned files not read;
-   the failed files are retried by the next invocation.
+   `--scrape-only --scrape-limit <that count>`. The breaker's error names the planned files not read
+   and those beyond this invocation's `--max-files`, and how the failed files are retried (§5).
 9. **Both pending queues are stacks** (owner: the most recent articles matter most to a reader).
    `database.newest_published_first` orders `get_articles_pending_scrape` and
    `get_articles_pending_labeling`: `published_at DESC NULLS LAST, created_at DESC NULLS LAST, id`.
@@ -5555,9 +5557,10 @@ built.
    the same in any session time zone, whether `created_at` is stored with a time zone (the model)
    or without (production's older DDL; the drift is its own issue). The hourly cron's scrape limit
    takes live rows before backfilled ones, and a `daily_labeling` run labels the newest rows first.
-   Within a labeling batch, title dedup keeps the earliest published copy (the batch is sorted
-   oldest first, undated last, before `_deduplicate_by_title`), so the original report survives,
-   not a later repost. Amends D076 §8.
+   Within a labeling batch, title dedup keeps the earliest published copy: `_deduplicate_by_title`
+   chooses survivors over a copy of the batch sorted oldest first (undated last, then id) and
+   returns both lists in the batch's own newest-first order, so the original report survives, not
+   a later repost, and the run still labels newest first. Amends D076 §8.
    - **Residuals:** a NewsData row with an old `pubDate` sorts among backfilled rows; a row with no
      `published_at` is treated as the oldest (after every dated row); when more rows are pending
      than a run takes, the oldest wait (no starvation of new rows, by design).

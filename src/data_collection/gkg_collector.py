@@ -769,10 +769,11 @@ class GkgCollector:
             counts[2] += outcome.new
             streak = streak + 1 if outcome.status == "failed" else 0
             if streak >= BACKFILL_FAILURE_STREAK:
-                left = len(plan.candidates) - position - 1 + plan.remainder
+                not_read = len(plan.candidates) - position - 1
                 run_errors.append(
                     f"{GKG_SOURCE}: backfill stopped after {streak} failed files in a row; "
-                    f"{left} planned files not read, and the failed files are retried by the next invocation"
+                    f"{not_read} planned files not read (and {plan.remainder} beyond this invocation's --max-files); "
+                    "the failed files are retried by later invocations (all at once without --max-files, a quarter of --max-files at a time with it)"
                 )
                 break
 

@@ -947,8 +947,8 @@ def test_a_backfill_reads_its_range_once_and_marks_its_rows_backfill(database):
 
 
 def test_a_backfill_ends_at_the_oldest_live_row_even_a_failed_one(database):
-    """A live row, failed or not, ends the default range (the end bound), so no live row is ever
-    inside a backfill's range; plan_backfill's skip of live rows is pinned by the unit test
+    """A live row, failed or not, ends the default range (the end bound), so once a live row exists
+    none is inside a backfill's range (with none, D079 §3); plan_backfill's skip of live rows is pinned by the unit test
     test_a_backfill_skips_files_with_any_row_live_or_backfill."""
     live_row(database, BF_LIVE)
     live_row(database, BF_RANGE[4], status="failed")  # now the oldest live row: the range ends before it
@@ -1027,8 +1027,21 @@ def test_a_backfill_stops_after_ten_failed_files_in_a_row(database):
     stats = backfill(database, fake)
     assert BACKFILL_FAILURE_STREAK == 10
     assert sorted(set(downloads(fake))) == day[:10]
-    assert any("stopped after 10 failed files in a row; 10 planned files not read, and the failed files are retried" in e for e in stats.errors)
+    assert any("stopped after 10 failed files in a row; 10 planned files not read (and 0 beyond this invocation's --max-files); "
+               "the failed files are retried by later invocations" in e for e in stats.errors)
     assert {r.status for r in files_table(database).values() if r.run_mode == "backfill"} == {"failed"}
+
+
+def test_a_chunked_backfill_names_what_its_breaker_left_in_and_beyond_the_chunk(database):
+    from tests.test_gkg_feed import unavailable
+
+    day = stamps_from("20261001000000", 20)
+    live_row(database, "20261001050000")
+    fake = FakeGdelt({s: gkg_file(s) for s in day})
+    fake.responses = {s: [unavailable, unavailable] for s in day}
+    stats = backfill(database, fake, max_files=15)
+    assert sorted(set(downloads(fake))) == day[:10]
+    assert any("5 planned files not read (and 5 beyond this invocation's --max-files)" in e for e in stats.errors)
 
 
 def test_a_success_resets_the_failure_streak(database):
@@ -1040,7 +1053,7 @@ def test_a_success_resets_the_failure_streak(database):
     fake.responses = {s: [unavailable, unavailable] for i, s in enumerate(day) if i != 9}  # file 10 succeeds
     stats = backfill(database, fake)
     assert sorted(set(downloads(fake))) == day  # nine failed, one read, ten failed: the tenth in a row stops it at the end
-    assert any("stopped after 10 failed files in a row; 0 planned files not read" in e for e in stats.errors)
+    assert any("stopped after 10 failed files in a row; 0 planned files not read (and 0 beyond" in e for e in stats.errors)
 
 
 def test_a_backfill_judges_a_day_it_completed_with_no_brand_match(database):

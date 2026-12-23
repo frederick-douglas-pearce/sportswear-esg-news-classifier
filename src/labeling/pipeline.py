@@ -286,9 +286,11 @@ class LabelingPipeline:
 
         Uses SequenceMatcher to find articles with similar titles (likely the same
         story from different sources). Keeps the earliest published copy (undated
-        articles last, then by id) and marks the others `deduplicated`: the batch
-        is selected newest published first (#394, D079 §9), so it is sorted oldest
-        first here, and the original report survives rather than a later repost.
+        articles last, then by id) and marks the others `deduplicated`, so the
+        original report survives rather than a later repost: survivors are chosen
+        over a copy of the batch sorted oldest published first. Both lists are
+        returned in the batch's own order, which is newest published first (the
+        labeling queue's, #394, D079 §9), so the run still labels newest first.
 
         Args:
             articles: List of article dicts with id, title, etc.
@@ -301,7 +303,8 @@ class LabelingPipeline:
         if not articles or len(articles) <= 1:
             return articles, []
 
-        articles = sorted(
+        position = {id(article): i for i, article in enumerate(articles)}
+        oldest_first = sorted(
             articles,
             key=lambda a: (a.get("published_at") is None, a.get("published_at") or datetime.min, str(a["id"])),
         )
@@ -317,7 +320,7 @@ class LabelingPipeline:
             # Lowercase and strip whitespace
             return " ".join(title.lower().split())
 
-        for article in articles:
+        for article in oldest_first:
             article_id = article["id"]
             title = article.get("title", "")
             normalized = normalize_title(title)
@@ -362,6 +365,9 @@ class LabelingPipeline:
                 f"{len(duplicate_articles)} duplicates skipped"
             )
 
+        # Back in the batch's order (newest published first), not the order survivors were chosen in
+        unique_articles.sort(key=lambda a: position[id(a)])
+        duplicate_articles.sort(key=lambda a: position[id(a)])
         return unique_articles, duplicate_articles
 
     def _compute_novelty_batch(

@@ -1368,3 +1368,18 @@ class TestTitleDedupKeepsTheEarliestPublishedCopy:
         first, second = sorted(({"id": uuid4(), "title": "Adidas story", "published_at": None} for _ in range(2)), key=lambda a: str(a["id"]))
         unique, _ = pipeline._deduplicate_by_title([second, first], dry_run=True)
         assert [a["id"] for a in unique] == [first["id"]]
+
+    def test_the_batch_keeps_its_newest_first_order(self):
+        """Survivors are chosen oldest first, but the batch is returned in its own order, so a run
+        still labels newest published first (#394, D079 §9)."""
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        newer = {"id": uuid4(), "title": "Puma opens a factory in Vietnam", "published_at": datetime(2026, 12, 20)}
+        repost = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        older = {"id": uuid4(), "title": "Adidas reports a carbon cut", "published_at": datetime(2026, 10, 2)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 9, 30)}
+        undated = {"id": uuid4(), "title": "Asics names a new chief", "published_at": None}
+        unique, duplicates = pipeline._deduplicate_by_title([newer, repost, older, original, undated], dry_run=True)
+        assert [a["id"] for a in unique] == [newer["id"], older["id"], original["id"], undated["id"]]
+        assert [a["id"] for a in duplicates] == [repost["id"]]

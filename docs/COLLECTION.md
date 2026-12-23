@@ -107,7 +107,8 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
   or title counts as a duplicate and never fails its file.
 - **One live run at a time.** A live run holds a database advisory lock while it reads files and
   judges days; a second live run records an error ("holds the live lock"), reads no file and exits
-  2. Backfill runs (#394) do not take it; a backfill never reads a file in the live window (D079 §3).
+  2. Backfill runs (#394) do not take it; once a live row exists, a backfill never reads a file in the
+  live window (with none, see D079 §3).
 - **Integrity.** Listings are read over HTTPS only, with no redirects and TLS verified, from exactly
   `data.gdeltproject.org`; any line naming a GKG file must be well formed, or the listing is
   refused. A file is trusted on its md5 against the listing (D074 §4). A file listed over the
@@ -159,7 +160,8 @@ timeout --kill-after=60 8h uv run python scripts/collect_news.py --source gdelt_
   an error and reads nothing, and the hourly live run goes on while a backfill reads.
 - **Run errors** (exit 2): another backfill holds the backfill lock; a failed or refused file; an
   unreadable file list; 10 failed files in a row, which ends the reading (a network drop; re-invoke
-  later; the failed files are retried then); a day the backfill touched that is now complete (every
+  later; the failed files are retried by later invocations, a quarter of `--max-files` at a time
+  when given); a day the backfill touched that is now complete (every
   listed file of the day in the range resolved) with no brand-matched article. The day of an end
   that is not midnight (the oldest live file's, by default) is never judged: the backfill reads only
   its part before the end. No stale-feed or catch-up check.
