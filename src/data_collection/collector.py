@@ -250,7 +250,7 @@ def scrape_pending(
     dry_run: bool = False,
     stats: CollectionStats | None = None,
 ) -> CollectionStats:
-    """Scrape full content for pending articles, oldest first, from every source.
+    """Scrape full content for pending articles, newest published first (`newest_published_first`), from every source.
 
     The pending rows are read in one session and each article's update is written and committed
     in a session of its own, counted into the stats once that commit succeeds (D075 §10, per

@@ -40,11 +40,24 @@ run whose processed files returned no brand-matched article; then each failed or
 They are kept on the run, and logged, even when the run then raises. A
 run that finds no new file on a fresh feed records no fetch and no error. Nothing is written to
 disk: each file is held in memory while it is read.
+
+A backfill (#394, D079; ``GkgCollector.backfill``) reads the files below the live window, from a
+start date up to the oldest live row (exclusive), through the same claim, read and save as a live
+run, its rows marked ``run_mode='backfill'``. Its bounds keep it disjoint from the live window: a
+live run reads only stamps after the slot before its oldest live row, and retries only live
+``failed`` rows; a backfill retries only backfill ones. It takes its own advisory lock
+(``BACKFILL_LOCK_KEY``), never the live one, so two backfills never interleave and a long one never
+stops the live path. It has no stale-feed or catch-up check, stops after
+``BACKFILL_FAILURE_STREAK`` failed files in a row, and judges each day it touched once every listed
+file of the day in its range is resolved (``backfill_days_to_judge``). It does not scrape: its rows
+wait in the shared queue, newest published first (``database.newest_published_first``), behind the
+live rows. Resuming is re-invoking it: resolved files drop out of the plan.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -67,7 +80,10 @@ from .config import settings
 from .database import Database, db
 from .fetch_failures import GKG_SOURCE, FetchFailure, FetchResult
 from .gkg_feed import (
+    BACKFILL_REACH_DAYS,
+    BACKFILL_TAIL_MAX_BYTES,
     MAX_CATCHUP_DAYS,
+    TAIL_BYTES_PER_DAY,
     GkgFeed,
     GkgListing,
     ListingError,
@@ -78,7 +94,7 @@ from .gkg_feed import (
 )
 from .gkg_parser import parse_gkg_file
 from .models import GkgFile
-from .scraper import ArticleScraper
+from .scraper import REQUEST_TIMEOUT_SECONDS, ArticleScraper
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +103,21 @@ ERROR_FAILURE = "error"
 
 # The PostgreSQL advisory lock a live bulk run holds across reading files and judging days
 LIVE_LOCK_KEY = 392_000_001
+
+# The advisory lock a backfill holds across reading files and judging days (#394); never the live one
+BACKFILL_LOCK_KEY = 394_000_001
+
+# The longest range one backfill reads, start to end (#394)
+BACKFILL_MAX_DAYS = 120
+
+# How many failed files in a row end a backfill's reading (a network drop, not a bad file)
+BACKFILL_FAILURE_STREAK = 10
+
+# How many files a backfill's dry run reads to measure, spread evenly over its range
+DRY_SAMPLE_FILES = 96
+
+# A typical scrape: the delay between requests plus a fetch, about 4 s (#394's measured volume)
+TYPICAL_SCRAPE_SECONDS = 4.0
 
 # How many days before the earliest file a run touched it reads back to judge days
 _JUDGE_LOOKBACK_DAYS = 3
@@ -250,6 +281,172 @@ def zero_match_error(rows: dict[str, StateRow], day: date) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class ReadOutcome:
+    """What one file read left: its row's status, the articles it returned and how many were new."""
+
+    status: str
+    returned: int = 0
+    new: int = 0
+
+
+def plan_backfill(rows: dict[str, StateRow], listed: list[GkgListing], *, max_files: int | None) -> RunPlan:
+    """The files a backfill reads, oldest first (#394, D079).
+
+    `listed` is the master list's files in the backfill's range, and `rows` the gkg_files rows in
+    it (`load_range`). A listed file with no row is new; a backfill `failed` row in the range is a
+    retry; any other row, live or backfill, is left. With `max_files`, retries take at most
+    `retry_slots(max_files)` and new files fill the rest, the remainder counted for a later
+    invocation; without it, every one is read.
+    """
+    retries = sorted(
+        (Candidate(row.listing, retry=True) for row in rows.values() if row.status == "failed" and row.run_mode == "backfill"),
+        key=lambda c: c.listing.stamp,
+    )
+    new = [listing for listing in sorted(listed, key=lambda listing: listing.stamp) if listing.stamp not in rows]
+    if max_files is None:
+        taken_retries, taken_new = retries, [Candidate(listing, retry=False) for listing in new]
+    else:
+        taken_retries = retries[: min(retry_slots(max_files), max(max_files, 0))]
+        taken_new = [Candidate(listing, retry=False) for listing in new[: max(max_files - len(taken_retries), 0)]]
+    candidates = sorted(taken_retries + taken_new, key=lambda c: c.listing.stamp)
+    remainder = len(retries) - len(taken_retries) + len(new) - len(taken_new)
+    return RunPlan(candidates=candidates, remainder=remainder, errors=[])
+
+
+def backfill_days_to_judge(rows: dict[str, StateRow], listed: set[str], touched: set[str]) -> list[date]:
+    """The days a backfill judges: the ones it touched that are now complete (#394, D079).
+
+    A day is complete when every stamp of it the backfill knows of, listed in its range or with a
+    row there, has a row that is not `failed`. Counting the listed stamps, not 96 slots, keeps a day
+    GDELT skipped a slot of judgeable; judging only touched days keeps a later invocation from
+    repeating an earlier one's errors.
+    """
+    days = sorted({stamp_day(stamp) for stamp in touched})
+    known = set(listed) | set(rows)
+    complete = []
+    for day in days:
+        stamps = [stamp for stamp in known if stamp_day(stamp) == day]
+        if stamps and all(stamp in rows and rows[stamp].status != "failed" for stamp in stamps):
+            complete.append(day)
+    return complete
+
+
+def scrape_seconds(articles: int) -> tuple[float, float]:
+    """Scraping `articles` one after another: typical, and worst case (every request timing out)."""
+    return articles * TYPICAL_SCRAPE_SECONDS, articles * (settings.scrape_delay_seconds + REQUEST_TIMEOUT_SECONDS)
+
+
+def _hours(seconds: float) -> str:
+    return f"{seconds / 3600:.1f} h"
+
+
+def scrape_time_line(pending: int) -> str:
+    """The pending-scrape count with its typical and worst-case scrape times."""
+    typical, worst = scrape_seconds(pending)
+    return (
+        f"{pending} articles pending scrape (every source): typical {_hours(typical)} "
+        f"({TYPICAL_SCRAPE_SECONDS:g} s each), worst case {_hours(worst)} "
+        f"(SCRAPE_DELAY_SECONDS {settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each)"
+    )
+
+
+def sample_indices(n: int, k: int) -> list[int]:
+    """Up to `k` of `n` positions, spread evenly from the first to the last."""
+    if n <= 0 or k <= 0:
+        return []
+    if k >= n:
+        return list(range(n))
+    if k == 1:
+        return [0]
+    return sorted({round(i * (n - 1) / (k - 1)) for i in range(k)})
+
+
+@dataclass
+class BackfillEstimate:
+    """A backfill dry run's report (#394): the plan's counts and what a sample of files measured."""
+
+    listed: int
+    resolved: int
+    to_read: int
+    retries: int
+    remainder: int
+    bytes_to_read: int
+    sampled: int
+    sample_read: int
+    sample_seconds: float
+    sample_candidates: int
+
+    def candidates(self) -> int | None:
+        """Candidates over the files to read, from the sample's rate; None when no sampled file was read."""
+        if self.sample_read == 0:
+            return None
+        return round(self.sample_candidates / self.sample_read * self.to_read)
+
+    def lines(self) -> list[str]:
+        lines = [
+            f"{self.listed} files listed in the range, {self.resolved} already resolved, {self.to_read} to read "
+            f"({self.retries} retries)"
+            + (f", {self.remainder} left for a later invocation" if self.remainder else "")
+            + f", {self.bytes_to_read / 1e9:.2f} GB to download"
+        ]
+        if self.sampled:
+            per_file = self.sample_seconds / self.sampled
+            lines.append(
+                f"sampled {self.sampled} files spread over the range: {per_file:.1f} s a file measured; "
+                f"reading the {self.to_read} files takes about {_hours(per_file * self.to_read)}"
+            )
+        candidates = self.candidates()
+        if candidates is None:
+            lines.append("candidates: no sampled file was read, so no estimate")
+        else:
+            typical, worst = scrape_seconds(candidates)
+            lines.append(
+                f"candidates (an estimate, and an upper bound: a dry read dedups only within its sample, "
+                f"not against stored rows): about {candidates} ({self.sample_candidates} in {self.sample_read} sampled files)"
+            )
+            lines.append(
+                f"scrape time for them: worst case {_hours(worst)} (SCRAPE_DELAY_SECONDS "
+                f"{settings.scrape_delay_seconds:g} s + a {REQUEST_TIMEOUT_SECONDS} s timeout each), "
+                f"typical {_hours(typical)} ({TYPICAL_SCRAPE_SECONDS:g} s each)"
+            )
+        return lines
+
+
+class BackfillRefused(ValueError):
+    """A backfill refused before any run starts: its range, file bound or sample size (#394)."""
+
+
+def backfill_bounds(start: date, end: date | None, oldest_live: str | None, now: datetime) -> tuple[str, str]:
+    """A backfill's range as stamps `[start, end)` (#394, D079).
+
+    `end` defaults to the oldest live row's stamp. Refused (BackfillRefused): no live row and no `end`; an `end`
+    after the oldest live row; a start not before the end; a range over BACKFILL_MAX_DAYS; a start
+    more than BACKFILL_REACH_DAYS before now (the master list's tail is not read past that).
+    """
+    start_stamp = start.strftime("%Y%m%d") + "000000"
+    if end is None:
+        if oldest_live is None:
+            raise BackfillRefused("no live gkg_files row to end the backfill at; pass --end")
+        end_stamp = oldest_live
+    else:
+        end_stamp = end.strftime("%Y%m%d") + "000000"
+        if oldest_live is not None and end_stamp > oldest_live:
+            raise BackfillRefused(
+                f"--end {end.isoformat()} is after the oldest live file, {oldest_live}; the live path reads from there"
+            )
+    if start_stamp >= end_stamp:
+        raise BackfillRefused(f"--start {start.isoformat()} is not before the backfill's end, {end_stamp}")
+    if stamp_time(end_stamp) - stamp_time(start_stamp) > timedelta(days=BACKFILL_MAX_DAYS):
+        raise BackfillRefused(f"the range {start_stamp} to {end_stamp} is over {BACKFILL_MAX_DAYS} days")
+    if now - stamp_time(start_stamp) > timedelta(days=BACKFILL_REACH_DAYS):
+        raise BackfillRefused(
+            f"--start {start.isoformat()} is more than {BACKFILL_REACH_DAYS} days ago; "
+            "the master list's tail is not read that far back"
+        )
+    return start_stamp, end_stamp
+
+
 def oldest_live_stamp(session) -> str | None:
     """The oldest live gkg_files row's stamp, where the live window may start at the earliest."""
     return session.query(func.min(GkgFile.stamp)).filter(GkgFile.run_mode == "live").scalar()
@@ -275,18 +472,35 @@ def load_rows(session, since_stamp: str) -> dict[str, StateRow]:
     }
 
 
+def load_range(session, start_stamp: str, end_stamp: str) -> dict[str, StateRow]:
+    """The gkg_files rows stamped in `[start_stamp, end_stamp)`, live or backfill."""
+    query = session.query(GkgFile).filter(GkgFile.stamp >= start_stamp, GkgFile.stamp < end_stamp)
+    return {
+        row.stamp: StateRow(
+            stamp=row.stamp,
+            status=row.status,
+            run_mode=row.run_mode,
+            url=row.url,
+            size=row.size,
+            md5=row.md5,
+            articles_returned=row.articles_returned,
+        )
+        for row in query.all()
+    }
+
+
 def size_limit() -> int:
     """The largest listed file size the path downloads: the parser's unzipped cap, plus zip overhead."""
     cap = settings.gkg_max_uncompressed_bytes
     return cap + cap // 100 + _ZIP_OVERHEAD_BYTES
 
 
-class LiveLockHeld(Exception):
-    """Another live bulk run holds the live lock."""
+class LockHeld(Exception):
+    """Another run holds the advisory lock asked for (the live lock, or the backfill lock)."""
 
 
 class GkgCollector:
-    """One live bulk GDELT run (module docstring)."""
+    """One live bulk GDELT run, or one backfill (module docstring)."""
 
     def __init__(
         self,
@@ -294,11 +508,13 @@ class GkgCollector:
         feed: GkgFeed | None = None,
         scraper: ArticleScraper | None = None,
         now: Callable[[], datetime] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.db = database or db
         self.feed = feed or GkgFeed()
         self.scraper = scraper or ArticleScraper()
         self._now = now or (lambda: datetime.now(timezone.utc))
+        self._clock = clock
 
     def collect(
         self,
@@ -329,19 +545,19 @@ class GkgCollector:
         return run_lifecycle(self.db, source=GKG_SOURCE, run_mode="live", dry_run=dry_run, body=body)
 
     @contextmanager
-    def _live_lock(self):
-        """Hold the live lock for the block, on a connection of its own; LiveLockHeld if another run has it."""
+    def _advisory_lock(self, key: int):
+        """Hold advisory lock `key` for the block, on a connection of its own; LockHeld if another run has it."""
         connection = self.db.engine.connect()
         held = False
         try:
-            held = connection.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": LIVE_LOCK_KEY}).scalar()
+            held = connection.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}).scalar()
             connection.commit()  # a session-level lock outlives the transaction; leave none open
             if not held:
-                raise LiveLockHeld
+                raise LockHeld
             yield
         finally:
             if held:
-                connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": LIVE_LOCK_KEY})
+                connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
                 connection.commit()
             connection.close()
 
@@ -350,9 +566,9 @@ class GkgCollector:
             self._read_files_held(stats, run_id, max_files=max_files, dry_run=True)
             return
         try:
-            with self._live_lock():
+            with self._advisory_lock(LIVE_LOCK_KEY):
                 self._read_files_held(stats, run_id, max_files=max_files, dry_run=False)
-        except LiveLockHeld:
+        except LockHeld:
             error = f"{GKG_SOURCE}: another live run holds the live lock; no file read"
             logger.error(error)
             stats.errors.append(error)
@@ -397,7 +613,7 @@ class GkgCollector:
         for candidate in plan.candidates:
             if dry_run:
                 self._dry_read(candidate.listing, stats, seen_ids, seen_titles, file_errors)
-            elif self._read(candidate, stats, run_id, seen_ids, seen_titles, file_errors):
+            elif self._read(candidate, stats, run_id, seen_ids, seen_titles, file_errors, run_mode="live") is not None:
                 touched.add(candidate.listing.stamp)
                 if not candidate.retry:
                     new_claims.add(candidate.listing.stamp)
@@ -424,6 +640,155 @@ class GkgCollector:
             f"{metrics.retried} retried ({metrics.recovered} recovered), {metrics.returned} brand-matched, "
             f"{stats.articles_fetched} new, dropped {dict(metrics.dropped)}, {metrics.unparseable} unparseable"
         )
+
+    def backfill(
+        self,
+        start: date,
+        end: date | None = None,
+        max_files: int | None = None,
+        dry_run: bool = False,
+        sample_files: int = DRY_SAMPLE_FILES,
+    ) -> CollectionStats:
+        """Read the files from `start` up to `end` (default: the oldest live row); one backfill run (#394, D079).
+
+        The range is refused before any run starts (`backfill_bounds`), as is a file bound or a
+        sample size under one; refusals raise BackfillRefused. A dry run takes no lock, writes no row,
+        and reports the plan's counts and a sample's measurements (`BackfillEstimate`). A backfill
+        does not scrape.
+        """
+        if max_files is not None and max_files < 1:
+            raise BackfillRefused(f"--max-files is {max_files}; it must be at least 1")
+        if sample_files < 1:
+            raise BackfillRefused(f"--sample-files is {sample_files}; it must be at least 1")
+        now = self._now()
+        with self.db.get_session() as session:
+            oldest_live = oldest_live_stamp(session)
+        start_stamp, end_stamp = backfill_bounds(start, end, oldest_live, now)
+
+        def body(stats: CollectionStats, run_id) -> None:
+            if dry_run:
+                self._backfill_held(stats, run_id, start_stamp, end_stamp, now, max_files=max_files, dry_run=True, sample_files=sample_files)
+                return
+            try:
+                with self._advisory_lock(BACKFILL_LOCK_KEY):
+                    self._backfill_held(stats, run_id, start_stamp, end_stamp, now, max_files=max_files, dry_run=False, sample_files=sample_files)
+            except LockHeld:
+                error = f"{GKG_SOURCE}: another backfill holds the backfill lock; no file read"
+                logger.error(error)
+                stats.errors.append(error)
+
+        return run_lifecycle(self.db, source=GKG_SOURCE, run_mode="backfill", dry_run=dry_run, body=body)
+
+    def _backfill_listing(self, start_stamp: str, end_stamp: str, now: datetime) -> list[GkgListing]:
+        """The master list's files in `[start_stamp, end_stamp)`, the tail read sized to reach the start."""
+        days_back = (now - stamp_time(start_stamp)).days + 1
+        start_bytes = min(TAIL_BYTES_PER_DAY * days_back, BACKFILL_TAIL_MAX_BYTES)
+        listed = self.feed.since(previous_slot(start_stamp), max_bytes=BACKFILL_TAIL_MAX_BYTES, start_bytes=start_bytes)
+        return [listing for listing in listed if start_stamp <= listing.stamp < end_stamp]
+
+    def _backfill_held(self, stats, run_id, start_stamp, end_stamp, now, *, max_files, dry_run, sample_files) -> None:
+        run_errors: list[str] = []
+        file_errors: list[str] = []
+        try:
+            try:
+                listed = self._backfill_listing(start_stamp, end_stamp, now)
+            except ListingError as e:
+                run_errors.append(f"{GKG_SOURCE}: could not read the file list: {e}")
+                return
+            with self.db.get_session() as session:
+                rows = load_range(session, start_stamp, end_stamp)
+            plan = plan_backfill(rows, listed, max_files=max_files)
+            logger.info(
+                f"{GKG_SOURCE} backfill {start_stamp} to {end_stamp} (exclusive): {len(listed)} files listed, "
+                f"{len(plan.candidates)} to read"
+                + (f", {plan.remainder} left for a later invocation" if plan.remainder else "")
+                + (" [DRY RUN]" if dry_run else "")
+            )
+            if dry_run:
+                self._backfill_dry(stats, listed, rows, plan, sample_files, file_errors)
+            else:
+                self._backfill_read(stats, run_id, listed, plan, run_errors, file_errors, start_stamp, end_stamp)
+        finally:
+            for error in run_errors + file_errors:
+                logger.error(error)
+            stats.errors.extend(run_errors + file_errors)
+
+    def _backfill_dry(self, stats, listed, rows, plan: RunPlan, sample_files, file_errors) -> None:
+        """Read a sample of the planned files, spread over the range, and log the estimate (no row written)."""
+        sample = [plan.candidates[i] for i in sample_indices(len(plan.candidates), sample_files)]
+        seen_ids: set[str] = set()
+        seen_titles: set[str] = set()
+        began = self._clock()
+        for candidate in sample:
+            self._dry_read(candidate.listing, stats, seen_ids, seen_titles, file_errors)
+        elapsed = self._clock() - began
+        listed_stamps = {listing.stamp for listing in listed}
+        estimate = BackfillEstimate(
+            listed=len(listed),
+            resolved=sum(1 for stamp, row in rows.items() if stamp in listed_stamps and row.status != "failed"),
+            to_read=len(plan.candidates),
+            retries=sum(1 for c in plan.candidates if c.retry),
+            remainder=plan.remainder,
+            bytes_to_read=sum(c.listing.size for c in plan.candidates),
+            sampled=len(sample),
+            sample_read=stats.metrics.succeeded,
+            sample_seconds=elapsed,
+            sample_candidates=stats.articles_fetched,
+        )
+        for line in estimate.lines():
+            logger.info(f"[DRY RUN] {GKG_SOURCE} backfill: {line}")
+
+    def _backfill_read(self, stats, run_id, listed, plan: RunPlan, run_errors, file_errors, start_stamp, end_stamp) -> None:
+        seen_ids: set[str] = set()
+        seen_titles: set[str] = set()
+        touched: set[str] = set()
+        per_day: dict[date, list[int]] = {}
+        streak = 0
+        for position, candidate in enumerate(plan.candidates):
+            outcome = self._read(candidate, stats, run_id, seen_ids, seen_titles, file_errors, run_mode="backfill")
+            if outcome is None:
+                continue
+            touched.add(candidate.listing.stamp)
+            counts = per_day.setdefault(stamp_day(candidate.listing.stamp), [0, 0, 0])
+            counts[0] += 1
+            counts[1] += outcome.returned
+            counts[2] += outcome.new
+            streak = streak + 1 if outcome.status == "failed" else 0
+            if streak >= BACKFILL_FAILURE_STREAK:
+                left = len(plan.candidates) - position - 1 + plan.remainder
+                run_errors.append(
+                    f"{GKG_SOURCE}: backfill stopped after {streak} failed files in a row; "
+                    f"{left} files left for a later invocation"
+                )
+                break
+
+        metrics = stats.metrics
+        if metrics.attempted == 0 and not file_errors:
+            logger.info(no_fetch_message(GKG_SOURCE))
+        elif metrics.attempted and metrics.failed == metrics.attempted:
+            run_errors.insert(0, all_fetches_failed_error(GKG_SOURCE, metrics))
+
+        for day in sorted(per_day):
+            files, returned, new = per_day[day]
+            logger.info(f"{GKG_SOURCE} backfill {day.isoformat()}: {files} files read, {returned} brand-matched, {new} new")
+        if touched:
+            with self.db.get_session() as session:
+                after = load_range(session, start_stamp, end_stamp)
+            for day in backfill_days_to_judge(after, {listing.stamp for listing in listed}, touched):
+                error = zero_match_error(after, day)
+                if error:
+                    run_errors.append(error)
+                else:
+                    logger.info(f"{GKG_SOURCE}: {day.isoformat()} complete with brand-matched articles")
+
+        logger.info(
+            f"{GKG_SOURCE} backfill: {metrics.attempted} files, {metrics.failed} failed {dict(metrics.failures)}, "
+            f"{metrics.retried} retried ({metrics.recovered} recovered), {metrics.returned} brand-matched, "
+            f"{stats.articles_fetched} new, dropped {dict(metrics.dropped)}, {metrics.unparseable} unparseable"
+        )
+        with self.db.get_session() as session:
+            pending = self.db.count_articles_pending_scrape(session)
+        logger.info(f"{GKG_SOURCE} backfill: {scrape_time_line(pending)}")
 
     def _fetch(self, listing: GkgListing) -> FetchResult:
         """One file's result: refused unread when its listed size is over the limit, else downloaded and parsed."""
@@ -457,16 +822,19 @@ class GkgCollector:
         for article in allowed:
             logger.info(f"[DRY RUN]   {', '.join(article.brands_mentioned)} | {article.title[:120]} | {article.url}")
 
-    def _read(self, candidate, stats, run_id, seen_ids, seen_titles, file_errors) -> bool:
-        """Read one file; False when another run holds or resolved it (nothing touched)."""
+    def _read(self, candidate, stats, run_id, seen_ids, seen_titles, file_errors, *, run_mode: str) -> ReadOutcome | None:
+        """Read one file; None when another run holds or resolved it (nothing touched).
+
+        A new file's row is claimed under `run_mode`; a retried row keeps the mode it has.
+        """
         listing = candidate.listing
         ids, titles = set(seen_ids), set(seen_titles)
         try:
             with self.db.get_session() as session:
-                row = self._claim(session, candidate, run_id)
+                row = self._claim(session, candidate, run_id, run_mode=run_mode)
                 if row is None:
                     logger.info(f"{GKG_SOURCE}: {listing.stamp} is held or resolved by another run; skipped")
-                    return False
+                    return None
                 result = self._fetch(listing)
                 stats.metrics.record(result)
                 row.attempts += 1
@@ -485,12 +853,12 @@ class GkgCollector:
                     row.rows_unparseable = result.unparseable
         except Exception as e:
             file_errors.append(f"{GKG_SOURCE}: file {listing.stamp} raised {type(e).__name__}: {e}")
-            self._record_error(listing, run_id)
-            return True
+            self._record_error(listing, run_id, run_mode=run_mode)
+            return ReadOutcome("failed")
 
         if saved is None:
             file_errors.append(_file_error(listing, result))
-            return True
+            return ReadOutcome("refused" if result.failure is FetchFailure.PARSE else "failed")
         counts.add_to(stats)
         add_saved(stats, saved)
         seen_ids.update(ids)
@@ -498,9 +866,9 @@ class GkgCollector:
         logger.info(
             f"{GKG_SOURCE}: {listing.stamp} processed: {len(result.articles)} brand-matched, {saved['new']} new"
         )
-        return True
+        return ReadOutcome("processed", returned=len(result.articles), new=saved["new"])
 
-    def _claim(self, session, candidate: Candidate, run_id) -> GkgFile | None:
+    def _claim(self, session, candidate: Candidate, run_id, *, run_mode: str) -> GkgFile | None:
         """Lock the file's row for this transaction, or None when another run holds or resolved it."""
         listing = candidate.listing
         if candidate.retry:
@@ -520,7 +888,7 @@ class GkgCollector:
                 status="failed",
                 attempts=0,
                 run_id=run_id,
-                run_mode="live",
+                run_mode=run_mode,
             )
             .on_conflict_do_nothing(index_elements=["stamp"])
             .returning(GkgFile.stamp)
@@ -529,12 +897,12 @@ class GkgCollector:
             return None
         return session.get(GkgFile, listing.stamp)
 
-    def _record_error(self, listing: GkgListing, run_id) -> None:
+    def _record_error(self, listing: GkgListing, run_id, *, run_mode: str) -> None:
         """Mark a file whose transaction raised as `failed`, in a fresh transaction (D076 §3).
 
-        Updates only a row still `failed` (or inserts one), so a file another run has since
-        processed is left as it is, and never changes a row's run mode. If this write fails too,
-        the run raises.
+        Updates only a row still `failed` (or inserts one, under `run_mode`), so a file another run
+        has since processed is left as it is, and never changes a row's run mode. If this write
+        fails too, the run raises.
         """
         table = GkgFile.__table__
         statement = insert(GkgFile).values(
@@ -546,7 +914,7 @@ class GkgCollector:
             failure=ERROR_FAILURE,
             attempts=1,
             run_id=run_id,
-            run_mode="live",
+            run_mode=run_mode,
             processed_at=self._now(),
         )
         statement = statement.on_conflict_do_update(

@@ -133,8 +133,61 @@ uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only
 
 The defaults are to be measured in operation (#410).
 
-A backfill of past GKG files is #394's; the DOC API's `scripts/gdelt_backfill.py` was deleted
-with its client (#393).
+### Backfill (#394, D079)
+
+`--backfill` reads the GKG files below the live window, from `--start` (a UTC day) up to the
+oldest live file (exclusive; `--end`, a UTC day, ends it earlier), through the same per-file path:
+each file gets a `gkg_files` row with `run_mode='backfill'`, committed with its articles. It does
+not scrape. The DOC API's `scripts/gdelt_backfill.py` was deleted with its client (#393).
+
+```bash
+# The plan and a measured sample: files to read, bytes, seconds per file and the read time, a
+# candidate estimate (an upper bound) and its worst-case scrape time; writes no rows
+uv run python scripts/collect_news.py --source gdelt_gkg --backfill --start 2026-09-28 --dry-run
+
+# Read the range (all of it, or in --max-files chunks); re-invoke to resume or retry failed files
+timeout --kill-after=60 8h uv run python scripts/collect_news.py --source gdelt_gkg --backfill --start 2026-09-28
+```
+
+- **Range.** Refused before any run starts (exit 1): no live file and no `--end`; an `--end` after
+  the oldest live file; a start not before the end; a range over 120 days; a start more than 180
+  days ago (the master list's tail is not read further back).
+- **Which files.** Every listed file in the range with no `gkg_files` row, oldest first, plus the
+  backfill's own `failed` rows (a quarter of `--max-files` when given). A live row in the range,
+  and every resolved row, is left. A live run never retries a backfill row.
+- **Locks.** A backfill takes its own advisory lock, never the live one: a second backfill records
+  an error and reads nothing, and the hourly live run goes on while a backfill reads.
+- **Run errors** (exit 2): another backfill holds the backfill lock; a failed or refused file; an
+  unreadable file list; 10 failed files in a row, which ends the reading (a network drop; re-invoke
+  later); a day the backfill touched that is now complete (every listed file of the day in the range
+  resolved) with no brand-matched article. No stale-feed or catch-up check.
+- **Wall clock.** A manual run has none, so a stalled request would hold its file's transaction;
+  wrap an unattended run in `timeout --kill-after=60 <N>h`. A run stopped by it keeps every file it
+  committed and leaves its `collection_runs` row `running` (D077 §2).
+- **Scrape.** The closing summary prints the exact pending-scrape count with its typical (4 s an
+  article) and worst-case (`SCRAPE_DELAY_SECONDS` plus a 30 s timeout) times. Scrape with
+  `--scrape-only --scrape-limit <count>` under a `timeout`. Both pending queues are taken newest
+  published first, so the hourly cron's scrape takes live rows before backfilled ones (D079 §9).
+
+**The owner's run sequence for #314's windows** (D079 §10):
+
+1. `./scripts/backup_db.sh backup`.
+2. The dry run above; read its counts and measured read time.
+3. The read, in one sitting or `--max-files` chunks, under `timeout`.
+4. The scrape: `timeout --kill-after=60 14h uv run python scripts/collect_news.py --source gdelt_gkg --scrape-only --scrape-limit 12000`.
+5. Labeling, not through `daily_labeling` (its run is killed at 1800 s, the FP pre-filter's batch
+   call times out at 30 s, and an overlapping manual run labels the same articles twice):
+   `./scripts/setup_cron.sh remove-agent-labeling`; compute the worst case (labelable count ×
+   `worst_case_call_cost_usd`, `src/labeling/config.py`); loop
+   `uv run python scripts/label_articles.py --batch-size 250` until nothing labelable is pending
+   (attended, reading `labeling_runs.estimated_cost_usd` between batches, when the worst case is
+   over the remaining credit); `./scripts/setup_cron.sh install-agent-labeling` before the next
+   06:30 run. Rows a run leaves `failed` (credit used up mid-batch) are recovered with
+   `backfill_relabel.py`'s `failed` arm.
+6. Check new articles per day over the range and that no backfill `failed` rows are left.
+7. A dry pack build before the issue's build day (`build_digest_pack.py --dry-run`): the trend
+   window's weekly dedup grows with the backfilled rows.
+8. Check the first feed export after labeling (Jekyll YAML and control characters).
 
 ## Scheduled Collection (Cron)
 
@@ -210,7 +263,10 @@ uv run python scripts/collect_news.py --scrape-only --scrape-limit 50
 | `--source SOURCE` | `newsdata` or `gdelt_gkg` (bulk GKG files) | `newsdata` |
 | `--dry-run` | Don't save to database, just show what would be done | False |
 | `--max-calls N` | Maximum API calls to make (not with `gdelt_gkg`) | 200 |
-| `--max-files N` | `gdelt_gkg` only, not with `--scrape-only`: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`) |
+| `--max-files N` | `gdelt_gkg` only, not with `--scrape-only`: most GKG files one run reads | 48 (`GKG_MAX_FILES_PER_RUN`); a backfill: every file in its range |
+| `--backfill` | `gdelt_gkg` only, not with `--scrape-only`: read the files below the live window (needs `--start`) | False |
+| `--start DATE` / `--end DATE` | `--backfill` only: first UTC day to read; the UTC day it stops before | — / the oldest live file |
+| `--sample-files N` | `--backfill --dry-run` only: files read to measure | 96 |
 | `--with-keywords` | Search with brand + keyword combinations (not with `gdelt_gkg`) | False |
 | `--scrape-only` | Only scrape pending articles, skip API collection | False |
 | `--scrape-limit N` | Maximum articles to scrape | 100 |

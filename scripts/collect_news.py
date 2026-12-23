@@ -13,7 +13,12 @@ Options:
     --scrape-only       Only scrape pending articles, skip API collection
     --scrape-limit N    Maximum articles to scrape (default: 100)
     --with-keywords     Search with brand + keyword combinations (old behavior)
-    --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)
+    --max-files N       gdelt_gkg only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48;
+                        a backfill reads every file in its range unless given)
+    --backfill          gdelt_gkg only: read the files below the live window (#394, D079); needs --start
+    --start DATE        --backfill: first UTC day to read (YYYY-MM-DD)
+    --end DATE          --backfill: read up to this UTC day, exclusive (default: the oldest live file)
+    --sample-files N    --backfill --dry-run: files read to measure (default: 96)
     --verbose, -v       Enable verbose logging
 
 Exit codes:
@@ -22,7 +27,8 @@ Exit codes:
     2  errors recorded: every call of the source failed, or an article failed to save;
        gdelt_gkg also: another live run holds the live lock, a file failed or was refused, the
        file list could not be read, a stale feed, a catch-up skip, or a completed UTC day with no
-       brand-matched article (D076)
+       brand-matched article (D076); a backfill also: another backfill holds the backfill lock, or
+       it stopped after 10 failed files in a row (D079). A refused backfill range exits 1.
        (uv and argparse also exit 2 on their own errors)
 
 Examples:
@@ -38,6 +44,10 @@ Examples:
     # See what the bulk path would read and save, writing no rows (apply migration 011 first)
     python scripts/collect_news.py --source gdelt_gkg --dry-run --max-files 4
 
+    # Backfill the files below the live window: first the plan and a measured sample, then the read
+    python scripts/collect_news.py --source gdelt_gkg --backfill --start 2026-09-28 --dry-run
+    python scripts/collect_news.py --source gdelt_gkg --backfill --start 2026-09-28 --max-files 1000
+
     # Only scrape pending articles
     python scripts/collect_news.py --scrape-only --scrape-limit 50
 """
@@ -45,6 +55,7 @@ Examples:
 import argparse
 import logging
 import sys
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -53,7 +64,7 @@ from src.data_collection.collector import NewsCollector, scrape_pending
 from src.data_collection.config import settings
 from src.data_collection.database import db
 from src.data_collection.fetch_failures import GKG_SOURCE
-from src.data_collection.gkg_collector import GkgCollector
+from src.data_collection.gkg_collector import DRY_SAMPLE_FILES, BackfillRefused, GkgCollector
 from src.data_collection.scraper import ArticleScraper
 
 
@@ -92,6 +103,29 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=None,
         help=f"{GKG_SOURCE} only: most GKG files one run reads (default: GKG_MAX_FILES_PER_RUN, 48)",
+    )
+    parser.add_argument(
+        "--backfill",
+        action="store_true",
+        help=f"{GKG_SOURCE} only: read the files below the live window, from --start (#394); does not scrape",
+    )
+    parser.add_argument(
+        "--start",
+        type=date.fromisoformat,
+        default=None,
+        help="--backfill: first UTC day to read (YYYY-MM-DD)",
+    )
+    parser.add_argument(
+        "--end",
+        type=date.fromisoformat,
+        default=None,
+        help="--backfill: read up to this UTC day, exclusive (default: the oldest live file)",
+    )
+    parser.add_argument(
+        "--sample-files",
+        type=int,
+        default=None,
+        help=f"--backfill --dry-run: files read to measure the read time and candidates (default: {DRY_SAMPLE_FILES})",
     )
     parser.add_argument(
         "--max-calls",
@@ -187,6 +221,23 @@ def main() -> int:
         if refused:
             logger.error(f"{', '.join(refused)} cannot be used with --source {GKG_SOURCE}")
             return 1
+    if args.backfill and (args.source != GKG_SOURCE or args.scrape_only):
+        logger.error(f"--backfill is only supported with --source {GKG_SOURCE}, and not with --scrape-only")
+        return 1
+    if args.backfill and args.start is None:
+        logger.error("--backfill needs --start")
+        return 1
+    misplaced = [
+        flag
+        for flag, given in (("--start", args.start is not None), ("--end", args.end is not None), ("--sample-files", args.sample_files is not None))
+        if given and not args.backfill
+    ]
+    if misplaced:
+        logger.error(f"{', '.join(misplaced)} only work with --backfill")
+        return 1
+    if args.sample_files is not None and not args.dry_run:
+        logger.error("--sample-files only works with --dry-run")
+        return 1
     if args.max_files is not None and (args.source != GKG_SOURCE or args.scrape_only):
         logger.error(f"--max-files is only supported with --source {GKG_SOURCE}, and not with --scrape-only")
         return 1
@@ -199,6 +250,21 @@ def main() -> int:
             # The bulk path's scrape phase needs no API client (NewsCollector would build one)
             logger.info("Running scrape-only mode")
             stats = scrape_pending(db, ArticleScraper(), limit=args.scrape_limit, dry_run=args.dry_run)
+            return report(logger, stats, unit="files")
+
+        if args.backfill:
+            logger.info(f"Running {GKG_SOURCE} backfill")
+            try:
+                stats = GkgCollector().backfill(
+                    start=args.start,
+                    end=args.end,
+                    max_files=args.max_files,
+                    dry_run=args.dry_run,
+                    sample_files=args.sample_files if args.sample_files is not None else DRY_SAMPLE_FILES,
+                )
+            except BackfillRefused as e:
+                logger.error(f"Backfill refused: {e}")
+                return 1
             return report(logger, stats, unit="files")
 
         if args.source == GKG_SOURCE:

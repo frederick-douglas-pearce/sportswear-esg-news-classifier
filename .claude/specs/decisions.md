@@ -5480,3 +5480,93 @@ the "Re-run failed jobs" button, are more likely.
    - OG cards are covered only because they live under `posts/images/`, a convention the publisher
      does not enforce.
    - A re-port from or to the sibling repos must keep the guard; it is repo-local logic (D051 §5).
+
+## D079: The GKG Backfill Reads Below the Live Window Through the Same Per-File Path, and Both Pending Queues Are Taken Newest Published First (#394, for #388)
+
+**Status:** Accepted (owner, 2026-12-23, at #394's plan gate; architect review 2026-12-22,
+issuecomment-7944881690, approve with changes; plan rev 2, issuecomment-7945151161)
+
+**Context.** Before the bulk path went live (D076, D077), GDELT rows were missing from #314's
+window and its 91-day trend window. Without them, the trend window would show volume rising at the
+cutover, from the collection fix and not from the news. Backfilled rows also change the database
+state behind a pack, so the backfill, its scrape and its labeling finish before #314's pack is
+built.
+
+**Decision.**
+1. **Entry point.** `collect_news.py --source gdelt_gkg --backfill --start YYYY-MM-DD [--end]
+   [--max-files N] [--dry-run] [--sample-files N]` runs `GkgCollector.backfill`: one
+   `collection_runs` row with `run_mode='backfill'` (D075 §6).
+2. **Range.** `[start, end)`: `start` is a UTC midnight; `end` defaults to the oldest live
+   `gkg_files` row's stamp. Refused before any run starts (`BackfillRefused`, exit 1): no live row
+   and no `--end`; an `--end` after the oldest live row; a start not before the end; a range over
+   `BACKFILL_MAX_DAYS` (120); a start more than `BACKFILL_REACH_DAYS` (180) before now, past what
+   the master list's tail read reaches (`BACKFILL_TAIL_MAX_BYTES`, 8 MB, tested against GDELT's
+   line lengths). `GkgFeed.since` takes `max_bytes` and `start_bytes`; a live run's defaults are
+   unchanged.
+3. **Disjoint from the live window by construction.** A live run reads stamps after the slot before
+   its oldest live row and retries only live `failed` rows (D076 amendment §2); the backfill ends
+   at the oldest live row (exclusive), plans by set difference (`plan_backfill`: listed stamps in
+   the range with no `gkg_files` row), and retries only backfill `failed` rows (a quarter of
+   `--max-files` when given). Any row, live or backfill, is otherwise left. Files are read through
+   the live path's claim, read and save (one transaction per file, a savepoint per article), with
+   the run mode a parameter; a row keeps the mode it was first claimed under.
+4. **Lock.** A backfill takes `BACKFILL_LOCK_KEY`, never the live lock: two backfills never
+   interleave, and a long backfill never stops the live path. A second backfill records a run error
+   and reads nothing.
+5. **No live-only checks.** No stale-feed or catch-up-ceiling error. A circuit breaker ends reading
+   after `BACKFILL_FAILURE_STREAK` (10) failed files in a row (a network drop); the rows stay
+   `failed` for the next invocation. Resuming is re-invoking: resolved files drop out of the plan.
+6. **Day judging.** A backfill judges only the days it touched that are now complete: every stamp
+   of the day it knows of (listed in its range, or with a row there) has a row that is not
+   `failed`. Counting listed stamps, not 96 slots, keeps a day GDELT skipped a slot of judgeable;
+   judging only touched days keeps a later chunk from repeating an earlier one's errors. A complete
+   day whose processed files returned no brand-matched article is a run error (exit 2). A live
+   run's `days_to_judge` is unchanged and never judges a backfill day (backfill rows count before
+   and after its run alike); the day holding the oldest live row may be judged by both, which is
+   harmless.
+7. **Dry run.** Takes no lock and writes no row. Reports files listed, already resolved, to read,
+   retries and bytes; reads `--sample-files` (96) files spread over the range and reports the
+   measured seconds per file and the read time extrapolated from it; reports candidates as an
+   estimate and an upper bound (a dry read dedups only within its sample, not against stored rows),
+   with the worst-case scrape time (`SCRAPE_DELAY_SECONDS` plus the scraper's 30 s request timeout
+   per article) and the typical one (4 s).
+8. **No inline scrape.** A backfill does not scrape. Its closing summary prints the exact
+   pending-scrape count with its typical and worst-case scrape times; the owner scrapes with
+   `--scrape-only`.
+9. **Both pending queues are stacks** (owner: the most recent articles matter most to a reader).
+   `database.newest_published_first` orders `get_articles_pending_scrape` and
+   `get_articles_pending_labeling`:
+   `COALESCE(published_at, created_at AT TIME ZONE 'UTC') DESC, id`. `published_at` is a naive UTC
+   timestamp and `created_at` a time-zone-aware one, so the conversion is explicit rather than the
+   session's. The hourly cron's scrape limit takes live rows before backfilled ones, and a
+   `daily_labeling` run labels the newest rows first. Tested at the DB tier in three session time
+   zones.
+   - **Residuals:** a NewsData row with an old `pubDate` sorts among backfilled rows; a GKG row
+     whose date did not parse falls back to `created_at` and sorts ahead of live rows; when more
+     rows are pending than a run takes, the oldest wait (no starvation of new rows, by design).
+10. **Labeling: no `--max-cost` in code; the article count is the bound.** `daily_labeling` must not
+    take the backlog (its subprocess is killed at 1800 s; the FP pre-filter's one batch call has a
+    30 s timeout; pending rows are not claimed, so an overlapping manual run double-labels). The
+    owner removes the agent labeling cron, computes the worst case (labelable count ×
+    `worst_case_call_cost_usd`), loops `label_articles.py --batch-size 250` (unattended when the
+    worst case fits the remaining credit, attended otherwise, reading
+    `labeling_runs.estimated_cost_usd` between batches), and reinstalls the cron before the next
+    06:30 run that must label the live window. If credit runs out mid-batch, that batch's
+    remaining calls become `failed` rows, recoverable through `backfill_relabel.py`'s `failed` arm.
+11. **#394 stays open until the labeling is done** (owner): its PR says `Part of #394`, and the
+    loop's row parks until the owner reports the backfill scraped and labeled, so #314 stays
+    blocked.
+
+**Consequences and notes.**
+- No migration: a file's run mode is in `gkg_files`, and the queues separate live from backfilled
+  rows by published date.
+- Pre-cutover weeks still differ from later ones: old URLs fail scraping more often, and those weeks
+  hold DOC-API rows the GKG files did not match.
+- `scorecard_snapshots` and `rank_movement` are not recomputed; view 4 does not read them.
+- The week's drift check includes the backfill's FP predictions (report-only, D025), and the feed
+  export grows by the backfill's labeled rows (check the first export for Jekyll YAML and control
+  characters).
+- A manual backfill has no wall clock (D077 §1 covers the cron); the owner wraps unattended reads
+  and scrapes in `timeout --kill-after=60 <N>h`.
+- Anything older than the trend window, and a full-history backfill reading `masterfilelist.txt`
+  whole, are out of scope.

@@ -8,7 +8,7 @@ from uuid import UUID
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from src.data_collection.database import Database, db
+from src.data_collection.database import Database, db, newest_published_first
 from src.data_collection.models import (
     Article,
     ArticleChunk,
@@ -39,7 +39,9 @@ class LabelingDatabase:
         limit: int = 100,
         require_content: bool = True,
     ) -> list[Article]:
-        """Get articles that need to be labeled.
+        """Get articles that need to be labeled, newest published first.
+
+        The order is `newest_published_first`, shared with the scrape queue (#394, D079).
 
         Args:
             session: Database session
@@ -55,7 +57,7 @@ class LabelingDatabase:
             query = query.filter(Article.full_content.isnot(None))
             query = query.filter(Article.scrape_status == "success")
 
-        return query.order_by(Article.created_at).limit(limit).all()
+        return query.order_by(*newest_published_first()).limit(limit).all()
 
     def get_article_by_id(self, session: Session, article_id: UUID) -> Article | None:
         """Get a specific article by ID."""

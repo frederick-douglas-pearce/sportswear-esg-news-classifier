@@ -507,9 +507,10 @@ def test_a_scrape_phase_that_raises_keeps_the_scrapes_committed_before_it(databa
     (an exception here; the bulk cron's wall clock in operation) keeps what it had written."""
     with database.get_session() as session:
         for i in range(2):
-            # Distinct created_at: the pending list is ordered by it
+            # Distinct published_at, pending-0 the newest: the pending list is newest published first (#394)
             session.add(Article(article_id=f"pending-{i}", title=f"Nike pending {i}", url=f"https://news.example.com/p{i}",
-                                scrape_status="pending", created_at=datetime(2026, 12, 1, 12, i, tzinfo=timezone.utc)))
+                                scrape_status="pending", published_at=datetime(2026, 12, 1, 12, 1 - i),
+                                created_at=datetime(2026, 12, 1, 12, i, tzinfo=timezone.utc)))
     scraper = MagicMock()
     scraper.scrape_with_delay.side_effect = [
         ScrapeResult(success=True, content="Nike opened a plant.", status="success"),
@@ -791,7 +792,7 @@ def test_recording_an_error_leaves_a_resolved_row_and_any_run_mode_alone(databas
         session.add(GkgFile(stamp=LISTED[1], url="u", size=1, md5="a" * 32, status="failed", failure="http_error", attempts=1, run_mode="backfill"))
     bound = collector(database, FakeGdelt({LISTED[0]: b"x"}), fresh(LISTED[0]))
     for stamp in LISTED[:2]:
-        bound._record_error(GkgListing(stamp, 1, "a" * 32, "u"), None)
+        bound._record_error(GkgListing(stamp, 1, "a" * 32, "u"), None, run_mode="live")
     table = files_table(database)
     assert (table[LISTED[0]].status, table[LISTED[0]].failure) == ("processed", None)
     assert (table[LISTED[1]].failure, table[LISTED[1]].attempts, table[LISTED[1]].run_mode) == ("error", 2, "backfill")
@@ -848,10 +849,10 @@ def test_a_run_that_raises_keeps_the_errors_it_had_recorded(database):
     late = stamp_time(LISTED[2]) + timedelta(hours=3)  # and a stale feed
     real_read = GkgCollector._read
 
-    def raise_on_second(self, candidate, *args):
+    def raise_on_second(self, candidate, *args, **kwargs):
         if candidate.listing.stamp == LISTED[2]:
             raise RuntimeError("database went away")
-        return real_read(self, candidate, *args)
+        return real_read(self, candidate, *args, **kwargs)
 
     with patch.object(GkgCollector, "_read", raise_on_second), pytest.raises(RuntimeError):
         collector(database, fake, late).collect(scrape_limit=0)
@@ -893,3 +894,286 @@ def test_a_backfill_row_older_than_the_oldest_live_row_does_not_widen_the_live_w
     fake.requests.clear()
     run(database, fake)
     assert downloads(fake) == LISTED[5:7]  # LISTED[2] and LISTED[3] lie below the oldest live row: #394's
+
+
+# Backfill (#394, D079): the files below the live window, through the same per-file path
+
+BF_ALL = stamps_from("20260930234500", 18)  # 2026-09-30 23:45 to 2026-10-01 04:00
+BF_LIVE = "20261001030000"  # the oldest live row: the backfill ends here (exclusive)
+BF_RANGE = [s for s in BF_ALL if "20261001000000" <= s < BF_LIVE]  # 12 files, 00:00 to 02:45
+
+
+def live_row(database, stamp, status="processed", returned=1):
+    with database.get_session() as session:
+        session.add(GkgFile(stamp=stamp, url=f"https://data.gdeltproject.org/gdeltv2/{stamp}.gkg.csv.zip", size=1,
+                            md5="a" * 32, status=status, attempts=1, run_mode="live",
+                            articles_returned=returned if status == "processed" else None))
+
+
+def bf_row(database, stamp, status, run_mode="backfill"):
+    with database.get_session() as session:
+        session.add(GkgFile(stamp=stamp, url=f"https://data.gdeltproject.org/gdeltv2/{stamp}.gkg.csv.zip", size=1,
+                            md5="a" * 32, status=status, failure="http_error" if status == "failed" else None,
+                            attempts=1, run_mode=run_mode, articles_returned=1 if status == "processed" else None))
+
+
+def backfill(database, fake, start="2026-10-01", now=None, clock=None, **kwargs):
+    from datetime import date
+
+    now = now or fresh(max(fake.files))
+    bound = GkgCollector(database=database, feed=fake.feed(), scraper=MagicMock(), now=lambda: now,
+                         **({"clock": clock} if clock else {}))
+    return bound.backfill(start=date.fromisoformat(start), **kwargs)
+
+
+def bf_fake():
+    return FakeGdelt({s: gkg_file(s) for s in BF_ALL})
+
+
+def test_a_backfill_reads_its_range_once_and_marks_its_rows_backfill(database):
+    live_row(database, BF_LIVE)
+    bf_row(database, BF_RANGE[2], "processed")  # read by an earlier backfill
+    fake = bf_fake()
+    stats = backfill(database, fake)
+    assert downloads(fake) == BF_RANGE[:2] + BF_RANGE[3:]  # nothing before the start, nothing from the live row on
+    assert stats.errors == [] and stats.articles_fetched == 11
+    table = files_table(database)
+    assert {s: (r.status, r.run_mode) for s, r in table.items() if s != BF_LIVE} == {s: ("processed", "backfill") for s in BF_RANGE}
+    record = runs(database)[-1]
+    assert (record.source, record.run_mode, record.status) == (GKG_SOURCE, "backfill", "success")
+
+    fake.requests.clear()
+    assert backfill(database, fake).errors == [] and downloads(fake) == []  # nothing read twice
+
+
+def test_a_backfill_never_reads_a_file_a_live_row_holds(database):
+    live_row(database, BF_LIVE)
+    live_row(database, BF_RANGE[4], status="failed")  # a live row inside the range is the live path's
+    fake = bf_fake()
+    backfill(database, fake)
+    assert BF_RANGE[4] not in downloads(fake)
+    assert (files_table(database)[BF_RANGE[4]].status, files_table(database)[BF_RANGE[4]].run_mode) == ("failed", "live")
+
+
+def test_a_backfill_retries_its_own_failed_rows_and_keeps_their_mode(database):
+    live_row(database, BF_LIVE)
+    for s in BF_RANGE:
+        bf_row(database, s, "processed")
+    bf_row_stamp = BF_RANGE[5]
+    fake = bf_fake()
+    data = fake.files[bf_row_stamp]
+    with database.get_session() as session:  # a retry reads the listing its row stored
+        session.query(GkgFile).filter(GkgFile.stamp == bf_row_stamp).update(
+            {"status": "failed", "articles_returned": None, "size": len(data), "md5": hashlib.md5(data).hexdigest()}
+        )
+    stats = backfill(database, fake)
+    assert downloads(fake) == [bf_row_stamp] and stats.metrics.recovered == 0
+    row = files_table(database)[bf_row_stamp]
+    assert (row.status, row.run_mode, row.attempts) == ("processed", "backfill", 2)
+
+
+def test_a_bounded_backfill_reads_its_range_in_chunks(database):
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    backfill(database, fake, max_files=5)
+    assert downloads(fake) == BF_RANGE[:5]
+    fake.requests.clear()
+    backfill(database, fake, max_files=5)
+    assert downloads(fake) == BF_RANGE[5:10]
+    fake.requests.clear()
+    backfill(database, fake)
+    assert downloads(fake) == BF_RANGE[10:]
+
+
+class Killed(BaseException):
+    """The process stopped mid-file (a wall clock, a kill): not an exception the run handles."""
+
+
+def test_an_interrupted_backfill_resumes_where_it_stopped_and_reads_no_file_twice(database):
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    first = fake.feed()
+    real_download = first.download
+
+    def killed_on_the_fifth(listing):
+        if listing.stamp == BF_RANGE[4]:
+            raise Killed
+        return real_download(listing)
+
+    first.download = killed_on_the_fifth
+    from datetime import date
+
+    with pytest.raises(Killed):
+        GkgCollector(database=database, feed=first, scraper=MagicMock(), now=lambda: fresh(max(fake.files))).backfill(start=date(2026, 10, 1))
+    assert sorted(files_table(database)) == sorted(BF_RANGE[:4] + [BF_LIVE])  # the fifth's claim rolled back with it
+
+    fake.requests.clear()
+    assert backfill(database, fake).errors == []
+    assert downloads(fake) == BF_RANGE[4:]
+    assert {s: r.status for s, r in files_table(database).items()} == {s: "processed" for s in BF_RANGE + [BF_LIVE]}
+
+
+def test_a_backfill_stops_after_ten_failed_files_in_a_row(database):
+    from src.data_collection.gkg_collector import BACKFILL_FAILURE_STREAK
+    from tests.test_gkg_feed import unavailable
+
+    day = stamps_from("20261001000000", 20)
+    live_row(database, "20261001050000")
+    fake = FakeGdelt({s: gkg_file(s) for s in day})
+    fake.responses = {s: [unavailable, unavailable] for s in day}
+    stats = backfill(database, fake)
+    assert BACKFILL_FAILURE_STREAK == 10
+    assert sorted(set(downloads(fake))) == day[:10]
+    assert any("stopped after 10 failed files in a row; 10 files left" in e for e in stats.errors)
+    assert {r.status for r in files_table(database).values() if r.run_mode == "backfill"} == {"failed"}
+
+
+def test_a_success_resets_the_failure_streak(database):
+    from tests.test_gkg_feed import unavailable
+
+    day = stamps_from("20261001000000", 20)
+    live_row(database, "20261001050000")
+    fake = FakeGdelt({s: gkg_file(s) for s in day})
+    fake.responses = {s: [unavailable, unavailable] for i, s in enumerate(day) if i != 9}  # file 10 succeeds
+    stats = backfill(database, fake)
+    assert sorted(set(downloads(fake))) == day  # nine failed, one read, ten failed: the tenth in a row stops it at the end
+    assert any("stopped after 10 failed files in a row; 0 files left" in e for e in stats.errors)
+
+
+def test_a_backfill_judges_a_day_it_completed_with_no_brand_match(database):
+    day = stamps_from("20261001000000", 96)
+    live_row(database, "20261002000000")
+    fake = FakeGdelt({s: gkg_file(s, "Weather report for the weekend") for s in day})
+    stats = backfill(database, fake)
+    assert any("no brand-matched article in the 96 processed files of 2026-10-01" in e for e in stats.errors)
+    assert runs(database)[-1].status == "partial"
+
+
+def test_a_backfill_chunk_judges_only_the_days_it_touched(database):
+    day = stamps_from("20261001000000", 96)
+    live_row(database, "20261002010000")
+    fake = FakeGdelt({s: gkg_file(s, "Weather report for the weekend") for s in day})
+    fake.files.update({s: gkg_file(s) for s in stamps_from("20261002000000", 4)})
+    first = backfill(database, fake, max_files=96)  # completes 10-01: judged, an error
+    assert any("2026-10-01" in e for e in first.errors)
+    second = backfill(database, fake)  # reads 10-02's files only: 10-01 is not judged again
+    assert second.errors == []
+
+
+def test_a_live_run_does_not_judge_a_day_the_backfill_completed(database):
+    day = stamps_from("20261001000000", 96)
+    for s in day:
+        with database.get_session() as session:
+            session.add(GkgFile(stamp=s, url="u", size=1, md5="a" * 32, status="processed", attempts=1,
+                                run_mode="backfill", articles_returned=0))
+    live = stamps_from("20261002000000", 3)
+    live_row(database, live[0])
+    fake = FakeGdelt({s: gkg_file(s) for s in live})
+    stats = run(database, fake)
+    assert downloads(fake) == live[1:] and stats.errors == []
+
+
+def test_a_backfill_while_another_holds_the_backfill_lock_reads_nothing(database):
+    from src.data_collection.gkg_collector import BACKFILL_LOCK_KEY, LIVE_LOCK_KEY
+
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    other = database.engine.connect()
+    try:
+        assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": BACKFILL_LOCK_KEY}).scalar()
+        stats = backfill(database, fake)
+        assert fake.requests == [] and any("holds the backfill lock" in e for e in stats.errors)
+    finally:
+        other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": BACKFILL_LOCK_KEY})
+        other.close()
+    other = database.engine.connect()
+    try:  # the live lock does not stop a backfill
+        assert other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": LIVE_LOCK_KEY}).scalar()
+        assert backfill(database, fake).errors == [] and len(downloads(fake)) == 12
+    finally:
+        other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": LIVE_LOCK_KEY})
+        other.close()
+
+
+def test_a_backfill_holds_its_lock_while_reading_and_never_the_live_lock(database):
+    from src.data_collection.gkg_collector import BACKFILL_LOCK_KEY, LIVE_LOCK_KEY
+
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    feed = fake.feed()
+    real_download = feed.download
+    seen = {}
+
+    def probe(listing):
+        other = database.engine.connect()
+        try:
+            for name, key in (("backfill", BACKFILL_LOCK_KEY), ("live", LIVE_LOCK_KEY)):
+                free = other.execute(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}).scalar()
+                seen[name] = free
+                if free:
+                    other.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
+        finally:
+            other.close()
+        return real_download(listing)
+
+    feed.download = probe
+    from datetime import date
+
+    GkgCollector(database=database, feed=feed, scraper=MagicMock(), now=lambda: fresh(max(fake.files))).backfill(start=date(2026, 10, 1), max_files=1)
+    assert seen == {"backfill": False, "live": True}
+
+
+def test_a_backfill_dry_run_writes_nothing_and_reports_the_plan_and_sample(database, caplog):
+    live_row(database, BF_LIVE)
+    bf_row(database, BF_RANGE[0], "processed")
+    fake = bf_fake()
+    ticks = iter([100.0, 106.0])
+    with caplog.at_level(logging.INFO):
+        stats = backfill(database, fake, dry_run=True, sample_files=3, clock=lambda: next(ticks))
+    assert sorted(files_table(database)) == sorted([BF_LIVE, BF_RANGE[0]])
+    assert article_urls(database) == [] and len(runs(database)) == 0
+    assert downloads(fake) == [BF_RANGE[1], BF_RANGE[6], BF_RANGE[11]]  # spread over the 11 to read
+    assert stats.articles_fetched == 3
+    text_ = caplog.text
+    assert "12 files listed in the range, 1 already resolved, 11 to read (0 retries)" in text_
+    assert "sampled 3 files spread over the range: 2.0 s a file measured" in text_
+    assert "upper bound" in text_ and "about 11 (3 in 3 sampled files)" in text_
+    assert "scrape time for them: worst case" in text_
+
+
+def test_a_backfill_reports_the_exact_pending_scrape_count(database, caplog):
+    live_row(database, BF_LIVE)
+    with caplog.at_level(logging.INFO):
+        backfill(database, bf_fake())
+    assert "12 articles pending scrape (every source)" in caplog.text
+
+
+def test_a_backfill_does_not_scrape(database):
+    live_row(database, BF_LIVE)
+    scraper = MagicMock()
+    from datetime import date
+
+    fake = bf_fake()
+    GkgCollector(database=database, feed=fake.feed(), scraper=scraper, now=lambda: fresh(max(fake.files))).backfill(start=date(2026, 10, 1))
+    assert not scraper.scrape_with_delay.called
+
+
+def test_a_backfill_with_no_live_row_and_no_end_is_refused_before_any_run(database):
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    fake = bf_fake()
+    with pytest.raises(BackfillRefused, match="no live gkg_files row"):
+        backfill(database, fake)
+    assert fake.requests == [] and runs(database) == []
+
+
+def test_a_backfill_through_the_cli(database):
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    bound = GkgCollector(database=database, feed=fake.feed(), scraper=MagicMock(), now=lambda: fresh(max(fake.files)))
+    with (
+        patch.object(sys, "argv", ["collect_news.py", "--source", GKG_SOURCE, "--backfill", "--start", "2026-10-01", "--max-files", "3"]),
+        patch.object(collect_news, "GkgCollector", lambda: bound),
+    ):
+        assert collect_news.main() == 0
+    assert downloads(fake) == BF_RANGE[:3]

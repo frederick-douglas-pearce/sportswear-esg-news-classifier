@@ -65,6 +65,15 @@ TAIL_START_BYTES = 128 * 1024
 TAIL_MAX_BYTES = 2 * 1024 * 1024
 MAX_CATCHUP_DAYS = 30
 
+# A backfill (#394) reads the tail back to its start date, at most BACKFILL_REACH_DAYS before now:
+# about 31 KB a day, so the cap covers about 260 days (tested in
+# tests/test_gkg_feed.py::test_the_backfill_tail_covers_the_backfill_reach). It starts the read near
+# the size its reach needs (TAIL_BYTES_PER_DAY a day, a little over the real size) rather than at
+# TAIL_START_BYTES, so it does not double its way up.
+BACKFILL_TAIL_MAX_BYTES = 8 * 1024 * 1024
+BACKFILL_REACH_DAYS = 180
+TAIL_BYTES_PER_DAY = 40 * 1024
+
 # The longest a body may take to read, from the start of its read, checked as each chunk arrives
 # (D076 amendment §4)
 READ_DEADLINE_SECONDS = 300.0
@@ -196,13 +205,17 @@ class GkgFeed:
             raise ListingError(FetchFailure.PARSE, f"lastupdate.txt lists {len(listings)} GKG files, not 1")
         return listings[0]
 
-    def since(self, after_stamp: str) -> list[GkgListing]:
+    def since(
+        self, after_stamp: str, *, max_bytes: int = TAIL_MAX_BYTES, start_bytes: int = TAIL_START_BYTES
+    ) -> list[GkgListing]:
         """The GKG files listed after `after_stamp`, oldest first, from the master list's tail.
 
-        Reads the tail with Range requests, doubling it until its first whole line is at or
-        before `after_stamp`, or the whole list has been read; refused past TAIL_MAX_BYTES.
+        Reads the tail with Range requests from `start_bytes` (at most `max_bytes`), doubling it
+        until its first whole line is at or before `after_stamp`, or the whole list has been read;
+        refused past `max_bytes`. A live run uses the defaults; a backfill passes
+        BACKFILL_TAIL_MAX_BYTES (#394).
         """
-        want = TAIL_START_BYTES
+        want = min(max(start_bytes, 1), max_bytes)
         while True:
             text, start = self._get_text(
                 MASTERFILELIST_URL, headers={"Range": f"bytes=-{want}"}, expect=206, max_bytes=want
@@ -214,12 +227,12 @@ class GkgFeed:
             reached = start == 0 or (listings and listings[0].stamp <= after_stamp)
             if reached:
                 return [listing for listing in listings if listing.stamp > after_stamp]
-            if want >= TAIL_MAX_BYTES:
+            if want >= max_bytes:
                 raise ListingError(
                     FetchFailure.PARSE,
                     f"masterfilelist.txt's last {want} bytes do not reach stamp {after_stamp}",
                 )
-            want = min(want * 2, TAIL_MAX_BYTES)
+            want = min(want * 2, max_bytes)
 
     def download(self, listing: GkgListing) -> Download:
         """One file's bytes, read no further than its listed size; retried once on transport or 5xx."""
