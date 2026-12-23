@@ -63,13 +63,20 @@ def _weekly(weeks, end):
 
 
 def chart_pack(weeks=WEEKS, brand_items=None, collected=159, judged=81, labeled=7,
-               start="2026-11-23", end="2026-12-06", tables=None):
-    """A schema 1.1 pack; ``tables`` maps extra trend lengths to (weeks, brand_items)."""
+               start="2026-11-23", end="2026-12-06", tables=None, by_status=None):
+    """A schema 1.1 pack; ``tables`` maps extra trend lengths to (weeks, brand_items).
+
+    ``funnel.by_status`` defaults to statuses consistent with the counts: the labeled articles,
+    the rest of the judged ones skipped, the remainder ``false_positive``; ``by_status`` is
+    merged over that.
+    """
     tables = {DAYS: (weeks, brand_items if brand_items is not None else {"Adidas": ADIDAS, "Under Armour": UNDER_ARMOUR}),
               **(tables or {})}
     pack = make_pack(start=start, end=end, trend_days=tuple(tables), min_n=5)
     pack["schema_version"] = "1.1"
-    pack["funnel"] = {"collected": collected}
+    statuses = {"labeled": labeled, "skipped": max(judged - labeled, 0),
+                "false_positive": max(collected - judged, 0), **(by_status or {})}
+    pack["funnel"] = {"collected": collected, "by_status": statuses}
     pack["esg_share"] = {"judged_articles": judged, "labeled_judged_articles": labeled,
                          "share": round(labeled / judged, 6) if judged else None}
     pack["dedup"]["after"] = 6
@@ -139,6 +146,98 @@ class TestFunnel:
     def test_a_count_of_one_reads_was(self):
         figure, _ = parse(charts.funnel_svg(chart_pack(collected=5000, judged=1, labeled=1)))
         assert "1 was about the brands themselves, and 1 of those was about" in caption(figure)
+
+    def test_the_third_count_names_every_category_it_includes(self):
+        # The third count is every labeled judged article, a Digital-only one included (#386)
+        text = charts.funnel_caption(chart_pack())
+        assert "7 of those were about environmental, social, governance or digital topics." in text
+        for _, label in charts.CATEGORIES:
+            assert label.lower() in text
+
+    def test_the_remainder_is_counted_and_not_called_a_judgment(self):
+        # The remainder can hold articles never judged (could not be read, a title duplicate),
+        # so the sentence does not call it a judgment (#386)
+        text = charts.funnel_caption(chart_pack(collected=159, judged=81, labeled=7))
+        assert (
+            "The other 78 were not about the brands, could not be read, or repeated another "
+            "article's headline. Counted before near-duplicate stories were removed."
+        ) in text
+        assert text.endswith("Counted before near-duplicate stories were removed.")
+
+    def test_a_remainder_of_one_reads_was(self):
+        text = charts.funnel_caption(chart_pack(collected=82, judged=81, labeled=7))
+        assert "The other article was not about the brands, could not be read, or repeated another article's headline." in text
+
+    def test_no_remainder_leaves_the_sentence_out(self):
+        text = charts.funnel_caption(chart_pack(collected=81, judged=81, labeled=7))
+        assert "The other" not in text
+        assert "could not be read" not in text
+        assert "topics. Counted before near-duplicate stories were removed." in text
+
+    def test_none_judged_states_the_whole_remainder(self):
+        text = charts.funnel_caption(chart_pack(collected=159, judged=0, labeled=0))
+        assert (
+            "0 were about the brands themselves, and none of those were about environmental, social, "
+            "governance or digital topics. The other 159 were not about the brands"
+        ) in text
+
+    def test_more_judged_than_collected_is_refused(self):
+        with pytest.raises(DigestInputError, match="judged_articles"):
+            charts.funnel_values(chart_pack(collected=80, judged=81, labeled=7))
+
+    def test_more_labeled_than_judged_is_refused(self):
+        with pytest.raises(DigestInputError, match="labeled_judged_articles"):
+            charts.funnel_values(chart_pack(collected=159, judged=7, labeled=8))
+
+    @pytest.mark.parametrize("status", ["pending", "failed", "chunked", "embedded", "a_new_status"])
+    def test_a_status_the_remainder_sentence_does_not_describe_is_refused(self, status):
+        # The sentence would call a pending, failed or unknown article not about the brands,
+        # unreadable or a duplicate (#386)
+        pack = chart_pack(collected=160, judged=81, labeled=7, by_status={status: 1})
+        with pytest.raises(DigestInputError, match=rf"1 {status}\b"):
+            charts.funnel_values(pack)
+        with pytest.raises(DigestInputError, match=status):
+            charts.funnel_svg(pack)
+
+    def test_a_zero_count_of_an_undescribed_status_is_accepted(self):
+        pack = chart_pack(by_status={"pending": 0, "failed": 0})
+        assert charts.funnel_values(pack)[2] == (159, 81, 7)
+
+    def test_the_described_statuses_are_labeling_statuses(self):
+        # A renamed status would otherwise be refused in every pack, or never refused
+        from src.data_collection.models import VALID_LABELING_STATUSES
+        assert charts.FUNNEL_STATUSES <= set(VALID_LABELING_STATUSES)
+
+    def test_the_described_statuses_are_the_five_the_sentence_names(self):
+        # Pinned literally: a status dropped from the set would refuse every real pack, and one
+        # added would let the sentence misdescribe it (#386)
+        assert charts.FUNNEL_STATUSES == {"labeled", "skipped", "false_positive", "unlabelable", "deduplicated"}
+
+    @pytest.mark.parametrize("status", ["skipped", "false_positive", "unlabelable", "deduplicated"])
+    def test_each_status_the_sentence_describes_is_accepted(self, status):
+        # "labeled" beyond the ESG count is the next test's refusal
+        base = chart_pack()["funnel"]["by_status"]
+        pack = chart_pack(collected=160, by_status={status: base.get(status, 0) + 1})
+        assert charts.funnel_values(pack)[2] == (160, 81, 7)
+
+    def test_a_labeled_article_outside_the_esg_count_is_refused(self):
+        # A labeled article with no sportswear judgment (a human label, or labeled before D038)
+        # would be called not about the brands while left out of the third count (#386)
+        pack = chart_pack(collected=159, judged=81, labeled=7, by_status={"labeled": 8, "false_positive": 77})
+        with pytest.raises(DigestInputError, match="8 labeled"):
+            charts.funnel_values(pack)
+
+    @pytest.mark.parametrize("damage", ["missing", "not_a_dict", "not_a_count"])
+    def test_a_missing_or_malformed_by_status_is_refused(self, damage):
+        pack = chart_pack()
+        if damage == "missing":
+            del pack["funnel"]["by_status"]
+        elif damage == "not_a_dict":
+            pack["funnel"]["by_status"] = [1, 2]
+        else:
+            pack["funnel"]["by_status"]["skipped"] = -1
+        with pytest.raises(DigestInputError, match="by_status"):
+            charts.funnel_values(pack)
 
     def test_a_tiny_count_is_still_drawn_and_zero_is_not(self):
         _, svg = parse(charts.funnel_svg(chart_pack(collected=5000, judged=1, labeled=0)))

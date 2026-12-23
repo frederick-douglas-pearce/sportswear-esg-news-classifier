@@ -293,6 +293,13 @@ class TestEsgShare:
         assert share["numerator_tuples_by_sentiment"]["positive"] == 1
         assert share["numerator_tuples_by_sentiment"]["negative"] == 1
 
+    def test_a_digital_only_labeled_article_counts_in_the_numerator(self):
+        # The funnel caption names "digital" for the third count because of this (#386)
+        digital = article("labeled", labels=[label(digital_transformation=1)])
+        share = build([digital], [judged(digital)])["esg_share"]
+        assert share["judged_articles"] == 1
+        assert share["labeled_judged_articles"] == 1
+
     def test_share_is_null_not_zero_when_nothing_was_judged(self):
         share = build([article("labeled", labels=[label(social=1)])])["esg_share"]
         assert share["judged_articles"] == 0 and share["share"] is None

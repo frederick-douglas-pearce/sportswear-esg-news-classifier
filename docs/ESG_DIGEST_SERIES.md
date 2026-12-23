@@ -403,7 +403,9 @@ different risk: it summarizes news, much of it negative, about named companies.
       sourced; the tone is measured, never tabloid. There is no separate Bright spots section.
     - **Lead-in funnel chart** with three numbers: articles that mentioned a tracked brand
       (`funnel.collected`), articles about the brands (`esg_share.judged_articles`) and articles
-      about ESG topics (`esg_share.labeled_judged_articles`), plus the date range. No other pipeline
+      about ESG topics (`esg_share.labeled_judged_articles`, Digital included: the caption names
+      all four categories, and counts the articles between the first two bars without calling them
+      judged, #386), plus the date range. No other pipeline
       count appears above the methods footer.
     - **"Brands in this issue"**: a row of links to each brand's section.
     - **What the news said**: one section per brand, **alphabetical** (predictable, so readers find
