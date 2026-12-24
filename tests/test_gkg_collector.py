@@ -707,6 +707,18 @@ def test_a_backfill_range_is_refused_before_any_run_starts(start, end, oldest_li
         bounds(date(*start), date(*end) if end else None, oldest_live=oldest_live)
 
 
+def test_a_day_past_the_longest_range_or_the_furthest_start_is_refused():
+    """Both sides of each bound (#394; #422's F6): 121 days of range, and a start 181 days back."""
+    from datetime import date
+
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    with pytest.raises(BackfillRefused, match="over 120 days"):
+        bounds(date(2026, 8, 20), date(2026, 12, 19), oldest_live=None)  # 121 days
+    with pytest.raises(BackfillRefused, match="more than 180 days ago"):
+        bounds(date(2026, 6, 25), date(2026, 7, 1), oldest_live=None)  # 181 days before now
+
+
 def test_the_longest_range_and_the_furthest_start_are_accepted():
     from datetime import date
 

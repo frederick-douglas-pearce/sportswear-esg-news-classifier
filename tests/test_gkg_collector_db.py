@@ -1212,6 +1212,11 @@ def test_a_backfill_reads_a_tail_longer_than_the_live_cap(database):
     assert stats.errors == [] and downloads(fake) == listed[:96]
     ranges = [r.headers["range"] for r in fake.requests if str(r.url).endswith("masterfilelist.txt")]
     assert int(ranges[-1].removeprefix("bytes=-")) > TAIL_MAX_BYTES
+    # The first read is sized to the start (TAIL_BYTES_PER_DAY a day back to it), not TAIL_START_BYTES
+    from src.data_collection.gkg_feed import BACKFILL_TAIL_MAX_BYTES, TAIL_BYTES_PER_DAY
+
+    days_back = (fresh(max(fake.files)) - stamp_time("20261001000000")).days + 1
+    assert ranges[0] == f"bytes=-{min(TAIL_BYTES_PER_DAY * days_back, BACKFILL_TAIL_MAX_BYTES)}"
 
 
 def test_a_zero_match_file_before_a_mid_day_end_is_not_judged(database):
@@ -1231,3 +1236,65 @@ def test_an_end_after_today_is_refused_before_any_run(database):
     with pytest.raises(BackfillRefused, match="after today"):
         backfill(database, fake, end=date(2026, 10, 3), now=stamp_time("20261002120000"))
     assert fake.requests == [] and runs(database) == []
+
+
+# Guards the acceptance gate's mutation pass found loose (#394; #422's F2, F4, F9a)
+
+
+def test_a_backfill_file_that_raises_stays_a_backfill_row_and_only_a_backfill_retries_it(database):
+    """A file whose transaction raised is recorded failed under the backfill's run mode, so the
+    live path never takes it as a live retry and the next backfill reads it again."""
+    live_row(database, BF_LIVE)
+    fake = bf_fake()
+    real = database.upsert_article
+
+    def third_fails(session, data):
+        if data.url.startswith(f"https://news.example.com/{BF_RANGE[2]}/"):
+            raise RuntimeError("disk full")
+        return real(session, data)
+
+    with patch.object(database, "upsert_article", side_effect=third_fails):
+        stats = backfill(database, fake)
+    assert f"{GKG_SOURCE}: file {BF_RANGE[2]} raised RuntimeError: disk full" in stats.errors
+    row = files_table(database)[BF_RANGE[2]]
+    assert (row.status, row.failure, row.run_mode) == ("failed", "error", "backfill")
+
+    live_fake = FakeGdelt({s: gkg_file(s) for s in BF_ALL})
+    live_fake.files["20261001041500"] = gkg_file("20261001041500")
+    run(database, live_fake)
+    assert BF_RANGE[2] not in downloads(live_fake)  # a live run never retries a backfill row
+
+    fake.requests.clear()
+    assert backfill(database, fake).errors == []
+    assert downloads(fake) == [BF_RANGE[2]]
+    row = files_table(database)[BF_RANGE[2]]
+    assert (row.status, row.run_mode) == ("processed", "backfill")
+
+
+def test_a_refused_file_does_not_count_toward_the_failure_streak(database):
+    """Nine failed files, one refused (an unreadable zip), then more: the refused file is not a
+    network failure, so the streak starts again and reading goes on."""
+    from tests.test_gkg_feed import unavailable
+
+    day = stamps_from("20261001000000", 20)
+    live_row(database, "20261001050000")
+    fake = FakeGdelt({s: gkg_file(s) for s in day})
+    fake.files[day[9]] = b"not a zip"  # listed with its own md5, so the parser refuses it
+    fake.responses = {s: [unavailable, unavailable] for s in day[:9] + day[10:12]}
+    stats = backfill(database, fake)
+    assert sorted(set(downloads(fake))) == day
+    assert files_table(database)[day[9]].status == "refused"
+    assert not any("stopped after" in e for e in stats.errors)
+
+
+def test_the_pending_scrape_count_counts_only_pending_articles_from_every_source(database, caplog):
+    live_row(database, BF_LIVE)
+    with database.get_session() as session:
+        session.add(Article(article_id="newsdata-pending", title="NewsData pending", url="https://example.com/nd",
+                            scrape_status="pending"))
+        for i in range(3):
+            session.add(Article(article_id=f"scraped-{i}", title=f"Scraped {i}", url=f"https://example.com/s{i}",
+                                scrape_status="success"))
+    with caplog.at_level(logging.INFO):
+        backfill(database, bf_fake())
+    assert "13 articles pending scrape (every source)" in caplog.text  # 12 backfilled + the NewsData row
