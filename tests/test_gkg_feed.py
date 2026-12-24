@@ -15,6 +15,9 @@ from src.data_collection.gkg_feed import (
     GKG_HOST,
     LASTUPDATE_URL,
     MASTERFILELIST_URL,
+    BACKFILL_REACH_DAYS,
+    BACKFILL_TAIL_MAX_BYTES,
+    TAIL_BYTES_PER_DAY,
     TAIL_MAX_BYTES,
     TAIL_START_BYTES,
     GkgFeed,
@@ -424,6 +427,46 @@ def test_since_refuses_a_tail_that_never_reaches_the_stamp():
         fake.feed().since("20260901000000")
     ranges = [r.headers["range"] for r in fake.requests if str(r.url) == MASTERFILELIST_URL]
     assert ranges[-1] == f"bytes=-{TAIL_MAX_BYTES}"
+
+
+def test_the_backfill_tail_covers_the_backfill_reach():
+    """BACKFILL_REACH_DAYS of listings, at GDELT's real line lengths with headroom, fit in the backfill's cap (#394)."""
+    stamp = "20261218083000"
+    slot = (
+        f"99999999 {'a' * 32} http://{GKG_HOST}/gdeltv2/{stamp}.export.CSV.zip\n"
+        f"99999999 {'a' * 32} http://{GKG_HOST}/gdeltv2/{stamp}.mentions.CSV.zip\n"
+        f"99999999 {'a' * 32} http://{GKG_HOST}/gdeltv2/{stamp}.gkg.csv.zip\n"
+    )
+    assert len(slot.encode()) * 96 * (BACKFILL_REACH_DAYS + 1) < BACKFILL_TAIL_MAX_BYTES
+    assert len(slot.encode()) * 96 <= TAIL_BYTES_PER_DAY  # a day's start size is never short of a day
+
+
+def test_since_reads_past_the_live_cap_when_given_a_larger_one():
+    """The backfill's cap (#394): a tail the live cap refuses is read whole under a larger one."""
+    stamps = stamps_from("20261001000000", TAIL_MAX_BYTES // 250)
+    fake = FakeGdelt({s: b"x" for s in stamps}, filler=10)
+    listings = fake.feed().since("20260901000000", max_bytes=4 * TAIL_MAX_BYTES)
+    assert [listing.stamp for listing in listings] == stamps
+    ranges = [r.headers["range"] for r in fake.requests if str(r.url) == MASTERFILELIST_URL]
+    assert int(ranges[-1].removeprefix("bytes=-")) > TAIL_MAX_BYTES
+
+
+def test_since_refuses_past_the_cap_it_is_given():
+    stamps = stamps_from("20261210000000", 900)
+    fake = FakeGdelt({s: b"x" for s in stamps})
+    with pytest.raises(ListingError, match="do not reach"):
+        fake.feed().since(stamps[10], max_bytes=TAIL_START_BYTES)
+    ranges = [r.headers["range"] for r in fake.requests if str(r.url) == MASTERFILELIST_URL]
+    assert ranges == [f"bytes=-{TAIL_START_BYTES}"]
+
+
+def test_since_starts_at_the_size_it_is_given():
+    stamps = stamps_from("20261210000000", 900)
+    fake = FakeGdelt({s: b"x" for s in stamps})
+    listings = fake.feed().since(stamps[10], start_bytes=TAIL_START_BYTES * 4, max_bytes=BACKFILL_TAIL_MAX_BYTES)
+    assert [listing.stamp for listing in listings] == stamps[11:]
+    ranges = [r.headers["range"] for r in fake.requests if str(r.url) == MASTERFILELIST_URL]
+    assert ranges == [f"bytes=-{TAIL_START_BYTES * 4}"]
 
 
 def test_since_refuses_a_200_for_a_range_request():

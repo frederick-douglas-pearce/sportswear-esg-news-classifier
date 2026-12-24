@@ -22,7 +22,7 @@ from src.data_collection.database import Database
 from src.data_collection.api_client import ArticleData
 from src.data_collection.fetch_failures import GKG_SOURCE, FetchFailure, FetchResult, SourceRunMetrics, fetch_unit
 from src.data_collection.gkg_parser import parse_gkg_file
-from src.data_collection.models import Article, CollectionRun, Base
+from src.data_collection.models import Article, CollectionRun, Base, GkgFile
 from tests.test_gkg_parser import gkg_zip, row
 
 
@@ -63,8 +63,9 @@ def test_db():
 
     yield db
 
-    # Cleanup: remove test data
+    # Cleanup: remove test data (gkg_files first: its rows reference collection_runs)
     with db.get_session() as session:
+        session.query(GkgFile).delete()
         session.query(Article).delete()
         session.query(CollectionRun).delete()
 
@@ -174,6 +175,86 @@ class TestGetArticlesPendingScrape:
             pending = test_db.get_articles_pending_scrape(session, limit=3)
 
             assert len(pending) == 3
+
+
+def _queued(session, article_id, published_at, created_at, **fields):
+    session.add(
+        Article(
+            article_id=article_id,
+            title=f"Title {article_id}",
+            url=f"https://example.com/{article_id}",
+            published_at=published_at,
+            created_at=created_at,
+            **fields,
+        )
+    )
+
+
+_UTC = timezone.utc
+# Saved first: live rows (two dated, two undated). Saved later: a backfill's older rows.
+_QUEUE = [
+    ("live-newer", datetime(2026, 12, 21, 10, 0), datetime(2026, 12, 21, 10, 5, tzinfo=_UTC)),
+    ("live-older", datetime(2026, 12, 20, 3, 0), datetime(2026, 12, 20, 3, 5, tzinfo=_UTC)),
+    ("undated-older", None, datetime(2026, 12, 20, 1, 0, tzinfo=_UTC)),
+    ("undated-newer", None, datetime(2026, 12, 22, 1, 0, tzinfo=_UTC)),
+    ("backfill-newer", datetime(2026, 11, 2, 9, 0), datetime(2026, 12, 23, 9, 0, tzinfo=_UTC)),
+    ("backfill-older", datetime(2026, 10, 1, 9, 0), datetime(2026, 12, 23, 9, 1, tzinfo=_UTC)),
+    ("tie-b", datetime(2026, 10, 1, 8, 0), datetime(2026, 12, 23, 9, 2, tzinfo=_UTC)),
+    ("tie-a", datetime(2026, 10, 1, 8, 0), datetime(2026, 12, 23, 9, 2, tzinfo=_UTC)),
+]
+# Dated rows newest published first, whenever they were saved; then the undated ones, newest saved
+# first; a full tie (same published and saved time) by id
+_DATED = ["live-newer", "live-older", "backfill-newer", "backfill-older"]
+_UNDATED = ["undated-newer", "undated-older"]
+
+
+@requires_postgres
+class TestPendingQueuesNewestPublishedFirst:
+    """Both pending queues are taken newest published first, undated rows last (#394, D079 §9).
+
+    The order compares each column only with itself, so it needs no time-zone conversion; the
+    queues are read in a UTC and an Asia/Tokyo session to show the result is the same.
+    """
+
+    @pytest.fixture
+    def queued(self, test_db):
+        labelable = {"labeling_status": "pending", "scrape_status": "success", "full_content": "Body"}
+        with test_db.get_session() as session:
+            for article_id, published_at, created_at in _QUEUE:
+                _queued(session, f"scrape-{article_id}", published_at, created_at)  # scrape_status pending
+                _queued(session, f"label-{article_id}", published_at, created_at, **labelable)
+        with test_db.get_session() as session:
+            ids = {a.article_id: a.id for a in session.query(Article).all()}
+        return test_db, ids
+
+    @staticmethod
+    def expected(prefix, ids):
+        ties = sorted(["tie-a", "tie-b"], key=lambda name: ids[f"{prefix}-{name}"])
+        return [f"{prefix}-{name}" for name in _DATED + ties + _UNDATED]
+
+    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
+    def test_the_scrape_queue(self, queued, zone):
+        database, ids = queued
+        with database.get_session() as session:
+            session.execute(text(f"SET LOCAL TIME ZONE '{zone}'"))
+            pending = database.get_articles_pending_scrape(session, limit=20)
+            assert [a.article_id for a in pending] == self.expected("scrape", ids)
+
+    @pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo"])
+    def test_the_labeling_queue(self, queued, zone):
+        from src.labeling.database import LabelingDatabase
+
+        database, ids = queued
+        with database.get_session() as session:
+            session.execute(text(f"SET LOCAL TIME ZONE '{zone}'"))
+            pending = LabelingDatabase(database=database).get_articles_pending_labeling(session, limit=20)
+            assert [a.article_id for a in pending] == self.expected("label", ids)
+
+    def test_a_limit_takes_the_newest(self, queued):
+        database, _ = queued
+        with database.get_session() as session:
+            pending = database.get_articles_pending_scrape(session, limit=2)
+            assert [a.article_id for a in pending] == ["scrape-live-newer", "scrape-live-older"]
 
 
 @requires_postgres

@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Generator
 
-from sqlalchemy import create_engine, null, text, update
+from sqlalchemy import create_engine, func, null, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -33,6 +33,21 @@ def scrape_failure_reason(status: str, error: str | None) -> str:
     (#227), so a gated scrape and a triaged row read alike.
     """
     return f"Scrape {status}: {error}" if error else f"Scrape {status}"
+
+
+def newest_published_first() -> tuple:
+    """The order both pending queues are taken in: newest published first (#394, D079 §9).
+
+    The scrape queue (`Database.get_articles_pending_scrape`) and the labeling queue
+    (`LabelingDatabase.get_articles_pending_labeling`) are stacks, not queues: the most recent
+    articles matter most to a reader, so a backlog of older rows (a GKG backfill's, saved after the
+    live rows) is taken after them. A row with no `published_at` is treated as the oldest: it comes
+    after every dated row, the undated ones newest saved first; `id` breaks ties. Each column is
+    compared only with itself, so the order needs no time-zone conversion and is the same in any
+    session time zone, whether `created_at` is stored with a time zone (the model) or without
+    (production's older DDL).
+    """
+    return (Article.published_at.desc().nulls_last(), Article.created_at.desc().nulls_last(), Article.id)
 
 
 class Database:
@@ -112,14 +127,18 @@ class Database:
         return article, "new"
 
     def get_articles_pending_scrape(self, session: Session, limit: int = 100) -> list[Article]:
-        """Get articles that need to be scraped."""
+        """Articles that need to be scraped, newest published first (`newest_published_first`)."""
         return (
             session.query(Article)
             .filter(Article.scrape_status == "pending")
-            .order_by(Article.created_at)
+            .order_by(*newest_published_first())
             .limit(limit)
             .all()
         )
+
+    def count_articles_pending_scrape(self, session: Session) -> int:
+        """How many articles are waiting to be scraped, from every source."""
+        return session.query(func.count(Article.id)).filter(Article.scrape_status == "pending").scalar()
 
     def update_article_content(
         self,

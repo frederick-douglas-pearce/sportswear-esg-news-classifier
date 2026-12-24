@@ -22,6 +22,10 @@ from .text_normalize import normalize_text
 
 logger = logging.getLogger(__name__)
 
+# The page fetch's requests timeout: per connect and per read, not a cap on the download (the
+# backfill's slow-case scrape time reads it, #394)
+REQUEST_TIMEOUT_SECONDS = 30
+
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -143,7 +147,7 @@ class ArticleScraper:
         try:
             article = NewspaperArticle(url)
             article.config.browser_user_agent = self._get_random_user_agent()
-            article.config.request_timeout = 30
+            article.config.request_timeout = REQUEST_TIMEOUT_SECONDS
 
             article.download()
             article.parse()

@@ -573,3 +573,283 @@ def test_the_size_limit_is_the_parsers_cap_plus_zip_overhead(monkeypatch):
 
     monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(gkg_max_uncompressed_bytes=1_000_000))
     assert gkg_collector.size_limit() == 1_000_000 + 10_000 + 64 * 1024
+
+
+# Backfill (#394, D079): planning, day judging, bounds, the dry run's estimate, the CLI
+
+
+def listing_of(stamp):
+    return state(stamp).listing
+
+
+def bf_plan(rows, listed, max_files=None):
+    from src.data_collection.gkg_collector import plan_backfill
+
+    return plan_backfill(rows, [listing_of(s) for s in listed], max_files=max_files)
+
+
+BF = stamps_from("20261001000000", 12)
+
+
+def test_a_backfill_plans_every_listed_file_with_no_row_oldest_first():
+    result = bf_plan({}, list(reversed(BF)))
+    assert stamps(result) == BF and result.remainder == 0 and result.errors == []
+
+
+def test_a_backfill_skips_files_with_any_row_live_or_backfill():
+    rows = rows_of(state(BF[1]), state(BF[2], run_mode="backfill"), state(BF[3], "refused", "backfill"), state(BF[4], "failed", "live"))
+    assert stamps(bf_plan(rows, BF)) == [BF[0]] + BF[5:]
+
+
+def test_a_backfill_retries_only_backfill_failed_rows():
+    rows = rows_of(state(BF[1], "failed", "backfill"), state(BF[2], "failed", "live"))
+    result = bf_plan(rows, BF)
+    assert [(c.listing.stamp, c.retry) for c in result.candidates if c.retry] == [(BF[1], True)]
+    assert BF[2] not in stamps(result)
+
+
+def test_a_backfill_bound_chunks_the_range_and_counts_the_rest():
+    first = bf_plan({}, BF, max_files=5)
+    assert stamps(first) == BF[:5] and first.remainder == 7
+
+
+def test_a_backfill_bound_caps_retries_at_a_quarter():
+    rows = rows_of(*(state(s, "failed", "backfill") for s in BF[:6]))
+    result = bf_plan(rows, BF, max_files=8)
+    assert sum(c.retry for c in result.candidates) == 2 and len(result.candidates) == 8
+    assert result.remainder == 4  # the four retries over the cap wait; the six new files are read
+
+
+def test_a_resumed_backfill_reads_only_what_the_interrupted_one_left():
+    done = rows_of(*(state(s, run_mode="backfill") for s in BF[:7]))
+    assert stamps(bf_plan(done, BF)) == BF[7:]
+
+
+def judge(rows, listed, touched, end_stamp="20261010000000"):
+    from src.data_collection.gkg_collector import backfill_days_to_judge
+
+    return backfill_days_to_judge(rows, set(listed), set(touched), end_stamp)
+
+
+BF_DAY = stamps_from("20261005000000", 96)
+BF_NEXT = stamps_from("20261006000000", 96)
+
+
+def test_a_backfill_judges_a_touched_day_whose_listed_files_are_all_resolved():
+    rows = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY))
+    assert judge(rows, BF_DAY, BF_DAY[-3:]) == [stamp_day(BF_DAY[0])]
+
+
+def test_a_day_with_a_listed_file_unread_or_failed_is_not_judged():
+    unread = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY[:-1]))
+    assert judge(unread, BF_DAY, BF_DAY[:5]) == []
+    failed = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY[:-1]), state(BF_DAY[-1], "failed", "backfill"))
+    assert judge(failed, BF_DAY, BF_DAY[:5]) == []
+
+
+def test_a_slot_gdelt_never_listed_does_not_stop_a_day_being_judged():
+    listed = BF_DAY[:40] + BF_DAY[41:]
+    rows = rows_of(*(state(s, run_mode="backfill") for s in listed))
+    assert judge(rows, listed, listed[:1]) == [stamp_day(BF_DAY[0])]
+
+
+def test_a_day_the_backfill_did_not_touch_is_not_judged_again():
+    rows = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY + BF_NEXT))
+    assert judge(rows, BF_DAY + BF_NEXT, BF_NEXT[:1]) == [stamp_day(BF_NEXT[0])]
+
+
+def test_the_day_of_an_end_that_is_not_midnight_is_never_judged():
+    """D079 §6: the backfill reads only the part of that day before the end (the oldest live row)."""
+    part = BF_DAY[:12]  # 00:00 to 02:45; the end is 03:00
+    rows = rows_of(*(state(s, run_mode="backfill") for s in part))
+    assert judge(rows, part, part, end_stamp=BF_DAY[12]) == []
+    assert judge(rows, part, part, end_stamp=BF_NEXT[0]) == [stamp_day(BF_DAY[0])]  # a midnight end: judged
+
+
+def test_a_refused_file_resolves_its_day():
+    rows = rows_of(*(state(s, run_mode="backfill") for s in BF_DAY[:-1]), state(BF_DAY[-1], "refused", "backfill"))
+    assert judge(rows, BF_DAY, BF_DAY[-1:]) == [stamp_day(BF_DAY[0])]
+
+
+def bounds(start, end=None, oldest_live="20261219110000", now=datetime(2026, 12, 23, tzinfo=timezone.utc)):
+    from src.data_collection.gkg_collector import backfill_bounds
+
+    return backfill_bounds(start, end, oldest_live, now)
+
+
+def test_a_backfill_ends_at_the_oldest_live_file_by_default():
+    from datetime import date
+
+    assert bounds(date(2026, 9, 28)) == ("20260928000000", "20261219110000")
+    assert bounds(date(2026, 9, 28), date(2026, 12, 1)) == ("20260928000000", "20261201000000")
+    assert bounds(date(2026, 9, 28), date(2026, 12, 1), oldest_live=None) == ("20260928000000", "20261201000000")
+
+
+@pytest.mark.parametrize(
+    "start, end, oldest_live, refusal",
+    [
+        ((2026, 9, 28), None, None, "no live gkg_files row"),
+        ((2026, 9, 28), (2026, 12, 20), "20261219110000", "after the oldest live file"),
+        ((2026, 12, 19), (2026, 12, 19), None, "not before"),
+        ((2026, 12, 20), None, "20261219110000", "not before"),
+        ((2026, 8, 1), (2026, 12, 1), None, "over 120 days"),
+        ((2026, 6, 1), (2026, 7, 1), None, "more than 180 days ago"),
+        ((2026, 12, 1), (2026, 12, 24), None, "after today"),
+        ((2026, 12, 1), (2027, 1, 10), None, "after today"),
+    ],
+)
+def test_a_backfill_range_is_refused_before_any_run_starts(start, end, oldest_live, refusal):
+    from datetime import date
+
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    with pytest.raises(BackfillRefused, match=refusal):
+        bounds(date(*start), date(*end) if end else None, oldest_live=oldest_live)
+
+
+def test_a_day_past_the_longest_range_or_the_furthest_start_is_refused():
+    """Both sides of each bound (#394; #422's F6): 121 days of range, and a start 181 days back."""
+    from datetime import date
+
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    with pytest.raises(BackfillRefused, match="over 120 days"):
+        bounds(date(2026, 8, 20), date(2026, 12, 19), oldest_live=None)  # 121 days
+    with pytest.raises(BackfillRefused, match="more than 180 days ago"):
+        bounds(date(2026, 6, 25), date(2026, 7, 1), oldest_live=None)  # 181 days before now
+
+
+def test_the_longest_range_and_the_furthest_start_are_accepted():
+    from datetime import date
+
+    assert bounds(date(2026, 8, 21), date(2026, 12, 19), oldest_live=None)  # exactly 120 days
+    assert bounds(date(2026, 6, 26), date(2026, 7, 1), oldest_live=None)  # exactly 180 days before now
+    assert bounds(date(2026, 12, 1), date(2026, 12, 23), oldest_live=None) == ("20261201000000", "20261223000000")  # today
+
+
+@pytest.mark.parametrize("n, k, expected", [(10, 3, [0, 4, 9]), (10, 1, [0]), (3, 5, [0, 1, 2]), (0, 5, []), (5, 0, [])])
+def test_a_sample_is_spread_from_the_first_file_to_the_last(n, k, expected):
+    from src.data_collection.gkg_collector import sample_indices
+
+    assert sample_indices(n, k) == expected
+
+
+def test_scrape_time_slow_case_is_the_delay_plus_the_scrapers_timeout(monkeypatch):
+    from src.data_collection import gkg_collector
+
+    monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(scrape_delay_seconds=2.0))
+    assert gkg_collector.scrape_seconds(100) == (400.0, 100 * (2.0 + gkg_collector.REQUEST_TIMEOUT_SECONDS))
+    assert gkg_collector.REQUEST_TIMEOUT_SECONDS == 30
+    line = gkg_collector.scrape_time_line(900)
+    assert line.startswith("900 articles pending scrape") and "typical 1.0 h" in line and "slow case 8.0 h" in line
+
+
+def estimate(**overrides):
+    from src.data_collection.gkg_collector import BackfillEstimate
+
+    fields = dict(listed=100, resolved=10, to_read=90, retries=2, remainder=0, bytes_to_read=3_000_000_000,
+                  sampled=9, sample_read=9, sample_seconds=18.0, sample_candidates=12)
+    fields.update(overrides)
+    return BackfillEstimate(**fields)
+
+
+def test_the_dry_run_estimate_reports_counts_time_and_a_likely_high_estimate(monkeypatch):
+    from src.data_collection import gkg_collector
+
+    monkeypatch.setattr(gkg_collector, "settings", SimpleNamespace(scrape_delay_seconds=2.0))
+    lines = estimate().lines()
+    assert lines[0] == "100 files listed in the range, 10 already resolved, 90 to read (2 retries), 3.00 GB to download"
+    assert "spread over the 90 to read: 2.0 s a file measured" in lines[1] and "about 0.1 h" in lines[1]
+    assert "likely high" in lines[2] and "about 120" in lines[2]
+    assert lines[3].startswith("scrape time for them: slow case 1.1 h") and "typical 0.1 h" in lines[3]
+
+
+def test_the_estimate_scales_candidates_by_the_files_that_were_read():
+    assert estimate(sample_read=6, sample_candidates=12).candidates() == 180
+    assert estimate(sample_read=0, sample_candidates=0).candidates() is None
+    assert any("no sampled file was read" in line for line in estimate(sample_read=0, sample_candidates=0).lines())
+
+
+def test_an_estimate_names_what_a_bounded_run_leaves():
+    assert "5 left for a later invocation" in estimate(remainder=5).lines()[0]
+
+
+def run_backfill_cli(*argv):
+    collector = MagicMock()
+    collector.backfill.return_value = CollectionStats()
+    with (
+        patch.object(sys, "argv", ["collect_news.py", *argv]),
+        patch.object(collect_news, "GkgCollector", lambda: collector),
+        patch.object(collect_news, "NewsCollector", _no_live("NewsCollector")),
+        patch.object(collect_news, "scrape_pending", _no_live("scrape_pending")),
+        patch.object(collect_news, "db", MagicMock(side_effect=_no_live("db"), **{"get_session.side_effect": _no_live("db")})),
+        patch.object(collect_news, "settings", SimpleNamespace(newsdata_api_key="test-key", max_api_calls_per_day=200)),
+    ):
+        return collect_news.main(), collector
+
+
+def test_the_backfill_flag_runs_the_backfill_and_not_the_live_collection():
+    from datetime import date
+
+    code, collector = run_backfill_cli("--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28", "--end", "2026-12-01",
+                                       "--max-files", "50", "--dry-run", "--sample-files", "12")
+    assert code == 0 and not collector.collect.called
+    collector.backfill.assert_called_once_with(start=date(2026, 9, 28), end=date(2026, 12, 1), max_files=50, dry_run=True, sample_files=12)
+
+
+def test_a_backfill_defaults_to_every_file_and_the_standard_sample():
+    from datetime import date
+
+    from src.data_collection.gkg_collector import DRY_SAMPLE_FILES
+
+    code, collector = run_backfill_cli("--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28")
+    assert code == 0
+    collector.backfill.assert_called_once_with(start=date(2026, 9, 28), end=None, max_files=None, dry_run=False, sample_files=DRY_SAMPLE_FILES)
+
+
+def test_a_refused_backfill_exits_1():
+    from src.data_collection.gkg_collector import BackfillRefused
+
+    collector = MagicMock()
+    collector.backfill.side_effect = BackfillRefused("no live gkg_files row")
+    with (
+        patch.object(sys, "argv", ["collect_news.py", "--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28"]),
+        patch.object(collect_news, "GkgCollector", lambda: collector),
+    ):
+        assert collect_news.main() == 1
+
+
+def test_a_backfill_with_recorded_errors_exits_2():
+    stats = CollectionStats()
+    stats.errors.append(f"{GKG_SOURCE}: backfill stopped after 10 failed files in a row")
+    collector = MagicMock()
+    collector.backfill.return_value = stats
+    with (
+        patch.object(sys, "argv", ["collect_news.py", "--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28"]),
+        patch.object(collect_news, "GkgCollector", lambda: collector),
+    ):
+        assert collect_news.main() == 2
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--source", "newsdata", "--backfill", "--start", "2026-09-28"],
+        ["--source", GKG_SOURCE, "--backfill", "--scrape-only", "--start", "2026-09-28"],
+        ["--source", GKG_SOURCE, "--backfill"],
+        ["--source", GKG_SOURCE, "--start", "2026-09-28"],
+        ["--source", GKG_SOURCE, "--end", "2026-12-01"],
+        ["--source", GKG_SOURCE, "--dry-run", "--sample-files", "5"],
+        ["--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28", "--sample-files", "5"],
+        ["--source", GKG_SOURCE, "--backfill", "--start", "2026-09-28", "--scrape-limit", "5000"],
+    ],
+)
+def test_backfill_flags_are_refused_out_of_place(argv):
+    code, collector = run_backfill_cli(*argv)
+    assert code == 1 and not collector.backfill.called and not collector.collect.called
+
+
+def test_a_malformed_backfill_date_is_an_argparse_error():
+    with pytest.raises(SystemExit) as raised:
+        run_backfill_cli("--source", GKG_SOURCE, "--backfill", "--start", "28/09/2026")
+    assert raised.value.code == 2

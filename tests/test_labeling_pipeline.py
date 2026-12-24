@@ -1346,3 +1346,57 @@ class TestRelabelClearsEarlierLabels(TestStoredLabelingReasons):
         database, _ = self._run([self._sportswear("Nike", esg=True)])
         database.delete_llm_brand_labels.assert_not_called()
         database.save_brand_labels.assert_called_once()
+
+
+class TestTitleDedupKeepsTheEarliestPublishedCopy:
+    """The labeling queue is taken newest published first (#394, D079 §9); title dedup still keeps
+    the original report, not a later repost of it."""
+
+    def test_the_earliest_published_copy_survives_whatever_the_batch_order(self):
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        repost = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 11, 28)}
+        undated = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": None}
+        unique, duplicates = pipeline._deduplicate_by_title([repost, undated, original], dry_run=True)
+        assert [a["id"] for a in unique] == [original["id"]]
+        assert {a["id"] for a in duplicates} == {repost["id"], undated["id"]}
+
+    def test_undated_copies_are_kept_by_id_when_none_is_dated(self):
+        pipeline = LabelingPipeline(database=MagicMock())
+        first, second = sorted(({"id": uuid4(), "title": "Adidas story", "published_at": None} for _ in range(2)), key=lambda a: str(a["id"]))
+        unique, _ = pipeline._deduplicate_by_title([second, first], dry_run=True)
+        assert [a["id"] for a in unique] == [first["id"]]
+
+    def test_the_batch_keeps_its_newest_first_order(self):
+        """Survivors are chosen oldest first, but the batch is returned in its own order, so a run
+        still labels newest published first (#394, D079 §9)."""
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        newer = {"id": uuid4(), "title": "Puma opens a factory in Vietnam", "published_at": datetime(2026, 12, 20)}
+        repost = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        older = {"id": uuid4(), "title": "Adidas reports a carbon cut", "published_at": datetime(2026, 10, 2)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 9, 30)}
+        undated = {"id": uuid4(), "title": "Asics names a new chief", "published_at": None}
+        unique, duplicates = pipeline._deduplicate_by_title([newer, repost, older, original, undated], dry_run=True)
+        assert [a["id"] for a in unique] == [newer["id"], older["id"], original["id"], undated["id"]]
+        assert [a["id"] for a in duplicates] == [repost["id"]]
+
+    def test_both_lists_keep_the_input_order_even_when_it_is_not_by_date(self):
+        """The batch's own order is restored, not re-derived from the dates: an input that is not
+        newest first comes back as given, and so do the duplicates."""
+        from datetime import datetime
+
+        pipeline = LabelingPipeline(database=MagicMock())
+        older = {"id": uuid4(), "title": "Adidas reports a carbon cut", "published_at": datetime(2026, 10, 2)}
+        repost_a = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 12, 3)}
+        newer = {"id": uuid4(), "title": "Puma opens a factory in Vietnam", "published_at": datetime(2026, 12, 20)}
+        original = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 9, 30)}
+        repost_b = {"id": uuid4(), "title": "Nike opens a recycling plant", "published_at": datetime(2026, 10, 15)}
+        undated = {"id": uuid4(), "title": "Asics names a new chief", "published_at": None}
+        batch = [older, repost_a, newer, original, repost_b, undated]
+        unique, duplicates = pipeline._deduplicate_by_title(batch, dry_run=True)
+        assert [a["id"] for a in unique] == [older["id"], newer["id"], original["id"], undated["id"]]
+        assert [a["id"] for a in duplicates] == [repost_a["id"], repost_b["id"]]
