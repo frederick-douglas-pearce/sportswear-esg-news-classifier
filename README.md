@@ -430,7 +430,7 @@ The database will be available at `localhost:5434`.
 
 ## News Collection
 
-The pipeline collects ESG-related news articles from two sources:
+The pipeline collects news articles that name one of the tracked brands, from two sources (how each finds articles: [docs/COLLECTION.md](docs/COLLECTION.md#how-articles-are-found)):
 - **NewsData.io** - Paid API with real-time news (requires API key)
 - **GDELT** - Free bulk Global Knowledge Graph files, one every 15 minutes
 

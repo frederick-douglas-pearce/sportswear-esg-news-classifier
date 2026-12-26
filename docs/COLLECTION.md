@@ -6,9 +6,33 @@ This document provides detailed instructions for running the news collection pip
 
 ## Overview
 
-The collection pipeline gathers ESG-related news articles from two sources:
+The collection pipeline gathers news articles that name one of the tracked brands, from two sources:
 - **NewsData.io** - Paid API with real-time news (requires API key)
 - **GDELT** - Free bulk Global Knowledge Graph files, one every 15 minutes (`--source gdelt_gkg`)
+
+### How articles are found
+
+Articles are found by brand name. Scheduled collection uses no ESG keywords, so it does not
+pre-select ESG stories; the ESG judgment is made later, at labeling.
+
+- **NewsData.io** is searched with the brand names joined by `OR`, in groups that keep each query
+  under the API's length limit, in English (`api_client.NewsDataClient`). The `--with-keywords`
+  mode, which adds an ESG keyword to each query, is not used by the scheduled job
+  (`scripts/cron_collect.sh`).
+- **GDELT, since 2026-12-19**, is read from its bulk GKG files of English-language coverage, every
+  file once. An article is kept when its title, or one of the organization names or other names
+  GDELT extracted from it (`V1ORGANIZATIONS`, `V2.1ALLNAMES`), matches a tracked brand
+  (`gkg_parser.py`, with the stricter `brand_match.COLLECTION_PATTERNS`: Columbia Sportswear and
+  Brooks Running by full name only).
+  A backfill (#394) read the same files for earlier dates, so some articles published before
+  2026-12-19 came this way too.
+- **GDELT, until 2026-12-19**, was searched through its DOC API with the brand names joined by
+  `OR` and an English-source filter. That client was deleted in #393; articles it collected stay
+  in the database.
+
+Every article then passes the same filters: articles from blocked domains (`BLOCKED_DOMAINS`) are
+dropped at collection, and when the full text is scraped, an article that is not in English or
+whose text names none of its brands outside a cookie notice is skipped and never labeled.
 
 All commands use `uv run` to execute within the project's virtual environment. Alternatively, you can activate the venv first with `source .venv/bin/activate` and omit `uv run`.
 

@@ -5420,6 +5420,16 @@ owner decided on 2026-12-15 to delete the DOC client.
 **Consequences.** The NewsData cron has no wall clock, so #396 has no such bound for `newsdata` rows.
 The digest methods footer's "brand-name queries" wording is #395's.
 
+**Amendment (2026-12-26, #395, architect review on #395 approved with changes by the owner).** The
+methods footer states collection in one sentence true of both ways GDELT articles reached the
+database, the DOC API's brand-name search (last run 2026-12-19) and the bulk GKG files matched by
+brand name: `draft.COLLECTION_SENTENCE`, used in every view, with a link to `docs/COLLECTION.md` for
+the details (owner); that document's Overview says how each source finds articles, in both GDELT
+eras (code review round 1, owner). A date-conditioned clause was rejected, since no pack field
+records which collector found an article (an article's `source` is its publisher). The launch post's
+collection step is general too and points to the same document; its dated Update note names the
+switch. No new decision entry (architect, owner).
+
 ## D078: pages-sync Refuses a Run Behind a Later Commit on the Publisher's Inputs, Fetching main Itself (#320)
 
 **Status:** Accepted (owner, 2026-12-21, at #320's plan gate; architect review 2026-12-21)
