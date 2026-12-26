@@ -52,10 +52,11 @@ COLLECTION_DOCS_URL = f"{REPO_URL}/blob/main/docs/COLLECTION.md"
 
 # The methods footer's collection sentence, in every view (#395, D077 amendment). It holds for
 # both ways GDELT articles reached the database: the deleted DOC API's brand-name search, and the
-# bulk GKG files matched by brand name since #393. The details are in the linked document.
+# bulk GKG files matched by brand name (#392; the only GDELT path since 2026-12-19, #393). The
+# details are in the linked document's Overview.
 COLLECTION_SENTENCE = (
     "Collection finds articles by brand name in GDELT's news data and NewsData.io's search, not by "
-    "ESG keywords, so this is a sample of the coverage, not all of it "
+    "ESG keywords. What those sources hold and match is a sample of the coverage, not all of it "
     f"([how collection works]({COLLECTION_DOCS_URL}))."
 )
 

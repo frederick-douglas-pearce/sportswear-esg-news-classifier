@@ -25,7 +25,7 @@ This post explains how an issue is made, how to check one, and where the data ha
 
 **Update (2026-12-15).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
 
-**Update (2026-12-26).** Since 2026-12-19, GDELT articles come from GDELT's bulk news files, with brand names matched in each article's title and the names GDELT extracts, instead of a search by brand name. I've revised the collection step and the limits to match.
+**Update (2026-12-26).** Since 2026-12-19, the pipeline reads GDELT's bulk news files, matching brand names in each article's title and the names GDELT extracts, instead of searching GDELT by brand name. I've revised the collection step and the limits to match.
 
 ## What it can and can't answer
 

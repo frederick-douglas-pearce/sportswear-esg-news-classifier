@@ -134,8 +134,8 @@ _LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _NEWLINE = re.compile(r"\r\n?")
 # The footer code writes (src.digest.draft.methods_footer): a rule, then "*Methods.*", or
-# "_Methods._" as Prettier rewrites it and view 4 writes it. Its links are the live feed and the
-# repository, not article citations.
+# "_Methods._" as Prettier rewrites it and view 4 writes it. Its links (the live feed, the
+# repository and the collection document) are not article citations.
 _FOOTER = re.compile(r"^---[ \t]*\n\s*(?:\*Methods\.\*|_Methods\._)", re.MULTILINE)
 UNPARSED = "unparsed"
 # A quotation inside a quote (#361, D067): a left single quote, two single quotes in a row (which

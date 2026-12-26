@@ -172,11 +172,12 @@ class TestTheFooter:
         assert sentence not in methods_footer(v4_pack(), load_prompt("v0.2.3"), DAYS)
 
     def test_the_footer_describes_collection_without_brand_name_queries(self):
-        # #395: GDELT is read from bulk files since #393, so the footer, in every view, states a
-        # collection sentence true of both GDELT methods and points to the collection document
+        # #395: GDELT is read only from bulk files since 2026-12-19 (#392, #393), so the footer, in
+        # every view, states a collection sentence true of both GDELT methods and points to the
+        # collection document
         sentence = (
             "Collection finds articles by brand name in GDELT's news data and NewsData.io's search, not by "
-            "ESG keywords, so this is a sample of the coverage, not all of it ([how collection works]("
+            "ESG keywords. What those sources hold and match is a sample of the coverage, not all of it ([how collection works]("
             "https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/COLLECTION.md))."
         )
         assert COLLECTION_SENTENCE == sentence
