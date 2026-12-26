@@ -25,6 +25,8 @@ This post explains how an issue is made, how to check one, and where the data ha
 
 **Update (2026-12-15).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
 
+**Update (2026-12-26).** Since 2026-12-19, GDELT articles come from GDELT's bulk news files, with brand names matched in each article's title and the names GDELT extracts, instead of a search by brand name. I've revised the collection step and the limits to match.
+
 ## What it can and can't answer
 
 Out of all the news articles collected about these brands, how many report on environmental, social, governance or digital issues, and how were they covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports.
@@ -33,7 +35,7 @@ Out of all the news articles collected about these brands, how many report on en
 
 The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'teryx and Black Diamond. Each issue starts from the same chain:
 
-1. **Collect.** Articles come from GDELT and NewsData.io, English language, with two low-quality domains blocked. Queries are by brand name only, not by ESG keywords, so the pipeline isn't pre-selecting for ESG stories.
+1. **Collect.** Articles come from GDELT and NewsData.io, English language, with two low-quality domains blocked. Articles are found by brand name, not by ESG keywords, so the pipeline isn't pre-selecting for ESG stories. The [collection notes](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/COLLECTION.md) describe how each source is read.
 2. **Filter false brand matches.** "Puma" is also an animal and "Patagonia" is also a region. A classifier and the labeling step both screen these out, along with articles that only mention a brand in passing.
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and supporting excerpts.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs using similarity alone, which caught about 92% of true duplicates. The label check gives up some of that catch to avoid wrong merges, because two write-ups of the same story often get slightly different labels. On the 128 of those pairs whose articles are both still labeled, the dedup with the label check catches about two thirds of the true duplicates, and about six in seven of the pairs it merges are true duplicates. Its more common error is letting a duplicate through, which counts one story more than once.
@@ -53,7 +55,7 @@ Each brand's section also has a chart of that brand's ESG items over the last 91
 
 ## The limits
 
-**Coverage is a sample.** The corpus is what GDELT and NewsData.io returned for these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
+**Coverage is a sample.** The corpus is what GDELT's records and NewsData.io's search matched to these brand names, in English. It is not the industry's ESG news. Quiet supply-chain work that never reaches a journalist or a press release doesn't appear at all. Coverage reflects what journalists and PR teams chose to publish. That selection is worth measuring in its own right. I plan to add the brands' own announcements from their websites, so the Review can show which ones the press picks up and which it ignores.
 
 **The labeled set is small.** A fortnight can contain a handful of distinct labeled stories, and some windows will have no Environmental story at all. Each brand in an issue gets its counts shown, but over 91 days many brands have few items. The caption under each brand's chart gives its counts by category, and adds "too few to call a trend" where a category has fewer than 5 items. The issue never describes a brand's trend in words. When a window is thin, the counts show it, and the issue doesn't pad.
 

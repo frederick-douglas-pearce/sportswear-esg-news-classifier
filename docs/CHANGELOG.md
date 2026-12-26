@@ -4,6 +4,11 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-26: The methods footer and launch post describe collection without brand-name queries (#395, D077 amended)
+
+- **Footer**: both branches of `draft.methods_footer` (view 4 and views 1-3) state `draft.COLLECTION_SENTENCE`: "Collection finds articles by brand name in GDELT's news data and NewsData.io's search, not by ESG keywords, so this is a sample of the coverage, not all of it", linked to `docs/COLLECTION.md` (`COLLECTION_DOCS_URL`). The sentence holds for the DOC API's search and for the bulk GKG files. No view-4 digest post is committed, so no committed post changes; the captured site-build fixture keeps the old footer (it is production markup, not compared with `methods_footer`).
+- **Launch post**: step 1 says articles are found by brand name and links the same document; the coverage limit reads "what GDELT's records and NewsData.io's search matched to these brand names"; an Update note (2026-12-26) names the switch to bulk files on 2026-12-19. The OG card's source row ("GDELT, NewsData.io") is unchanged.
+
 ### 2026-12-23: A GKG backfill reads below the live window, and both pending queues are taken newest published first (#394, D079)
 
 - **Backfill**: `collect_news.py --source gdelt_gkg --backfill --start YYYY-MM-DD [--end] [--max-files N]` (`GkgCollector.backfill`) reads the listed GKG files from the start day up to the oldest live `gkg_files` row (exclusive) through the live path's claim, read and save, each row `run_mode='backfill'`, one `collection_runs` row with `run_mode='backfill'`. It plans by set difference (`plan_backfill`), retries only backfill `failed` rows, never reads a stamp with a live row, takes its own advisory lock (`BACKFILL_LOCK_KEY`, never the live one), stops after 10 failed files in a row, judges only the days it touched that are now complete (`backfill_days_to_judge`, by listed stamps; never the day of an end that is not midnight, which it reads only part of), and does not scrape. Resuming is re-invoking.

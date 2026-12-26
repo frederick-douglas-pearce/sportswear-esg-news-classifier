@@ -48,6 +48,16 @@ DRAFTS_DIR = PROJECT_ROOT / "social" / "drafts"
 
 ESG_NEWS_URL = "https://frederick-douglas-pearce.github.io/esg-news/"
 REPO_URL = "https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier"
+COLLECTION_DOCS_URL = f"{REPO_URL}/blob/main/docs/COLLECTION.md"
+
+# The methods footer's collection sentence, in every view (#395, D077 amendment). It holds for
+# both ways GDELT articles reached the database: the deleted DOC API's brand-name search, and the
+# bulk GKG files matched by brand name since #393. The details are in the linked document.
+COLLECTION_SENTENCE = (
+    "Collection finds articles by brand name in GDELT's news data and NewsData.io's search, not by "
+    "ESG keywords, so this is a sample of the coverage, not all of it "
+    f"([how collection works]({COLLECTION_DOCS_URL}))."
+)
 
 # The frontmatter keys a raw draft carries, in the order they are written
 FRONTMATTER_KEYS = (
@@ -326,8 +336,7 @@ def methods_footer(pack: dict[str, Any], prompt: DigestPrompt, trend_days: int) 
             "---\n\n"
             f"_Methods._ {funnel_caption(pack)} The brand sections draw on the "
             f"{pack['dedup']['after']} articles labeled as ESG news that remain after near-duplicate "
-            "stories were removed. Collection uses GDELT and NewsData.io with brand-name queries, "
-            "so this is a sample of the coverage, not all of it. Before a language model reads an "
+            f"stories were removed. {COLLECTION_SENTENCE} Before a language model reads an "
             "article, a machine-learning classifier filters out articles that use a brand's name for "
             "something else, such as the animal for Puma, or mention the brand only in passing. "
             "Categories and sentiment are labels "
@@ -342,8 +351,7 @@ def methods_footer(pack: dict[str, Any], prompt: DigestPrompt, trend_days: int) 
         f"*Methods.* This issue covers articles published {window['start']} to {window['end']} "
         f"(UTC). The pipeline collected {pack['funnel']['collected']} articles that mention a "
         f"tracked brand and labeled {pack['dedup']['after']} as ESG news after removing "
-        "near-duplicate stories. Collection uses GDELT and NewsData.io with brand-name queries, "
-        "so this is a sample of the coverage, not all of it. Categories and sentiment are labels "
+        f"near-duplicate stories. {COLLECTION_SENTENCE} Categories and sentiment are labels "
         f"a language model assigned (labeling prompt {labeling} in this window; {trend_labeling} "
         f"across the {trend['days']}-day trend window), not judgments of the brands. "
         f"This draft was written by {prompt.model} under digest prompt {prompt.version} from data "

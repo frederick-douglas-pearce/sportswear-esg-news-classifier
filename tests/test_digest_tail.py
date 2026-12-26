@@ -14,7 +14,7 @@ import re
 import pytest
 
 from src.digest import refs
-from src.digest.draft import load_prompt, methods_footer
+from src.digest.draft import COLLECTION_SENTENCE, load_prompt, methods_footer
 from src.digest.postcheck import check_text, layout
 from src.digest.render import tail_text
 from tests.digest_v4_fixture import DAYS, v4_pack
@@ -170,6 +170,19 @@ class TestTheFooter:
         )
         assert sentence in FOOTER
         assert sentence not in methods_footer(v4_pack(), load_prompt("v0.2.3"), DAYS)
+
+    def test_the_footer_describes_collection_without_brand_name_queries(self):
+        # #395: GDELT is read from bulk files since #393, so the footer, in every view, states a
+        # collection sentence true of both GDELT methods and points to the collection document
+        sentence = (
+            "Collection finds articles by brand name in GDELT's news data and NewsData.io's search, not by "
+            "ESG keywords, so this is a sample of the coverage, not all of it ([how collection works]("
+            "https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/COLLECTION.md))."
+        )
+        assert COLLECTION_SENTENCE == sentence
+        for footer in (FOOTER, methods_footer(v4_pack(), load_prompt("v0.2.3"), DAYS)):
+            assert footer.count(sentence) == 1
+            assert "brand-name queries" not in footer
 
     def test_a_missing_footer(self):
         text = post()
