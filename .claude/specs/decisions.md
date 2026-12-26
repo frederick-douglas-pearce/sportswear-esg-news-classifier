@@ -5425,9 +5425,10 @@ methods footer states collection in one sentence true of both ways GDELT article
 database, the DOC API's brand-name search (last run 2026-12-19) and the bulk GKG files matched by
 brand name: `draft.COLLECTION_SENTENCE`, used in every view, with a link to `docs/COLLECTION.md` for
 the details (owner); that document's Overview says how each source finds articles, in both GDELT
-eras (code review round 1, owner). A date-conditioned clause was rejected, since no pack field records which
-collector found an article (an article's `source` is its publisher). The launch post's collection step is general too and points to the same document;
-its dated Update note names the switch. No new decision entry (architect, owner).
+eras (code review round 1, owner). A date-conditioned clause was rejected, since no pack field
+records which collector found an article (an article's `source` is its publisher). The launch post's
+collection step is general too and points to the same document; its dated Update note names the
+switch. No new decision entry (architect, owner).
 
 ## D078: pages-sync Refuses a Run Behind a Later Commit on the Publisher's Inputs, Fetching main Itself (#320)
 

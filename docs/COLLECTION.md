@@ -21,11 +21,12 @@ pre-select ESG stories; the ESG judgment is made later, at labeling.
   (`scripts/cron_collect.sh`).
 - **GDELT, since 2026-12-19**, is read from its bulk GKG files of English-language coverage, every
   file once. An article is kept when its title, or one of the organization names or other names
-  GDELT extracted from it (`V1ORGANIZATIONS`, `V2.1ALLNAMES`), matches a tracked brand (`gkg_parser.py`, with the stricter
-  `brand_match.COLLECTION_PATTERNS`: Columbia Sportswear and Brooks Running by full name only).
+  GDELT extracted from it (`V1ORGANIZATIONS`, `V2.1ALLNAMES`), matches a tracked brand
+  (`gkg_parser.py`, with the stricter `brand_match.COLLECTION_PATTERNS`: Columbia Sportswear and
+  Brooks Running by full name only).
   A backfill (#394) read the same files for earlier dates, so some articles published before
   2026-12-19 came this way too.
-- **GDELT, before 2026-12-19**, was searched through its DOC API with the brand names joined by
+- **GDELT, until 2026-12-19**, was searched through its DOC API with the brand names joined by
   `OR` and an English-source filter. That client was deleted in #393; articles it collected stay
   in the database.
 
