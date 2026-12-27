@@ -347,6 +347,31 @@ class TestPromptViews:
         without = self._as_1_1(golden_pack_with_articles(), False)
         assert view(with_sections, 90) == view(without, 90)
 
+    @staticmethod
+    def _as_1_3(pack, extra):
+        """The pack as schema 1.3, with its funnel section when ``extra`` (#420, D080)."""
+        body = copy.deepcopy({k: v for k, v in pack.items() if k != "content_sha256"})
+        body["schema_version"] = "1.3"
+        if extra:
+            body["funnel"]["skips_outside_judged"] = {"no_verdict": 2, "human_ruled": 1}
+        return {**body, "content_sha256": content_hash(body)}
+
+    @pytest.mark.parametrize("version", ["v0.1.0", "v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3"])
+    def test_a_1_3_pack_sends_no_skips_outside_judged(self, version):
+        # The owner (2026-12-23): no prompt view sends the new section. Views 2 and 3 carry no
+        # pack hash, so their whole request is equal; view 1's trend changes record each pack's
+        # content_sha256, so its user message is checked for the section instead.
+        prompt = load_prompt(version)
+        for previous in (None, golden_previous()):
+            with_section = build_request(prompt, self._as_1_3(golden_pack_with_articles(), True),
+                                         previous and self._as_1_3(previous, True), 90)
+            without = build_request(prompt, self._as_1_3(golden_pack_with_articles(), False),
+                                    previous and self._as_1_3(previous, False), 90)
+            user = with_section["messages"][0]["content"]
+            assert "skips_outside_judged" not in user
+            if version != "v0.1.0":
+                assert request_sha256(with_section) == request_sha256(without)
+
     @pytest.mark.parametrize("version", ["v0.2.0", "v0.2.1", "v0.2.2", "v0.2.3"])
     def test_a_1_1_pack_sends_what_the_same_pack_without_its_1_1_sections_sends(self, version):
         # Views 2 and 3 carry no pack hash, so the whole request is equal. View 1's trend changes

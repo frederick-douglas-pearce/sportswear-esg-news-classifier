@@ -129,6 +129,17 @@ class TestView4:
         with pytest.raises(DigestInputError, match="disagrees with itself"):
             prompt_view_v4(v4_pack(brand_items=items), DAYS)
 
+    def test_a_1_3_pack_sends_view_4_what_its_1_2_pack_sends(self):
+        # View 4 sends no funnel, so 1.3's section never reaches it (#420, D080)
+        pack = v4_pack(version="1.3")
+        pack["funnel"]["skips_outside_judged"] = {"no_verdict": 1}
+        assert prompt_view_v4(rehash(pack), DAYS) == prompt_view_v4(v4_pack(), DAYS)
+
+    def test_views_1_to_3_drop_the_1_3_funnel_section(self):
+        pack = v4_pack(version="1.3")
+        pack["funnel"]["skips_outside_judged"] = {"no_verdict": 1}
+        assert prompt_view(pack, DAYS)["funnel"] == prompt_view(v4_pack(), DAYS)["funnel"]
+
     def test_views_1_to_3_drop_the_1_2_article_fields(self):
         for article in prompt_view(v4_pack(), DAYS)["articles"]:
             assert "description" not in article and "lede" not in article

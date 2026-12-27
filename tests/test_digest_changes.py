@@ -93,6 +93,11 @@ class TestCheckPack:
         pack = rehash({**make_pack(), "schema_version": "1.1"})
         assert check_pack(pack) is pack
 
+    def test_schema_1_3_is_read(self):
+        # D080: 1.3 adds a funnel section and changes no earlier field
+        pack = rehash({**make_pack(), "schema_version": "1.3"})
+        assert check_pack(pack) is pack
+
     def test_a_body_edited_after_build_is_refused(self):
         pack = make_pack()
         pack["funnel"]["collected"] = 41

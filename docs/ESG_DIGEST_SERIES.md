@@ -190,7 +190,9 @@ n. The pack records its query parameters, row counts and a content hash.
 columns of `labeled` articles only. Every tally counts distinct (article, brand, category) tuples:
 an article has no single sentiment, a brand with duplicate label rows (#201) counts once and is
 listed in `label_duplicates`, and disagreeing rows count `conflicting`. The funnel splits `skipped`
-by `derive_label_source`. The ESG share's denominator is `labeled` or `skipped` articles with a
+by `derive_label_source`; from schema 1.3 (#420, D080) it also counts the skips outside the ESG
+share's denominator by reason class (`funnel.skips_outside_judged`), and the funnel caption refuses a
+pack holding a class its remainder sentence does not describe. The ESG share's denominator is `labeled` or `skipped` articles with a
 sportswear `brand_judgments` row, its numerator the labeled ones among them, `null` when none was
 judged; labeled articles outside the denominator are counted apart. Per-brand shares appear only
 in the trend tables, for brands with at least `--min-n` judged articles. Trend tables (91 days by

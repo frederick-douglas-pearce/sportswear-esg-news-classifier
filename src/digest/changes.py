@@ -22,11 +22,17 @@ from typing import Any
 
 from src.digest.claims import names_brand
 from src.digest.refs import alphabetical, citation_keys
-from src.digest.pack import SCHEMA_1_1_KEYS, SCHEMA_1_1_TREND_KEYS, SCHEMA_1_2_ARTICLE_KEYS, content_hash
+from src.digest.pack import (
+    SCHEMA_1_1_KEYS,
+    SCHEMA_1_1_TREND_KEYS,
+    SCHEMA_1_2_ARTICLE_KEYS,
+    SCHEMA_1_3_FUNNEL_KEYS,
+    content_hash,
+)
 
-# The pack schema versions this module reads (D052); 1.1 and 1.2 add sections and fields views 1-3
-# drop (D063, D065)
-READABLE_SCHEMA_VERSIONS = frozenset({"1.0", "1.1", "1.2"})
+# The pack schema versions this module reads (D052); 1.1, 1.2 and 1.3 add sections and fields views
+# 1-3 drop (D063, D065, D080)
+READABLE_SCHEMA_VERSIONS = frozenset({"1.0", "1.1", "1.2", "1.3"})
 
 # The sentiment buckets a trend tally counts (pack.tally)
 BUCKETS = ("positive", "neutral", "negative", "conflicting")
@@ -96,8 +102,9 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     Left out: the dedup ``removed_pairs`` lists, the ``label_duplicates`` lists (their
     ``label_rows_collapsed`` count stays), ``provenance.row_counts``, every trend table but
     the one in use, schema 1.1's sections (``SCHEMA_1_1_KEYS``, ``SCHEMA_1_1_TREND_KEYS``) and
-    schema 1.2's article fields (``SCHEMA_1_2_ARTICLE_KEYS``), so views 1-3 send a later pack's 1.0
-    fields only; its ``schema_version`` still reads as built (D063, D065).
+    schema 1.2's article fields (``SCHEMA_1_2_ARTICLE_KEYS``) and schema 1.3's funnel section
+    (``SCHEMA_1_3_FUNNEL_KEYS``), so views 1-3 send a later pack's 1.0 fields only; its
+    ``schema_version`` still reads as built (D063, D065, D080).
     Numbers the prompt states are
     untouched.
     """
@@ -116,6 +123,10 @@ def prompt_view(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
             }
 
     trim(view)
+    funnel = view.get("funnel")
+    if isinstance(funnel, dict):
+        for field in SCHEMA_1_3_FUNNEL_KEYS:
+            funnel.pop(field, None)
     for article in view.get("articles", []):
         for field in SCHEMA_1_2_ARTICLE_KEYS:
             article.pop(field, None)
@@ -173,8 +184,9 @@ def prompt_view_v3(pack: dict[str, Any], trend_days: int) -> dict[str, Any]:
     return view
 
 
-# The pack schemas view 4 reads: it needs 1.1's brand_items and story_groups and 1.2's article text
-VIEW_4_SCHEMA_VERSIONS = frozenset({"1.2"})
+# The pack schemas view 4 reads: it needs 1.1's brand_items and story_groups and 1.2's article text;
+# 1.3's funnel section is not in its input (it sends no funnel)
+VIEW_4_SCHEMA_VERSIONS = frozenset({"1.2", "1.3"})
 
 
 def _marked(text: str | None, brands: list[str]) -> dict[str, Any] | None:
