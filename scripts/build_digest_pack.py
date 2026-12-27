@@ -120,7 +120,7 @@ def summary(pack: dict) -> str:
         ),
         f"  skipped: judged {funnel['skipped']['judged']}, unjudged {funnel['skipped']['unjudged']}, "
         f"unattributed {funnel['skipped']['unattributed']}",
-        "  skipped outside the judged count: " + ", ".join(
+        "  skipped with no sportswear judgment row (by class): " + ", ".join(
             f"{cls} {n}" for cls, n in funnel["skips_outside_judged"].items()
         ),
         f"Labeled after dedup: {pack['dedup']['after']} of {pack['dedup']['before']}",

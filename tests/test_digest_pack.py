@@ -1112,7 +1112,7 @@ class TestCli:
         labeled = article(labels=[label(social=1)])
         readable = build([labeled, article("skipped", reason=SKIP_INSUFFICIENT_CONTENT)], [judged(labeled)])
         text = build_digest_pack.summary(readable)
-        assert "  skipped outside the judged count: insufficient_content 1, no_brands_mentioned 0," in text
+        assert "  skipped with no sportswear judgment row (by class): insufficient_content 1, no_brands_mentioned 0," in text
         assert "REFUSED" not in text
         refused = build([labeled, article("skipped", reason=SKIP_NO_ESG_CONTENT)], [judged(labeled)])
         text = build_digest_pack.summary(refused)

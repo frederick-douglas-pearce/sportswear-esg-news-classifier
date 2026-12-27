@@ -306,7 +306,7 @@ class TestSkipsOutsideJudged:
         with pytest.raises(DigestInputError, match="adds up to 1"):
             charts.funnel_values(rehash(pack))
 
-    @pytest.mark.parametrize("damage", ["unknown", "missing_key", "absent", "not_a_count"])
+    @pytest.mark.parametrize("damage", ["unknown", "missing_key", "absent"])
     def test_a_section_that_is_not_exactly_1_3s_classes_is_refused(self, damage):
         pack = pack_1_3()
         section = pack["funnel"]["skips_outside_judged"]
@@ -314,11 +314,22 @@ class TestSkipsOutsideJudged:
             section["a_later_class"] = 0
         elif damage == "missing_key":
             del section["unattributed"]
-        elif damage == "absent":
-            del pack["funnel"]["skips_outside_judged"]
         else:
-            section["no_verdict"] = -1
+            del pack["funnel"]["skips_outside_judged"]
         with pytest.raises(DigestInputError, match="skips_outside_judged"):
+            charts.funnel_values(rehash(pack))
+
+    @pytest.mark.parametrize("damage", ["cancelling_negative", "bool"])
+    def test_a_class_value_that_is_not_a_count_is_refused(self, damage):
+        # Damage only the count check catches: the classes still add up and the undescribed ones
+        # are 0, so the sum and class checks would accept it
+        pack = pack_1_3(insufficient_content=1)
+        section = pack["funnel"]["skips_outside_judged"]
+        if damage == "cancelling_negative":
+            section["insufficient_content"], section["no_brands_mentioned"] = -1, 2
+        else:
+            section["insufficient_content"] = True
+        with pytest.raises(DigestInputError, match="not a count"):
             charts.funnel_values(rehash(pack))
 
     def test_a_schema_the_funnel_does_not_read_is_refused(self):
@@ -327,17 +338,25 @@ class TestSkipsOutsideJudged:
         with pytest.raises(DigestInputError, match="does not read pack schema '1.4'"):
             charts.funnel_values(rehash(pack))
 
-    def test_an_earlier_pack_with_a_skip_outside_the_judged_count_is_refused(self):
-        # A 1.1 pack does not split them, so even a described one is refused: rebuild (#420)
+    @staticmethod
+    def _as(version, pack):
+        pack["schema_version"] = version
+        return rehash(pack)
+
+    @pytest.mark.parametrize("version", ["1.0", "1.1", "1.2"])
+    def test_an_earlier_pack_with_a_skip_outside_the_judged_count_is_refused(self, version):
+        # An earlier pack does not split them, so even a described one is refused: rebuild (#420)
         base = chart_pack()["funnel"]["by_status"]
-        pack = chart_pack(collected=160, by_status={"skipped": base["skipped"] + 1})
-        with pytest.raises(DigestInputError, match="1 skipped articles outside"):
+        pack = self._as(version, chart_pack(collected=160, by_status={"skipped": base["skipped"] + 1}))
+        with pytest.raises(DigestInputError, match=f"pack schema {version} holds 1 skipped articles outside"):
             charts.funnel_values(pack)
 
-    def test_an_earlier_pack_with_none_outside_or_fewer_skips_than_judged_is_accepted(self):
-        assert charts.funnel_values(chart_pack())[2] == (159, 81, 7)
+    @pytest.mark.parametrize("version", ["1.0", "1.1", "1.2"])
+    def test_an_earlier_pack_with_none_outside_or_fewer_skips_than_judged_is_accepted(self, version):
+        assert charts.funnel_values(self._as(version, chart_pack()))[2] == (159, 81, 7)
         # Below 0: statuses that do not cover the judged count, as in the views' 1.0 golden pack
-        assert charts.funnel_values(chart_pack(by_status={"skipped": 0, "false_positive": 152}))[2] == (159, 81, 7)
+        fewer = chart_pack(by_status={"skipped": 0, "false_positive": 152})
+        assert charts.funnel_values(self._as(version, fewer))[2] == (159, 81, 7)
 
 
 class TestWeekly:
