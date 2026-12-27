@@ -30,7 +30,7 @@ from src.data_collection.models import (
     SKIP_NO_SPORTSWEAR_BRAND,
     UNJUDGED_SKIP_REASONS,
 )
-from src.data_collection.provenance import HUMAN_RULINGS, UNJUDGED
+from src.data_collection.provenance import HUMAN, HUMAN_RULINGS, LLM, PRE_CLASSIFIER, UNATTRIBUTED, UNJUDGED
 from src.digest import charts
 from src.digest.pack import (
     CONFLICTING,
@@ -249,6 +249,18 @@ class TestSkipsOutsideJudged:
     def test_the_unjudged_classes_cover_every_unjudged_reason_exactly(self):
         # A later unjudged reason must be given a class, never fall into another one
         assert set(UNJUDGED_SKIP_CLASSES) == set(UNJUDGED_SKIP_REASONS)
+
+    @pytest.mark.parametrize("source, expected", [
+        (HUMAN, "human_ruled"),
+        # funnel() passes no FP action, so it sees PRE_CLASSIFIER; LLM is the same class for a
+        # caller that passes one (derive_label_source's llm_era)
+        (LLM, "llm_judged_without_row"),
+        (PRE_CLASSIFIER, "llm_judged_without_row"),
+        (UNATTRIBUTED, "unattributed"),
+    ])
+    def test_a_judged_or_unattributed_skip_is_classed_by_its_source_alone(self, source, expected):
+        # The stored reason does not decide these classes, even an unjudged one
+        assert _skip_class(source, SKIP_INSUFFICIENT_CONTENT, "a-skip") == expected
 
     def test_an_unjudged_reason_with_no_class_is_refused_by_id(self):
         with pytest.raises(ValueError, match="a-skip"):

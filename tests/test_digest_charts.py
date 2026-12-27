@@ -300,10 +300,12 @@ class TestSkipsOutsideJudged:
             charts.funnel_values(pack_1_3(no_verdict=1))
         assert "#426" not in str(refused.value)
 
-    def test_classes_that_do_not_add_up_are_refused(self):
+    @pytest.mark.parametrize("counted", [1, 3])
+    def test_classes_that_do_not_add_up_are_refused(self, counted):
+        # Under or over the skips outside the judged count (2 here), described classes only
         pack = pack_1_3(insufficient_content=2)
-        pack["funnel"]["skips_outside_judged"]["insufficient_content"] = 1
-        with pytest.raises(DigestInputError, match="adds up to 1"):
+        pack["funnel"]["skips_outside_judged"]["insufficient_content"] = counted
+        with pytest.raises(DigestInputError, match=f"adds up to {counted}"):
             charts.funnel_values(rehash(pack))
 
     @pytest.mark.parametrize("damage", ["unknown", "missing_key", "absent"])
