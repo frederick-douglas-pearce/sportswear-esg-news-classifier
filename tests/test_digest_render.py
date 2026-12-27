@@ -846,7 +846,8 @@ class TestDraftScript:
         assert "holds 1 no_verdict:" in capsys.readouterr().err
 
     def test_a_view_3_draft_on_the_same_pack_proceeds(self, tmp_path):
-        # Views 1-3's footer reads no funnel, so the gate adds no refusal to them
+        # Views 1-3's footer does not call charts.funnel_values (it reads only funnel.collected), so
+        # the gate adds no refusal to them
         code, out, client = self._draft_refused_pack(tmp_path, version="v0.2.3")
         assert code == 0 and out.exists()
         client.messages.create.assert_called_once()

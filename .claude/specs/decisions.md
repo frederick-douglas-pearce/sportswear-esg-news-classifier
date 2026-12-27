@@ -5652,9 +5652,9 @@ only before #314 commits the first pack, which the committed-post checks then re
    summary line alone had nothing in the procedure acting on it. `draft_digest.py` now writes every
    view's methods footer before any call, dry run and `--from-draft` included, and refuses (exit 1)
    a pack whose footer cannot be written; for view 4 that is the footer `render` would write from
-   the same pack, which the raw draft does not hold. Views 1-3's footer reads no funnel, so they gain
-   no funnel refusal. The `sustainability-review` skill's step 3 treats a `REFUSED:` summary line as
-   a no-go.)*
+   the same pack, which the raw draft does not hold. Views 1-3's footer does not call
+   `charts.funnel_values` (it reads only `funnel.collected`), so they gain no funnel refusal. The
+   `sustainability-review` skill's step 3 treats a `REFUSED:` summary line as a no-go.)*
 
 **Consequences.** A pack whose window holds an undescribed skip is refused until the article is
 relabeled or ruled and the pack rebuilt. `fix_label.py update --manual` writes no `brand_judgments`

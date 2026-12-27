@@ -131,8 +131,8 @@ def summary(pack: dict) -> str:
     try:
         funnel_values(pack)
     except DigestInputError as e:
-        # Shown here, at the go/no-go, before a paid draft: a view-4 draft computes no footer, so
-        # the refusal would otherwise first appear at render (#420)
+        # Shown here, at the go/no-go, so the owner sees it before step 4; draft_digest.py refuses
+        # the same pack before any call (its pre-call methods footer, #420, D080 §5 amended)
         lines.append(f"REFUSED: the funnel chart, methods footer and OG card cannot use this pack: {e}")
     categories = pack["tallies"]["categories"]
     for category in ("environmental", "social", "governance", "digital_transformation"):

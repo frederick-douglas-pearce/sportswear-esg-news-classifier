@@ -80,8 +80,9 @@ category with thin ones marked, story groups with their titles, trend tables wit
 min n, prompt versions, and the `content_sha256`). Ask the owner to confirm each story group is one
 story: from #360's prompt on, the draft writes a group as one story, so a wrong group is then a
 no-go. A `REFUSED:` line in the summary is a no-go: the funnel chart, methods footer and OG card
-cannot use the pack, so the owner relabels or rules the articles it names and the pack is rebuilt (a
-`human_ruled` refusal waits on #426); step 4's draft refuses such a pack too (#420, D080). Then ask with
+cannot use the pack, so the owner relabels or rules the window's articles in the statuses or classes
+it lists (it gives counts, not ids) and the pack is rebuilt (a `human_ruled` refusal waits on
+#426); step 4's draft refuses such a pack too (#420, D080). Then ask with
 AskUserQuestion: **go** (draft from this pack) or **no-go**. On
 no-go, stop; ask whether to delete the pack file or leave it.
 

@@ -1106,7 +1106,7 @@ class TestCli:
         assert "  V-a Adidas verdict\n    0.7800  V-b Adidas ruling" in text
 
     def test_the_summary_shows_the_skips_outside_judged_and_the_funnels_refusal(self):
-        # At the go/no-go, before a paid draft: a view-4 draft computes no footer (#420)
+        # At the go/no-go, before the draft step, which refuses the same pack before any call (#420)
         import build_digest_pack
 
         labeled = article(labels=[label(social=1)])
