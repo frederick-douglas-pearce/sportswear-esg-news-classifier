@@ -4595,6 +4595,10 @@ residual: skips outside the judged count (a reply with no verdict, a brand left 
 unattributed skip, or a judged skip with no sportswear `brand_judgments` row) fall in the
 remainder, and the pack does not separate them by reason.)*
 
+*(Amended 2026-12-27, #420: the residual is closed by D080. A 1.3 pack counts those skips by
+reason class, and `charts.funnel_values` refuses a pack holding a class the remainder sentence does
+not describe.)*
+
 ## D066: Digest Prompt v0.3.1 Is the Candidate; Prompting Stops at Rule Text (#360 PR2)
 
 **Date:** 2026-12-10. **Status:** accepted (owner, after reading the v0.3.0 drafts and the v0.3.1
@@ -5600,3 +5604,63 @@ built.
   and scrapes in `timeout --kill-after=60 <N>h`.
 - Anything older than the trend window, and a full-history backfill reading `masterfilelist.txt`
   whole, are out of scope.
+
+## D080: Pack Schema 1.3 Counts the Skips Outside the Judged Count by Reason, and the Funnel Refuses the Classes Its Caption Does Not Describe (#420)
+
+**Status:** Accepted (owner, 2026-12-27, at #420's plan gate: fork B; architect review
+2026-12-27, #420 issuecomment-8115412584, approve with changes)
+
+**Context.** The funnel caption calls the articles between its first two counts "not about the
+brands, could not be read, or repeated another article's headline" (D065, amended #386).
+`skipped` articles outside `esg_share.judged_articles` (no sportswear `brand_judgments` row, D052
+§2) fall in that remainder, and before this decision the pack did not say why they were skipped,
+so the caption could misdescribe them: a reply with no verdict, a brand left unjudged, an
+unattributed skip, or a skip judged sportswear with no row. `funnel.skipped` (judged / unjudged /
+unattributed, by stored reason) is a different measure and cannot answer it. The change is cheap
+only before #314 commits the first pack, which the committed-post checks then read for good.
+
+**Decision.**
+1. **Schema 1.3** adds `funnel.skips_outside_judged` (`pack.SCHEMA_1_3_FUNNEL_KEYS`): the window's
+   `skipped` articles outside `pack.sportswear_judged_ids` (the one helper the ESG share, the funnel
+   and the weekly chart's judged count share), counted by class, every class present. No earlier
+   field changes; `funnel.note` is unchanged. The window's funnel only: trend tables and the weekly
+   chart are out of scope (owner, 2026-12-23).
+2. **Classes, assigned by who judged the skip first** (`derive_label_source`), so each skip is in
+   exactly one: `HUMAN` → `human_ruled`; `LLM` or `PRE_CLASSIFIER` → `llm_judged_without_row`;
+   `UNATTRIBUTED` → `unattributed`; `UNJUDGED` by stored reason (`pack.UNJUDGED_SKIP_CLASSES`):
+   "Insufficient content" → `insufficient_content`, "No brands mentioned" → `no_brands_mentioned`,
+   "No ESG content found" and "No sportswear brand ESG content" → `no_verdict`, "Some brands not
+   judged; the rest not sportswear" → `brand_unjudged`. The unjudged map must cover
+   `UNJUDGED_SKIP_REASONS` exactly (checked at import); a reason with no class raises at build.
+   Class names are never renamed: a later schema adds classes.
+3. **Refusal, not naming.** `charts.funnel_values`, which the funnel chart, the view-4 methods
+   footer and the OG card read, refuses a 1.3 pack holding a nonzero class outside
+   `charts.FUNNEL_DESCRIBED_SKIPS` (`insufficient_content`: could not be read;
+   `no_brands_mentioned`: not about the brands), naming each class and count; a `human_ruled`
+   refusal names #426. On a 1.3 pack the section must hold exactly 1.3's classes
+   (`charts.SKIP_CLASSES_BY_SCHEMA`, pinned per schema so a later class never fails a committed 1.3
+   post) and add up to `by_status.skipped` less the judged skips. A pack before 1.3, which does not
+   split them, is refused when that difference is above 0 (rebuild it); a schema the funnel does
+   not know is refused. Naming the classes in the caption was rejected: it makes the reader-facing
+   caption and footer vary and puts pipeline terms in front of readers.
+4. **No prompt view sends it** (owner): views 1-3 drop the section (`changes.prompt_view`); view 4
+   sends no funnel. `changes.READABLE_SCHEMA_VERSIONS` and `VIEW_4_SCHEMA_VERSIONS` read 1.3.
+5. **Shown at the go/no-go.** `build_digest_pack.py`'s summary prints the section and any
+   `funnel_values` refusal, since a view-4 draft computes no footer and the refusal would
+   otherwise first appear at `render`, after the paid draft.
+   *(Amended 2026-12-27, #420, owner on the architect's scope ruling at code review round 1: the
+   summary line alone had nothing in the procedure acting on it. `draft_digest.py` now writes every
+   view's methods footer before any call, dry run and `--from-draft` included, and refuses (exit 1)
+   a pack whose footer cannot be written; for view 4 that is the footer `render` would write from
+   the same pack, which the raw draft does not hold. Views 1-3's footer does not call
+   `charts.funnel_values` (it reads only `funnel.collected`), so they gain no funnel refusal. The
+   `sustainability-review` skill's step 3 treats a `REFUSED:` summary line as a no-go.)*
+
+**Consequences.** A pack whose window holds an undescribed skip is refused until the article is
+relabeled or ruled and the pack rebuilt. `fix_label.py update --manual` writes no `brand_judgments`
+row, so a labeled article ruled `skipped` keeps its sportswear row and stays judged; only a ruling
+that makes an article with no sportswear row a sportswear skip yields `human_ruled`. Counting a
+human sportswear ruling as judged is a D052 §2 amendment across the window, trend, weekly and
+per-brand shares (#426); writing a `brand_judgments` row from `fix_label` was rejected (that table is
+the LLM reply's per-brand record, D038, and a relabel would erase a human row). Drafts built before
+1.3 must be rebuilt.

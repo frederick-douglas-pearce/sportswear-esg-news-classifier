@@ -129,6 +129,17 @@ class TestView4:
         with pytest.raises(DigestInputError, match="disagrees with itself"):
             prompt_view_v4(v4_pack(brand_items=items), DAYS)
 
+    def test_a_1_3_pack_sends_view_4_what_its_1_2_pack_sends(self):
+        # View 4 sends no funnel, so 1.3's section never reaches it (#420, D080)
+        pack = v4_pack(version="1.3")
+        pack["funnel"]["skips_outside_judged"] = {"no_verdict": 1}
+        assert prompt_view_v4(rehash(pack), DAYS) == prompt_view_v4(v4_pack(), DAYS)
+
+    def test_views_1_to_3_drop_the_1_3_funnel_section(self):
+        pack = v4_pack(version="1.3")
+        pack["funnel"]["skips_outside_judged"] = {"no_verdict": 1}
+        assert prompt_view(pack, DAYS)["funnel"] == prompt_view(v4_pack(), DAYS)["funnel"]
+
     def test_views_1_to_3_drop_the_1_2_article_fields(self):
         for article in prompt_view(v4_pack(), DAYS)["articles"]:
             assert "description" not in article and "lede" not in article
@@ -781,6 +792,65 @@ class TestDraftScript:
         # The working copy's quote and charts are clean; only empty chart pairs, which a draft may hold
         assert digest_issue.main(["check", "--draft", str(copy_path), "--write-input", str(target)]) == 0
         assert load_prompt("v0.3.1").system_template in target.read_text()
+
+    @staticmethod
+    def _refused_pack():
+        """A 1.3 pack the funnel refuses: one skip outside the judged count with no verdict (#420)."""
+        from src.digest.charts import SKIP_CLASSES_BY_SCHEMA
+
+        pack = v4_pack(version="1.3")
+        pack["funnel"]["by_status"]["skipped"] += 1
+        pack["funnel"]["collected"] += 1
+        pack["funnel"]["skips_outside_judged"] = {**dict.fromkeys(SKIP_CLASSES_BY_SCHEMA["1.3"], 0), "no_verdict": 1}
+        return rehash(pack)
+
+    def _draft_refused_pack(self, tmp_path, *extra, version=None):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+
+        pack_path = tmp_path / "pack.json"
+        pack_path.write_text(render_pack(self._refused_pack()), encoding="utf-8")
+        out = tmp_path / "draft.raw.md"
+        argv = ["--pack", str(pack_path), "--trend-days", str(DAYS), "--max-cost", "1", "-o", str(out), *extra]
+        if version:
+            argv += ["--version", version]
+        client = _client(_response(json.dumps(REPLY)))
+        code = draft_digest.main(argv, client_factory=lambda: client, now=NOW, credentials=lambda: True)
+        return code, out, client
+
+    @pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+    def test_a_pack_the_render_step_would_refuse_is_refused_before_the_call(self, tmp_path, capsys, extra):
+        # View 4 writes no footer into the raw draft, but render writes it from the same pack, so
+        # the draft refuses the pack first, dry run included, and pays for nothing (D080 §5, #420)
+        code, out, client = self._draft_refused_pack(tmp_path, *extra)
+        assert code == 1 and not out.exists()
+        client.messages.create.assert_not_called()
+        err = capsys.readouterr().err
+        assert err.startswith("Refused: ") and "holds 1 no_verdict:" in err
+
+    def test_a_regenerated_draft_on_a_pack_render_would_refuse_is_refused_before_the_call(
+        self, tmp_path, capsys, monkeypatch
+    ):
+        from tests.test_draft_digest import NOW, _client, _response, draft_digest
+
+        # A draft made before the gate existed: its first run is let through with the footer stubbed
+        with monkeypatch.context() as patched:
+            patched.setattr(draft_digest, "methods_footer", lambda *a: "")
+            code, out, _ = self._draft_refused_pack(tmp_path)
+        assert code == 0
+        capsys.readouterr()
+        again = _client(_response(json.dumps(REPLY)))
+        code = draft_digest.main(["--from-draft", str(out), "--max-cost", "1", "-o", str(tmp_path / "regen.raw.md")],
+                                 client_factory=lambda: again, now=NOW, credentials=lambda: True)
+        assert code == 1
+        again.messages.create.assert_not_called()
+        assert "holds 1 no_verdict:" in capsys.readouterr().err
+
+    def test_a_view_3_draft_on_the_same_pack_proceeds(self, tmp_path):
+        # Views 1-3's footer does not call charts.funnel_values (it reads only funnel.collected), so
+        # the gate adds no refusal to them
+        code, out, client = self._draft_refused_pack(tmp_path, version="v0.2.3")
+        assert code == 0 and out.exists()
+        client.messages.create.assert_called_once()
 
     def test_a_reply_not_of_the_schemas_shape_writes_nothing_and_prints_the_reply(self, tmp_path, capsys):
         code, out, captured = self._run(tmp_path, "Here is the digest: **Nike** ...", capsys)

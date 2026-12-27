@@ -22,17 +22,27 @@ import pytest
 from src.data_collection import models
 from src.data_collection.models import (
     MANUAL_SKIP_REASON,
+    SKIP_INCOMPLETE_JUDGMENT,
     SKIP_INSUFFICIENT_CONTENT,
+    SKIP_NO_BRANDS,
     SKIP_NO_ESG_CATEGORIES,
+    SKIP_NO_ESG_CONTENT,
+    SKIP_NO_SPORTSWEAR_BRAND,
+    UNJUDGED_SKIP_REASONS,
 )
-from src.data_collection.provenance import HUMAN_RULINGS
+from src.data_collection.provenance import HUMAN, HUMAN_RULINGS, LLM, PRE_CLASSIFIER, UNATTRIBUTED, UNJUDGED
+from src.digest import charts
 from src.digest.pack import (
     CONFLICTING,
     DEFAULT_TREND_DAYS,
     SCHEMA_1_1_KEYS,
     SCHEMA_1_1_TREND_KEYS,
     SCHEMA_1_2_ARTICLE_KEYS,
+    SCHEMA_1_3_FUNNEL_KEYS,
     SCHEMA_VERSION,
+    SKIPS_OUTSIDE_JUDGED_CLASSES,
+    UNJUDGED_SKIP_CLASSES,
+    _skip_class,
     DESCRIPTION_MAX_CHARS,
     LEDE_MAX_CHARS,
     capped_text,
@@ -183,6 +193,82 @@ class TestFunnel:
         broken = article(None)
         with pytest.raises(ValueError, match=broken.id):
             build([broken])
+
+
+class TestSkipsOutsideJudged:
+    """Schema 1.3's funnel.skips_outside_judged (#420, D080)."""
+
+    def test_each_skip_with_no_sportswear_row_is_classed_by_who_judged_it_then_its_reason(self):
+        ruled = next(i for i, status in HUMAN_RULINGS.items() if status == "skipped")
+        inside = article("skipped", reason=SKIP_NO_ESG_CONTENT)  # a sportswear row: judged, not here
+        not_sportswear = article("skipped", reason=SKIP_INCOMPLETE_JUDGMENT)  # its only row is not sportswear
+        rows = [
+            article("skipped", reason=SKIP_INSUFFICIENT_CONTENT),
+            article("skipped", reason=SKIP_NO_BRANDS),
+            article("skipped", reason=SKIP_NO_ESG_CONTENT),
+            article("skipped", reason=SKIP_NO_SPORTSWEAR_BRAND),
+            not_sportswear,
+            article("skipped", reason=MANUAL_SKIP_REASON),
+            # A human ruling wins over an unjudged stored reason: who judged it comes first
+            article("skipped", reason=SKIP_INSUFFICIENT_CONTENT, id=ruled),
+            article("skipped", reason=SKIP_NO_ESG_CATEGORIES),
+            article("skipped", reason="Some old free-text reason"),
+            article("skipped", reason=None),
+            inside,
+            article("labeled", labels=[label(social=1)]),  # not a skip
+            article("false_positive"),
+        ]
+        judgments = [judged(inside), judged(not_sportswear, content_type="other_entity")]
+        pack = build(rows, judgments)
+        assert pack["funnel"]["skips_outside_judged"] == {
+            "insufficient_content": 1,
+            "no_brands_mentioned": 1,
+            "no_verdict": 2,
+            "brand_unjudged": 1,
+            "human_ruled": 2,
+            "llm_judged_without_row": 1,
+            "unattributed": 2,
+        }
+        # The classes add up to the skips the ESG share's denominator leaves out
+        share = pack["esg_share"]
+        outside = pack["funnel"]["by_status"]["skipped"] - (
+            share["judged_articles"] - share["labeled_judged_articles"]
+        )
+        assert sum(pack["funnel"]["skips_outside_judged"].values()) == outside == 10
+
+    def test_every_class_is_present_when_none_is_held(self):
+        pack = build([article("labeled", labels=[label(social=1)]), article("unlabelable")])
+        assert pack["funnel"]["skips_outside_judged"] == dict.fromkeys(SKIPS_OUTSIDE_JUDGED_CLASSES, 0)
+
+    def test_only_the_window_is_classed(self):
+        # The funnel is the window's; a trend-only skip is in no class (trend tables are out of
+        # #420's scope)
+        pack = build([article("skipped", day=1, reason=SKIP_NO_ESG_CONTENT)], start=date(2001, 3, 2))
+        assert sum(pack["funnel"]["skips_outside_judged"].values()) == 0
+
+    def test_the_unjudged_classes_cover_every_unjudged_reason_exactly(self):
+        # A later unjudged reason must be given a class, never fall into another one
+        assert set(UNJUDGED_SKIP_CLASSES) == set(UNJUDGED_SKIP_REASONS)
+
+    @pytest.mark.parametrize("source, expected", [
+        (HUMAN, "human_ruled"),
+        # funnel() passes no FP action, so it sees PRE_CLASSIFIER; LLM is the same class for a
+        # caller that passes one (derive_label_source's llm_era)
+        (LLM, "llm_judged_without_row"),
+        (PRE_CLASSIFIER, "llm_judged_without_row"),
+        (UNATTRIBUTED, "unattributed"),
+    ])
+    def test_a_judged_or_unattributed_skip_is_classed_by_its_source_alone(self, source, expected):
+        # The stored reason does not decide these classes, even an unjudged one
+        assert _skip_class(source, SKIP_INSUFFICIENT_CONTENT, "a-skip") == expected
+
+    def test_an_unjudged_reason_with_no_class_is_refused_by_id(self):
+        with pytest.raises(ValueError, match="a-skip"):
+            _skip_class(UNJUDGED, "A reason no class has", "a-skip")
+
+    def test_the_classes_are_the_ones_the_funnel_check_pins_for_1_3(self):
+        assert SCHEMA_VERSION == "1.3"
+        assert set(SKIPS_OUTSIDE_JUDGED_CLASSES) == charts.SKIP_CLASSES_BY_SCHEMA["1.3"]
 
 
 class TestWindowBounds:
@@ -788,8 +874,9 @@ class TestSchema:
         # D052 §5: no build time or builder commit in the hashed body. Adding a key is a schema
         # change, made here on purpose and with SCHEMA_VERSION in mind.
         pack = build([article(labels=[label(social=1)])], trend_days=(90, 60))
-        assert pack["schema_version"] == SCHEMA_VERSION == "1.2"
-        # 1.1 and 1.2 add keys and change no earlier one (D063, D065): the 1.0 sets below are frozen
+        assert pack["schema_version"] == SCHEMA_VERSION == "1.3"
+        # 1.1, 1.2 and 1.3 add keys and change no earlier one (D063, D065, D080): the 1.0 sets
+        # below are frozen
         assert set(pack) - set(SCHEMA_1_1_KEYS) == {
             "schema_version", "window", "funnel", "esg_share", "dedup", "articles", "tallies",
             "label_duplicates", "positive_items", "trends", "provenance",
@@ -828,6 +915,11 @@ class TestSchema:
             "id", "title", "source", "url", "published_at", "brands",
         }
         assert set(SCHEMA_1_2_ARTICLE_KEYS) == {"description", "lede"} <= set(pack["articles"][0])
+        assert set(pack["funnel"]) - set(SCHEMA_1_3_FUNNEL_KEYS) == {
+            "collected", "by_status", "skipped", "null_published_at_outside_every_window", "note",
+        }
+        assert set(SCHEMA_1_3_FUNNEL_KEYS) == {"skips_outside_judged"} <= set(pack["funnel"])
+        assert set(pack["funnel"]["skips_outside_judged"]) == set(SKIPS_OUTSIDE_JUDGED_CLASSES)
 
 
 class TestArticleText:
@@ -1024,6 +1116,21 @@ class TestCli:
         text = build_digest_pack.summary(pack)
         assert "Story groups (similarity >= 0.7, no label guard): 1" in text
         assert "  V-a Adidas verdict\n    0.7800  V-b Adidas ruling" in text
+
+    def test_the_summary_shows_the_skips_outside_judged_and_the_funnels_refusal(self):
+        # At the go/no-go, before the draft step, which refuses the same pack before any call (#420)
+        import build_digest_pack
+
+        labeled = article(labels=[label(social=1)])
+        readable = build([labeled, article("skipped", reason=SKIP_INSUFFICIENT_CONTENT)], [judged(labeled)])
+        text = build_digest_pack.summary(readable)
+        assert "  skipped with no sportswear judgment row (by class): insufficient_content 1, no_brands_mentioned 0," in text
+        assert "REFUSED" not in text
+        refused = build([labeled, article("skipped", reason=SKIP_NO_ESG_CONTENT)], [judged(labeled)])
+        text = build_digest_pack.summary(refused)
+        assert "no_verdict 1" in text
+        assert "REFUSED: the funnel chart, methods footer and OG card cannot use this pack:" in text
+        assert "holds 1 no_verdict:" in text
 
     def test_the_default_output_is_a_draft(self, monkeypatch, tmp_path, capsys):
         import build_digest_pack

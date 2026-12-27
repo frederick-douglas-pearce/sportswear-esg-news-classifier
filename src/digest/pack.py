@@ -22,6 +22,13 @@ Schema 1.2 (#360, D065) adds each window article's feed ``description`` and ``le
 its scraped text without a cookie notice), each capped (``DESCRIPTION_MAX_CHARS``,
 ``LEDE_MAX_CHARS``) and ``None`` when absent, so the digest prompt can say what a story is about.
 
+Schema 1.3 (#420, D080) adds ``funnel.skips_outside_judged``: the window's ``skipped`` articles with
+no sportswear ``brand_judgments`` row (outside ``esg_share.judged_articles``), counted by reason
+class (``SKIPS_OUTSIDE_JUDGED_CLASSES``), every class present. A class is assigned from who judged
+the skip (``derive_label_source``) first, then, for an unjudged skip, from its stored reason, so
+every such skip is in exactly one class. The funnel caption's remainder sentence describes two of
+them, and ``charts.funnel_values`` refuses a pack holding any other. No prompt view sends it.
+
 Counting unit (D052): categories and sentiments come from the ``brand_labels`` columns of
 ``labeled`` articles only. Every tally counts distinct ``(article, brand, category)`` tuples,
 brands matched by ``normalize_brand`` and shown under their ``BRANDS`` name. An article has no
@@ -44,6 +51,14 @@ import numpy as np
 
 from src.data_collection.brand_match import without_consent_notice
 from src.data_collection.config import BRANDS
+from src.data_collection.models import (
+    SKIP_INCOMPLETE_JUDGMENT,
+    SKIP_INSUFFICIENT_CONTENT,
+    SKIP_NO_BRANDS,
+    SKIP_NO_ESG_CONTENT,
+    SKIP_NO_SPORTSWEAR_BRAND,
+    UNJUDGED_SKIP_REASONS,
+)
 from src.data_collection.provenance import (
     HUMAN,
     LLM,
@@ -59,11 +74,44 @@ from src.scorecard.dedup import EMBEDDING_TEXT_RULE, deduplicate_articles, embed
 
 # A pack whose schema differs from the reader's must be refused or handled knowingly (#312).
 # 1.1 added the keys below and changed no 1.0 field (#358, D063); 1.2 added two fields to each
-# window article and changed no earlier field (#360, D065).
-SCHEMA_VERSION = "1.2"
+# window article and changed no earlier field (#360, D065); 1.3 added one funnel section and changed
+# no earlier field (#420, D080).
+SCHEMA_VERSION = "1.3"
 SCHEMA_1_1_KEYS = ("story_groups",)  # top level
 SCHEMA_1_1_TREND_KEYS = ("brand_items", "weekly")  # in each trends[<days>] table
 SCHEMA_1_2_ARTICLE_KEYS = ("description", "lede")  # in each articles[] entry
+SCHEMA_1_3_FUNNEL_KEYS = ("skips_outside_judged",)  # in funnel
+
+# funnel.skips_outside_judged's classes (#420, D080). A published pack's class names are read by the
+# committed-post checks for good, so never rename one; a later schema adds classes, it does not
+# change these. Judged skips with no sportswear row, by who judged them:
+SKIP_CLASS_HUMAN_RULED = "human_ruled"  # a human ruling (derive_label_source -> HUMAN)
+SKIP_CLASS_LLM_JUDGED_WITHOUT_ROW = "llm_judged_without_row"  # LLM-judged before D038, or no sportswear row
+SKIP_CLASS_UNATTRIBUTED = "unattributed"  # a stored reason no writer is known for
+# Unjudged skips, by stored reason
+SKIP_CLASS_INSUFFICIENT_CONTENT = "insufficient_content"
+SKIP_CLASS_NO_BRANDS_MENTIONED = "no_brands_mentioned"
+SKIP_CLASS_NO_VERDICT = "no_verdict"
+SKIP_CLASS_BRAND_UNJUDGED = "brand_unjudged"
+UNJUDGED_SKIP_CLASSES = {
+    SKIP_INSUFFICIENT_CONTENT: SKIP_CLASS_INSUFFICIENT_CONTENT,
+    SKIP_NO_BRANDS: SKIP_CLASS_NO_BRANDS_MENTIONED,
+    SKIP_NO_ESG_CONTENT: SKIP_CLASS_NO_VERDICT,
+    SKIP_NO_SPORTSWEAR_BRAND: SKIP_CLASS_NO_VERDICT,
+    SKIP_INCOMPLETE_JUDGMENT: SKIP_CLASS_BRAND_UNJUDGED,
+}
+# A new unjudged reason must be given a class here, never fall into another one
+if set(UNJUDGED_SKIP_CLASSES) != set(UNJUDGED_SKIP_REASONS):
+    raise ImportError("src.digest.pack.UNJUDGED_SKIP_CLASSES does not cover UNJUDGED_SKIP_REASONS exactly")
+SKIPS_OUTSIDE_JUDGED_CLASSES = (
+    SKIP_CLASS_INSUFFICIENT_CONTENT,
+    SKIP_CLASS_NO_BRANDS_MENTIONED,
+    SKIP_CLASS_NO_VERDICT,
+    SKIP_CLASS_BRAND_UNJUDGED,
+    SKIP_CLASS_HUMAN_RULED,
+    SKIP_CLASS_LLM_JUDGED_WITHOUT_ROW,
+    SKIP_CLASS_UNATTRIBUTED,
+)
 
 # The most third-party text a 1.2 pack holds per article beyond its title and excerpts (D065): the
 # feed description and the scraped text's opening, each cut at a paragraph, sentence or word
@@ -330,10 +378,33 @@ def in_range(article: ArticleRecord, start: date, end: date) -> bool:
     return day_start_utc(start) <= article.published_at < day_start_utc(end + timedelta(days=1))
 
 
-def funnel(articles: Sequence[ArticleRecord], null_published_at: int) -> dict[str, Any]:
-    """Collected articles by status; ``skipped`` split by who judged it (``derive_label_source``)."""
+def sportswear_judged_ids(judgments: Iterable[JudgmentRecord]) -> set[str]:
+    """Articles with a sportswear ``brand_judgments`` row: the ESG share's judged rule (D052 §2),
+    which the funnel's outside-judged skips are the complement of."""
+    return {j.article_id for j in judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES}
+
+
+def _skip_class(source: str, labeling_error: str | None, article_id: str) -> str:
+    """The ``skips_outside_judged`` class of a skip with no sportswear judgment row (#420)."""
+    if source == HUMAN:
+        return SKIP_CLASS_HUMAN_RULED
+    if source in (LLM, PRE_CLASSIFIER):
+        return SKIP_CLASS_LLM_JUDGED_WITHOUT_ROW
+    if source == UNATTRIBUTED:
+        return SKIP_CLASS_UNATTRIBUTED
+    if source == UNJUDGED and labeling_error in UNJUDGED_SKIP_CLASSES:
+        return UNJUDGED_SKIP_CLASSES[labeling_error]
+    raise ValueError(f"No skips_outside_judged class for skip {article_id} ({source!r}, {labeling_error!r})")
+
+
+def funnel(
+    articles: Sequence[ArticleRecord], null_published_at: int, judged_ids: set[str]
+) -> dict[str, Any]:
+    """Collected articles by status; ``skipped`` split by who judged it (``derive_label_source``);
+    the skips outside ``judged_ids`` (``sportswear_judged_ids``) by class (schema 1.3, #420)."""
     by_status: dict[str, int] = defaultdict(int)
     skipped = {"judged": 0, "unjudged": 0, "unattributed": 0}
+    outside = dict.fromkeys(SKIPS_OUTSIDE_JUDGED_CLASSES, 0)
     verified = human_verified_ids((a.id, a.labeling_status) for a in articles)
     for article in articles:
         if article.labeling_status is None:
@@ -356,10 +427,13 @@ def funnel(articles: Sequence[ArticleRecord], null_published_at: int) -> dict[st
             skipped["unattributed"] += 1
         else:
             raise ValueError(f"Unexpected label source {source!r} for skip {article.id}")
+        if article.id not in judged_ids:
+            outside[_skip_class(source, article.labeling_error, article.id)] += 1
     return {
         "collected": len(articles),
         "by_status": dict(by_status),
         "skipped": skipped,
+        "skips_outside_judged": outside,
         "null_published_at_outside_every_window": null_published_at,
         "note": (
             "Collected = articles published in the window, every status. 'judged' skips are judged "
@@ -375,9 +449,7 @@ def _share(numerator: int, denominator: int) -> float | None:
 
 def esg_share(articles: Sequence[ArticleRecord], judgments: Sequence[JudgmentRecord]) -> dict[str, Any]:
     """Industry-wide ESG share over judged articles (D052 §2), before dedup."""
-    judged = {
-        j.article_id for j in judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES
-    }
+    judged = sportswear_judged_ids(judgments)
     any_judgment = {j.article_id for j in judgments}
     denominator = [
         a for a in articles if a.labeling_status in ("labeled", "skipped") and a.id in judged
@@ -893,9 +965,7 @@ def build_pack(
         trend_judgments = [j for j in inputs.judgments if j.article_id in ids]
         trend_labeled = [a for a in in_trend if a.labeling_status == "labeled"]
         trend_kept[days], trend_dedup = _restrict(one_pass, start, params.end, params, embedding_model)
-        sportswear_ids = {
-            j.article_id for j in trend_judgments if j.content_type in SPORTSWEAR_CONTENT_TYPES
-        }
+        sportswear_ids = sportswear_judged_ids(trend_judgments)
         shares, below = esg_share_by_brand(in_trend, trend_judgments, params.min_n)
         trends[str(days)] = {
             "start": start.isoformat(),
@@ -925,7 +995,7 @@ def build_pack(
             "end": params.end.isoformat(),
             "days": params.window_days,
         },
-        "funnel": funnel(window, inputs.null_published_at),
+        "funnel": funnel(window, inputs.null_published_at, sportswear_judged_ids(window_judgments)),
         "esg_share": esg_share(window, window_judgments),
         "dedup": dedup,
         "articles": [

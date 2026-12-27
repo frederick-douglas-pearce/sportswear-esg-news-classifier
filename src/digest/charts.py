@@ -48,7 +48,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.digest.changes import DigestInputError, check_pack, pack_min_n
-from src.digest.pack import BUCKETS, CONFLICTING
+from src.digest.pack import (
+    BUCKETS,
+    CONFLICTING,
+    SKIP_CLASS_HUMAN_RULED,
+    SKIP_CLASS_INSUFFICIENT_CONTENT,
+    SKIP_CLASS_NO_BRANDS_MENTIONED,
+)
 from src.digest.pack import CATEGORIES as PACK_CATEGORIES
 from src.digest.refs import alphabetical, section_at, sections
 from src.digest.refs import slug as _slug
@@ -101,6 +107,28 @@ FUNNEL_LABELS = ("Mentioned a tracked brand", "About the brands", "About ESG top
 # could not be read, or repeated another article's headline"), with the two inside the counts; a
 # pack holding any other status is refused (#386)
 FUNNEL_STATUSES = frozenset({"labeled", "skipped", "false_positive", "unlabelable", "deduplicated"})
+# funnel.skips_outside_judged's classes, by the pack schema that defines them (#420, D080): pinned
+# per version, so a later schema's classes never change what a committed 1.3 post is checked against
+SKIP_CLASSES_BY_SCHEMA = {
+    "1.3": frozenset({
+        "insufficient_content",
+        "no_brands_mentioned",
+        "no_verdict",
+        "brand_unjudged",
+        "human_ruled",
+        "llm_judged_without_row",
+        "unattributed",
+    }),
+}
+# Schemas with no skips_outside_judged: the outside-judged count is read from existing fields only
+SCHEMAS_WITHOUT_SKIP_CLASSES = frozenset({"1.0", "1.1", "1.2"})
+# The classes the remainder sentence describes: an article too short to read ("could not be read")
+# and one naming no brand ("not about the brands"); a pack holding any other class is refused
+FUNNEL_DESCRIBED_SKIPS = frozenset({SKIP_CLASS_INSUFFICIENT_CONTENT, SKIP_CLASS_NO_BRANDS_MENTIONED})
+if not all(FUNNEL_DESCRIBED_SKIPS <= classes for classes in SKIP_CLASSES_BY_SCHEMA.values()):
+    raise ImportError("src.digest.charts.FUNNEL_DESCRIBED_SKIPS is not in every SKIP_CLASSES_BY_SCHEMA set")
+# Counting a human sportswear ruling as judged (D052 §2) is #426
+HUMAN_RULED_FOLLOW_UP = "#426"
 TOO_FEW = "too few to call a trend"  # a category row with fewer items than the pack's min_n
 GLYPH_EM = 0.62  # a conservative average glyph width, in ems, for spacing labels in an unknown font
 LABEL_MARGIN = 4  # least space between two labels on one line
@@ -265,8 +293,12 @@ def funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int
 
     Refuses a pack the funnel caption would misstate (#386): counts out of order, an article in
     a labeling status the caption's remainder sentence does not describe (``FUNNEL_STATUSES``),
-    or a labeled article outside the third count. The chart, the view-4 methods footer and the
-    OG card all read the counts here, so they refuse together.
+    a labeled article outside the third count, or a skip outside the second count that the
+    sentence does not describe (#420): on a 1.3 pack, a ``funnel.skips_outside_judged`` class
+    outside ``FUNNEL_DESCRIBED_SKIPS`` (the section must hold exactly its schema's classes and
+    add up to the outside-judged skips); on an earlier pack, which does not split them, any such
+    skip. The chart, the view-4 methods footer and the OG card all read the counts here, so they
+    refuse together.
     """
     try:
         window = _dict(pack["window"], "window")
@@ -302,7 +334,50 @@ def funnel_values(pack: dict[str, Any]) -> tuple[date, date, tuple[int, int, int
             f"esg_share.labeled_judged_articles is {labeled}: the funnel caption would call the "
             "labeled articles without a sportswear judgment not about the brands"
         )
+    _refuse_undescribed_skips(pack, funnel, by_status.get("skipped", 0) - (judged - labeled))
     return start, end, values
+
+
+def _refuse_undescribed_skips(pack: dict[str, Any], funnel: dict[str, Any], outside: int) -> None:
+    """Refuse a skip outside ``esg_share.judged_articles`` the remainder sentence does not
+    describe; ``outside`` is ``by_status.skipped`` less the judged skips (#420, D080)."""
+    version = pack.get("schema_version")
+    if version in SCHEMAS_WITHOUT_SKIP_CLASSES:
+        # Below 0 only on a hand-made pack whose statuses do not cover the judged count
+        if outside > 0:
+            raise DigestInputError(
+                f"pack schema {version} holds {outside} skipped articles outside "
+                "esg_share.judged_articles and does not say why: the funnel caption could call "
+                "them not about the brands; rebuild the pack with build_digest_pack.py"
+            )
+        return
+    expected = SKIP_CLASSES_BY_SCHEMA.get(version)
+    if expected is None:
+        raise DigestInputError(f"the funnel does not read pack schema {version!r}")
+    section = _dict(funnel.get("skips_outside_judged"), "funnel.skips_outside_judged")
+    if set(section) != expected:
+        raise DigestInputError(
+            f"pack funnel.skips_outside_judged holds {sorted(section)}, not schema {version}'s "
+            f"classes {sorted(expected)}"
+        )
+    counts = {cls: _count(n, f"funnel.skips_outside_judged.{cls}") for cls, n in section.items()}
+    if sum(counts.values()) != outside:
+        raise DigestInputError(
+            f"pack funnel.skips_outside_judged adds up to {sum(counts.values())}, but "
+            f"funnel.by_status.skipped less the judged skips is {outside}"
+        )
+    undescribed = sorted(cls for cls, n in counts.items() if n and cls not in FUNNEL_DESCRIBED_SKIPS)
+    if undescribed:
+        listed = ", ".join(f"{counts[cls]} {cls}" for cls in undescribed)
+        follow_up = (
+            f"; counting a human ruling as judged is {HUMAN_RULED_FOLLOW_UP}"
+            if SKIP_CLASS_HUMAN_RULED in undescribed else ""
+        )
+        raise DigestInputError(
+            f"pack funnel.skips_outside_judged holds {listed}: the funnel caption would call them "
+            "not about the brands, unreadable or duplicates; relabel or rule them, and rebuild "
+            f"the pack{follow_up}"
+        )
 
 
 def funnel_caption(pack: dict[str, Any]) -> str:
@@ -313,12 +388,11 @@ def funnel_caption(pack: dict[str, Any]) -> str:
     # The third count is every labeled judged article, so it names every category, Digital
     # included (#386). The remainder can hold articles never judged (unlabelable, a title
     # duplicate) beside ones judged not about the brands, so it is not called a judgment.
-    # funnel_values refuses a status the sentence does not describe, and a labeled article
-    # outside the third count. The pack splits the remainder only by labeling status, and a
-    # status is not a cause (an unlabelable article failed to scrape or named none of its
-    # brands), so the sentence names the causes without counting them. Skips outside the judged
-    # count fall in the remainder, and the pack does not split them by reason; an accepted
-    # residual (D065, amended #386)
+    # funnel_values refuses a status the sentence does not describe, a labeled article outside
+    # the third count, and a skip outside the second count of a class the sentence does not
+    # describe (#420, D080). The pack splits the remainder by labeling status, and a status is
+    # not a cause (an unlabelable article failed to scrape or named none of its brands), so the
+    # sentence names the causes without counting them (D065, amended #386)
     other = collected - judged
     if other == 0:
         remainder = ""

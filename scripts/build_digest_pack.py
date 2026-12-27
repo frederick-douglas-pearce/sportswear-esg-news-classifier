@@ -27,6 +27,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.data_collection.config import settings  # noqa: E402
+from src.digest.changes import DigestInputError  # noqa: E402
+from src.digest.charts import funnel_values  # noqa: E402
 from src.digest.pack import (  # noqa: E402
     DEFAULT_MIN_N,
     DEFAULT_TOP_EVIDENCE,
@@ -106,8 +108,9 @@ def parse_args(argv: list[str] | None = None, now: datetime | None = None) -> ar
 
 
 def summary(pack: dict) -> str:
-    """The go/no-go summary --dry-run prints (and #313's skill will show): the funnel, thin
-    categories, story groups, below-min-n brands, prompt versions and duplicates."""
+    """The go/no-go summary --dry-run prints (and #313's skill will show): the funnel, with its
+    skips outside the judged count and any refusal of the funnel caption (#420), thin categories,
+    story groups, below-min-n brands, prompt versions and duplicates."""
     funnel = pack["funnel"]
     share = pack["esg_share"]
     lines = [
@@ -117,11 +120,20 @@ def summary(pack: dict) -> str:
         ),
         f"  skipped: judged {funnel['skipped']['judged']}, unjudged {funnel['skipped']['unjudged']}, "
         f"unattributed {funnel['skipped']['unattributed']}",
+        "  skipped with no sportswear judgment row (by class): " + ", ".join(
+            f"{cls} {n}" for cls, n in funnel["skips_outside_judged"].items()
+        ),
         f"Labeled after dedup: {pack['dedup']['after']} of {pack['dedup']['before']}",
         f"ESG share: {share['labeled_judged_articles']}/{share['judged_articles']} judged = {share['share']}"
         f" ({share['labeled_without_judgment']} labeled without a judgment,"
         f" {share['labeled_judged_not_sportswear']} labeled but judged not sportswear)",
     ]
+    try:
+        funnel_values(pack)
+    except DigestInputError as e:
+        # Shown here, at the go/no-go, so the owner sees it before step 4; draft_digest.py refuses
+        # the same pack before any call (its pre-call methods footer, #420, D080 §5 amended)
+        lines.append(f"REFUSED: the funnel chart, methods footer and OG card cannot use this pack: {e}")
     categories = pack["tallies"]["categories"]
     for category in ("environmental", "social", "governance", "digital_transformation"):
         n = categories.get(category, {}).get("n", 0)

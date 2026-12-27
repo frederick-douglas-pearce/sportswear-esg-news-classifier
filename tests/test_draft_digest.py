@@ -327,8 +327,10 @@ class TestCli:
         assert code == 1
         client.messages.create.assert_not_called()
 
-    def test_a_footer_failure_happens_before_the_paid_call(self, packs, tmp_path):
-        # A pack the footer cannot be written from fails before the call, so no reply is lost
+    @pytest.mark.parametrize("extra", [(), ("--dry-run",)])
+    def test_a_footer_failure_is_refused_before_the_paid_call(self, packs, tmp_path, capsys, extra):
+        # A pack the footer cannot be written from is refused before the call, so no reply is lost,
+        # and a dry run reports it (the footer is written in the pre-call checks, #420, D080 §5)
         from tests.test_digest_changes import rehash
 
         pack = json.loads(packs[1].read_text())
@@ -336,9 +338,10 @@ class TestCli:
         bad = tmp_path / "bad.json"
         bad.write_text(render_pack(rehash(pack)))
         client = _client()
-        with pytest.raises(KeyError):
-            run(["--pack", str(bad), "--max-cost", "1", "-o", str(tmp_path / "d.md")], client)
+        code, _ = run(["--pack", str(bad), "--max-cost", "1", "-o", str(tmp_path / "d.md"), *extra], client)
+        assert code == 1 and not (tmp_path / "d.md").exists()
         client.messages.create.assert_not_called()
+        assert "Refused: 'collected'" in capsys.readouterr().err
 
     def test_an_output_directory_that_cannot_be_made_is_refused_before_the_call(self, packs, tmp_path):
         blocker = tmp_path / "file"
