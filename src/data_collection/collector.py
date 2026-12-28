@@ -194,8 +194,8 @@ def save_articles(
     Each upsert runs in its own savepoint. One that violates a unique index (an id or a title
     stored meanwhile by another run, which `upsert_article`'s own checks cannot see) is rolled
     back to its savepoint and counted as the duplicate the index names, so the batch goes on (D076
-    amendment §3 and its #412 amendment). Any other exception, another integrity error (NOT NULL, CHECK, foreign key)
-    included, is rolled back to its savepoint too and goes to
+    amendment §3 and its #412 amendment). Any other exception, another integrity error (NOT NULL,
+    CHECK, foreign key) included, is rolled back to its savepoint too and goes to
     `on_error`, the rest still saved, or, with no handler, propagates, so the caller can roll the
     whole batch back (D076 §3). The caller adds the counts to its stats only once its session has
     committed (D075 §10).

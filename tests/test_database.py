@@ -167,12 +167,28 @@ def test_each_normalization_class_changes_its_second_form(name):
     assert stored_title(second) == stored_title(first)
 
 
-@pytest.mark.parametrize("name", list(TITLE_CLASSES))
+@pytest.mark.parametrize("name", NORMALIZATION_CLASSES)
 def test_the_in_run_key_is_the_same_for_both_forms_of_each_class(name):
     from src.data_collection.collector import normalize_title
 
     first, second = TITLE_CLASSES[name]
     assert normalize_title(first) == normalize_title(second) != ""
+
+
+IN_RUN_KEY_FORMS = [form for pair in TITLE_CLASSES.values() for form in pair] + [
+    "  Puma recycling plan  ",
+    "\uff2e\uff49\uff4b\uff45 recycling plan",  # fullwidth: stored_title keeps it, NFKC would not
+    "",
+    None,
+]
+
+
+@pytest.mark.parametrize("title", IN_RUN_KEY_FORMS)
+def test_the_in_run_key_is_the_stored_title_lowercased(title):
+    from src.data_collection.collector import normalize_title
+    from src.data_collection.text_normalize import stored_title
+
+    assert normalize_title(title) == (stored_title(title) or "").lower()
 
 
 @requires_postgres
@@ -199,6 +215,23 @@ class TestTitleCheckOnTheStoredValue:
             assert (article, status) == (None, "duplicate_title")
             assert session.query(Article).count() == 1
 
+    @pytest.mark.parametrize("name", list(TITLE_CLASSES))
+    def test_a_padded_second_form_of_a_title_stored_stripped_is_a_duplicate(self, test_db, name):
+        """The stored-value key alone must find it: the unstripped key keeps the padding."""
+        first, second = TITLE_CLASSES[name]
+        padded = f"  {second} "
+        with test_db.get_session() as session:
+            _, status = test_db.upsert_article(session, _title_article("first", first))
+            assert status == "new"
+            if name == "final_sigma":
+                server_lower = session.execute(text("SELECT lower(:t)"), {"t": padded.strip()}).scalar()
+                assert server_lower != padded.strip().lower()
+
+            article, status = test_db.upsert_article(session, _title_article("second", padded))
+
+            assert (article, status) == (None, "duplicate_title")
+            assert session.query(Article).count() == 1
+
     def test_a_padded_title_is_stored_stripped_and_its_unpadded_form_is_a_duplicate(self, test_db):
         with test_db.get_session() as session:
             article, status = test_db.upsert_article(session, _title_article("padded", "  Puma recycling plan  "))
@@ -208,25 +241,30 @@ class TestTitleCheckOnTheStoredValue:
 
             assert status == "duplicate_title"
 
-    @pytest.mark.parametrize("raw", [" Puma recycling plan ", " Nike donâ€™t stop "])
+    @pytest.mark.parametrize(
+        "raw", [" Puma recycling plan ", " Nike donâ€™t stop ", " Nike \u039f\u0394\u039f\u03a3 plan "]
+    )
     def test_a_padded_title_matching_a_padded_row_stored_before_412_is_a_duplicate(self, test_db, raw):
         from src.data_collection.text_normalize import normalize_text
 
         with test_db.get_session() as session:
             session.add(Article(article_id="legacy", title=normalize_text(raw), url="https://example.com/legacy", scrape_status="pending"))
             session.flush()
+            if "\u03a3" in raw:  # the unstripped key must be lowered in SQL, not in Python
+                assert session.execute(text("SELECT lower(:t)"), {"t": raw}).scalar() != raw.lower()
 
             _, status = test_db.upsert_article(session, _title_article("again", raw))
 
             assert status == "duplicate_title"
             assert session.query(Article).count() == 1
 
-    def test_a_second_whitespace_only_title_is_a_duplicate(self, test_db):
+    @pytest.mark.parametrize(("first", "second"), [("   ", " \t "), ("", ""), ("", "  ")])
+    def test_a_second_empty_or_whitespace_only_title_is_a_duplicate(self, test_db, first, second):
         with test_db.get_session() as session:
-            article, status = test_db.upsert_article(session, _title_article("blank1", "   "))
+            article, status = test_db.upsert_article(session, _title_article("blank1", first))
             assert (status, article.title) == ("new", "")
 
-            _, status = test_db.upsert_article(session, _title_article("blank2", " \t "))
+            _, status = test_db.upsert_article(session, _title_article("blank2", second))
 
             assert status == "duplicate_title"
 

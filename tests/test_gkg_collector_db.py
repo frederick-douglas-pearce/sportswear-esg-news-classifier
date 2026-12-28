@@ -646,7 +646,9 @@ def test_a_title_matching_a_stored_one_only_once_normalized_is_a_duplicate_not_a
     assert len(article_urls(database)) == 2
 
 
-def test_save_articles_keeps_the_rest_of_a_batch_after_a_conflict(database):
+def test_save_articles_counts_a_normalized_title_duplicate_and_keeps_the_rest(database):
+    # Since #412 the title check finds this one; the savepoint backstop against the real index is
+    # tests/test_database.py's test_a_title_the_check_cannot_see_is_counted_by_the_index_as_a_duplicate.
     from src.data_collection.collector import save_articles
     from src.data_collection.gkg_parser import parse_gkg_file
     from src.data_collection.text_normalize import normalize_text

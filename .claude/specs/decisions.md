@@ -5324,7 +5324,8 @@ sources, and to keep every hardening item in #411.
   raised file `failed` itself fails, the run raises.
   *Amended 2026-12-28 by #412 (architect review approved with changes by the owner):* the title
   check runs on the value stored. `text_normalize.stored_title` (`normalize_text`, then stripped)
-  is the one title-storage rule: `upsert_article` stores it and checks `lower(title)` in SQL
+  is the rule `upsert_article` stores titles by (`scripts/repair_text_encoding.py` still writes
+  `normalize_text` unstripped; #430): `upsert_article` stores it and checks `lower(title)` in SQL
   against `lower()` of it and of the normalized title before stripping, so the check covers every
   title the unique index would refuse. The second key keeps a padded title identical to a padded
   row stored before #412 a duplicate, and can go once stored titles are rewritten (#430). Titles
