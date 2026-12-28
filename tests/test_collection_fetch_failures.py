@@ -13,7 +13,7 @@ import httpx
 import pytest
 
 from scripts import collect_news
-from src.data_collection.api_client import NEWSDATA_LATEST_URL, NewsDataClient
+from src.data_collection.api_client import NEWSDATA_KEY_HEADER, NEWSDATA_LATEST_URL, NewsDataClient
 from src.data_collection.collector import CollectionStats, NewsCollector, error_message_for
 from src.data_collection.fetch_failures import FetchFailure, failure_for_request_error
 
@@ -170,7 +170,24 @@ class TestNewsDataRequest:
 
         (request,) = recorder.requests
         assert str(request.url).split("?")[0] == NEWSDATA_LATEST_URL
-        assert dict(request.url.params) == {"apikey": API_KEY, "q": "Nike OR Adidas", "language": "en"}
+        assert dict(request.url.params) == {"q": "Nike OR Adidas", "language": "en"}
+
+    @pytest.mark.parametrize(
+        "respond",
+        [lambda r, n: httpx.Response(200, json=ok_body([])), lambda r, n: httpx.Response(503)],
+        ids=["200", "retried-503"],
+    )
+    def test_the_key_is_in_the_header_and_in_no_url(self, respond):
+        """#402: NewsData's X-ACCESS-KEY header, on the retry too; no request URL holds it."""
+        client, recorder = make_client(respond)
+
+        client.search_news("Nike", category="business", page="p2")
+
+        assert recorder.requests
+        for request in recorder.requests:
+            assert request.headers[NEWSDATA_KEY_HEADER] == API_KEY
+            assert "apikey" not in request.url.params
+            assert API_KEY not in str(request.url)
 
     def test_spaces_in_the_query_are_encoded_as_percent_20(self):
         """As the newsdataapi SDK sent them (urlencode with quote); httpx's params= writes +."""
@@ -366,7 +383,7 @@ class TestRunOutcome:
 
 
 class TestApiKeyStaysOutOfLogs:
-    """The key travels in NewsData's query string, and httpx logs each request's URL at INFO.
+    """The key travels in a header (#402), and httpx logs each request's URL, not its headers.
 
     These run through collect_news.main(), so its setup_logging decides the httpx logger's level;
     the test sets no logger level of its own besides the root's.
@@ -390,6 +407,21 @@ class TestApiKeyStaysOutOfLogs:
         run_main(respond)
 
         assert "Collection complete" in caplog.text
+        assert API_KEY not in caplog.text
+
+    def test_a_client_outside_collect_news_logs_no_key_with_httpx_at_debug(self, caplog):
+        """#402: a caller without setup_logging (a notebook, an agent workflow) leaks no key.
+
+        MockTransport bypasses httpcore, whose DEBUG trace prints only the request's method; this
+        pins httpx's own INFO request line, which holds the full URL.
+        """
+        caplog.set_level(logging.DEBUG)
+        caplog.set_level(logging.DEBUG, logger="httpx")
+        client, _ = make_client(lambda r, n: httpx.Response(200, json=ok_body([NEWSDATA_ARTICLE])))
+
+        client.search_news("Nike OR Adidas")
+
+        assert "HTTP Request: GET" in caplog.text
         assert API_KEY not in caplog.text
 
 

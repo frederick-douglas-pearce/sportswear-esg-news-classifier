@@ -26,6 +26,12 @@ logger = logging.getLogger(__name__)
 # NewsData.io's latest-news endpoint, the one the newsdataapi SDK's news_api called
 NEWSDATA_LATEST_URL = "https://newsdata.io/api/1/latest"
 
+# NewsData's documented header for the API key, the method its docs recommend over the
+# `apikey` query parameter (newsdata.io/documentation/api-authentication). The key is sent here
+# and never in the URL, so httpx's request log, an exception's text and an error message that
+# quotes the URL cannot carry it (#402).
+NEWSDATA_KEY_HEADER = "X-ACCESS-KEY"
+
 NEWSDATA_TIMEOUT_SECONDS = 30.0
 
 # One retry, after this delay, for a fetch that failed in transport or with a 5xx; never for a
@@ -139,7 +145,7 @@ class NewsDataClient:
             An httpx request error, an unreadable or wrongly shaped body, and an item that fails
             to parse are classified or counted; any other exception propagates.
         """
-        params = {"apikey": self.api_key, "q": query, "language": language}
+        params = {"q": query, "language": language}
         if category is not None:
             params["category"] = category
         if page is not None:
@@ -169,18 +175,17 @@ class NewsDataClient:
     def _fetch(self, params: dict[str, str]) -> FetchResult:
         """One GET and its classification.
 
-        The API key travels in the query string, so nothing here logs the URL or an httpx
-        exception's text (which can carry the request), and nothing calls raise_for_status
-        (whose message holds the URL). httpx itself logs each request's URL at INFO on the
-        `httpx` logger; collect_news.setup_logging holds that logger at WARNING (moving the key
-        to a header is #402).
+        The API key travels in the X-ACCESS-KEY header, not the URL (#402), so httpx's INFO
+        request line, which logs the URL, does not carry it. httpx does not log request headers.
+        Nothing here logs an httpx exception's text or calls raise_for_status (whose message holds
+        the URL) all the same; _api_error still redacts a key NewsData echoes in an error body.
 
         The query is encoded as the newsdataapi SDK encoded it, a space as %20 (httpx's params=
         would write +).
         """
         url = f"{NEWSDATA_LATEST_URL}?{urlencode(params, quote_via=quote)}"
         try:
-            response = self.client.get(url)
+            response = self.client.get(url, headers={NEWSDATA_KEY_HEADER: self.api_key})
         except httpx.RequestError as e:
             return FetchResult(failure=failure_for_request_error(e), detail=type(e).__name__)
 
