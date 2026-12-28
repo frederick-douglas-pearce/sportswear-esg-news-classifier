@@ -132,6 +132,126 @@ class TestUpsertArticle:
             assert "Adidas" in article.brands_mentioned
 
 
+# Title dedup on the value stored (#412). Each case: (first form, stored first; second form, the
+# one the check before #412 missed). For the normalization classes the second is the form
+# `normalize_text` changes; for sigma both are the same title, which Python and PostgreSQL
+# lowercase differently.
+TITLE_CLASSES = {
+    "entity": ("Nike H&M recycling plan", "Nike H&amp;M recycling plan"),
+    "mojibake": ("Nike don’t stop the plan", "Nike donâ€™t stop the plan"),
+    "nfd_nfc": ("Puma café recycling", "Puma café recycling"),
+    "ligature": ("Adidas final recycling plan", "Adidas ﬁnal recycling plan"),
+    "c1_control": ("Nike… recycling plan", "Nike\x85 recycling plan"),
+    "final_sigma": ("Nike ΟΔΟΣ plan", "Nike ΟΔΟΣ plan"),
+}
+NORMALIZATION_CLASSES = ("entity", "mojibake", "nfd_nfc", "ligature", "c1_control")
+
+
+def _title_article(article_id: str, title: str) -> ArticleData:
+    return ArticleData(article_id=article_id, title=title, url=f"https://example.com/{article_id}")
+
+
+def _old_title_check(session, title: str):
+    """The title check before #412, kept here to show each case's second form is one it missed."""
+    from sqlalchemy import func
+
+    return session.query(Article).filter(func.lower(Article.title) == title.lower().strip()).first()
+
+
+@pytest.mark.parametrize("name", NORMALIZATION_CLASSES)
+def test_each_normalization_class_changes_its_second_form(name):
+    from src.data_collection.text_normalize import normalize_text, stored_title
+
+    first, second = TITLE_CLASSES[name]
+    assert normalize_text(second) != second
+    assert stored_title(second) == stored_title(first)
+
+
+@pytest.mark.parametrize("name", list(TITLE_CLASSES))
+def test_the_in_run_key_is_the_same_for_both_forms_of_each_class(name):
+    from src.data_collection.collector import normalize_title
+
+    first, second = TITLE_CLASSES[name]
+    assert normalize_title(first) == normalize_title(second) != ""
+
+
+@requires_postgres
+class TestTitleCheckOnTheStoredValue:
+    """The title check finds what the unique index on lower(title) would refuse (#412).
+
+    `upsert_article` is called with no savepoint, so a check that missed would raise the
+    index's IntegrityError here rather than return a status.
+    """
+
+    @pytest.mark.parametrize("name", list(TITLE_CLASSES))
+    def test_the_second_form_of_a_stored_title_is_a_duplicate(self, test_db, name):
+        first, second = TITLE_CLASSES[name]
+        with test_db.get_session() as session:
+            _, status = test_db.upsert_article(session, _title_article("first", first))
+            assert status == "new"
+            assert _old_title_check(session, second) is None  # the case is one the old check missed
+            if name == "final_sigma":
+                server_lower = session.execute(text("SELECT lower(:t)"), {"t": second}).scalar()
+                assert server_lower != second.lower()
+
+            article, status = test_db.upsert_article(session, _title_article("second", second))
+
+            assert (article, status) == (None, "duplicate_title")
+            assert session.query(Article).count() == 1
+
+    def test_a_padded_title_is_stored_stripped_and_its_unpadded_form_is_a_duplicate(self, test_db):
+        with test_db.get_session() as session:
+            article, status = test_db.upsert_article(session, _title_article("padded", "  Puma recycling plan  "))
+            assert (status, article.title) == ("new", "Puma recycling plan")
+
+            _, status = test_db.upsert_article(session, _title_article("plain", "Puma recycling plan"))
+
+            assert status == "duplicate_title"
+
+    @pytest.mark.parametrize("raw", [" Puma recycling plan ", " Nike donâ€™t stop "])
+    def test_a_padded_title_matching_a_padded_row_stored_before_412_is_a_duplicate(self, test_db, raw):
+        from src.data_collection.text_normalize import normalize_text
+
+        with test_db.get_session() as session:
+            session.add(Article(article_id="legacy", title=normalize_text(raw), url="https://example.com/legacy", scrape_status="pending"))
+            session.flush()
+
+            _, status = test_db.upsert_article(session, _title_article("again", raw))
+
+            assert status == "duplicate_title"
+            assert session.query(Article).count() == 1
+
+    def test_a_second_whitespace_only_title_is_a_duplicate(self, test_db):
+        with test_db.get_session() as session:
+            article, status = test_db.upsert_article(session, _title_article("blank1", "   "))
+            assert (status, article.title) == ("new", "")
+
+            _, status = test_db.upsert_article(session, _title_article("blank2", " \t "))
+
+            assert status == "duplicate_title"
+
+    def test_a_title_the_check_cannot_see_is_counted_by_the_index_as_a_duplicate(self, test_db):
+        """The savepoint backstop for a title stored meanwhile, against the real index's name."""
+        from types import SimpleNamespace
+
+        from src.data_collection.collector import save_articles
+
+        def insert_without_checks(session, article_data):
+            session.add(Article(article_id=article_data.article_id, title=article_data.title, url=article_data.url, scrape_status="pending"))
+            session.flush()
+            return None, "new"
+
+        no_check = SimpleNamespace(upsert_article=insert_without_checks)
+        with test_db.get_session() as session:
+            session.add(Article(article_id="stored", title="Nike recycling plan", url="https://example.com/stored", scrape_status="pending"))
+            session.flush()
+
+            saved = save_articles(no_check, session, [_title_article("clash", "NIKE recycling plan"), _title_article("other", "Adidas plan")])
+
+            assert saved == {"new": 1, "duplicate_id": 0, "duplicate_title": 1}
+            assert {a.article_id for a in session.query(Article)} == {"stored", "other"}
+
+
 @requires_postgres
 class TestGetArticlesPendingScrape:
     """Tests for fetching articles pending scrape."""

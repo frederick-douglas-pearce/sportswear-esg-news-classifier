@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-28: The title check runs on the value stored (#412)
+
+- `Database.upsert_article` checked an incoming title before normalizing it and stripped it in the check but not in the INSERT, so a title differing from a stored one only by an HTML entity, mojibake, decomposed accents, a ligature, a C1 control, end whitespace, or a character Python and PostgreSQL lowercase differently (final sigma) passed the check and hit `ix_articles_title_lower` at insert. Since #411 that was counted as a duplicate by the savepoint; now the check finds it.
+- `text_normalize.stored_title` (`normalize_text`, then stripped) is the one title-storage rule. `upsert_article` stores it and compares `lower(title)` in SQL against `lower()` of it and of the normalized title before stripping, which keeps a padded title identical to a padded row stored earlier a duplicate. New titles are stored stripped; stored rows are not rewritten (#430). A second whitespace-only title is a duplicate.
+- `collector.normalize_title`, the in-run dedup key, is `stored_title` lowercased, so in-run and stored dedup read the same text. D076 amendment §3 carries a dated amendment.
+- Tests through `upsert_article` against PostgreSQL, one per class, each first showing the old check missed it; a padded row stored before the change; the savepoint backstop against the real index.
+
 ### 2026-12-28: NewsData's API key is sent in a header, not the URL (#402)
 
 - `NewsDataClient` sends the key in NewsData's documented `X-ACCESS-KEY` header (`api_client.NEWSDATA_KEY_HEADER`) and no longer as the `apikey` query parameter, so no request URL holds it: httpx's INFO request line, an exception's text and an error that quotes the URL cannot carry it, whatever the caller's logging setup. Previously the key stayed out of the logs only because `collect_news.py` held the `httpx` logger at WARNING (#387, D072).

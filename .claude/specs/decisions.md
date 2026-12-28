@@ -5322,6 +5322,20 @@ sources, and to keep every hardening item in #411.
   Each article is saved in its own savepoint; a unique violation counts as the duplicate it names,
   not a file failure, on the API sources too (the title check behind it is #412). If marking a
   raised file `failed` itself fails, the run raises.
+  *Amended 2026-12-28 by #412 (architect review approved with changes by the owner):* the title
+  check runs on the value stored. `text_normalize.stored_title` (`normalize_text`, then stripped)
+  is the one title-storage rule: `upsert_article` stores it and checks `lower(title)` in SQL
+  against `lower()` of it and of the normalized title before stripping, so the check covers every
+  title the unique index would refuse. The second key keeps a padded title identical to a padded
+  row stored before #412 a duplicate, and can go once stored titles are rewritten (#430). Titles
+  are stored stripped from #412's merge; stored rows are not rewritten. The check runs whenever
+  the stored value is not `None`, so a second whitespace-only title is a duplicate. The savepoint
+  stays as the backstop for a title another run stores meanwhile. `collector.normalize_title`, the
+  in-run key, is `stored_title` lowercased in Python. Residuals: Python's and PostgreSQL's
+  `lower()` can disagree, so a pair Python lowercases alike is dropped in-run though the database
+  would store both (they differ in case alone); agreement with the index assumes the `title`
+  column uses the database's default collation (the models set none); a new title matching a
+  stored row only once the stored side is normalized or stripped is still stored (#430).
 - **§4.** A file listed over `GKG_MAX_UNCOMPRESSED_BYTES` plus zip overhead is `refused` without
   being downloaded. Only a unique violation counts as a duplicate article; any other integrity
   error takes the ordinary error path. A download failure is `rate_limited`, `http_error` or

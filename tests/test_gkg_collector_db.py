@@ -629,6 +629,9 @@ def test_an_outage_longer_than_the_window_reports_the_skip_and_reads_from_the_ce
 
 
 def test_a_title_matching_a_stored_one_only_once_normalized_is_a_duplicate_not_a_file_failure(database):
+    # Since #412 the title check finds this one (it checks the value stored); the savepoint
+    # backstop against the real index is tests/test_database.py's
+    # test_a_title_the_check_cannot_see_is_counted_by_the_index_as_a_duplicate.
     from src.data_collection.text_normalize import normalize_text
 
     raw = "Nike donâ€™t stop the recycling plan"
