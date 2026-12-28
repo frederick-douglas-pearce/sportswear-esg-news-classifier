@@ -4,6 +4,12 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-28: NewsData's API key is sent in a header, not the URL (#402)
+
+- `NewsDataClient` sends the key in NewsData's documented `X-ACCESS-KEY` header (`api_client.NEWSDATA_KEY_HEADER`) and no longer as the `apikey` query parameter, so no request URL holds it: httpx's INFO request line, an exception's text and an error that quotes the URL cannot carry it, whatever the caller's logging setup. Previously the key stayed out of the logs only because `collect_news.py` held the `httpx` logger at WARNING (#387, D072).
+- Tests pin the header on every request (retries included), no `apikey` in any URL, and no key in the logs of a client built outside `collect_news.main()` with httpx at DEBUG; they fail against the previous client. A local probe over a real socket confirmed httpcore's DEBUG trace prints no header values.
+- If NewsData stopped reading the header, every call would get a 401 (`http_error`) and the run would exit 2. Rotating the key and removing it from old logs is #400.
+
 ### 2026-12-27: The digest pack counts the skips outside the judged count by reason, and the funnel refuses the ones its caption does not describe (#420, D080)
 
 - **Pack schema 1.3**: `funnel.skips_outside_judged` counts the window's `skipped` articles with no sportswear `brand_judgments` row (outside `esg_share.judged_articles`) by class, assigned by who judged the skip first (`human_ruled`, `llm_judged_without_row`, `unattributed`), then, for an unjudged skip, by its stored reason (`insufficient_content`, `no_brands_mentioned`, `no_verdict`, `brand_unjudged`). No earlier field changes. `pack.sportswear_judged_ids` is the one judged rule the ESG share, the funnel and the weekly chart read.
