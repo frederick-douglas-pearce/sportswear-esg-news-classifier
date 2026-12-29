@@ -44,30 +44,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from src.data_collection import provenance
 from src.data_collection.database import db, scrape_failure_reason
 from src.data_collection.models import SCRAPE_NO_BRAND_ERROR, Article, BrandLabel
+from src.data_collection.provenance import EVAL_CASES_GLOB, eval_case_ids  # noqa: F401 (re-exported)
 
-EVAL_CASES_GLOB = "prompts/labeling/eval_cases/*.json"
 TRIAGE_STATUS = "unlabelable"
 TRIAGE_SCRAPE_STATUS = "skipped"
-
-
-def eval_case_ids(root: Path = Path(__file__).parent.parent) -> set[str]:
-    """Every ``article_id`` in the eval case files."""
-    found: set[str] = set()
-
-    def walk(node):
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if key == "article_id" and isinstance(value, str):
-                    found.add(value)
-                else:
-                    walk(value)
-        elif isinstance(node, list):
-            for value in node:
-                walk(value)
-
-    for path in sorted(root.glob(EVAL_CASES_GLOB)):
-        walk(json.loads(path.read_text()))
-    return found
 
 
 def print_cohort(cohort: provenance.NoBrandCohort) -> None:

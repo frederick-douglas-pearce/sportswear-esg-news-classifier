@@ -34,10 +34,12 @@ So do the relabel strata a spot-check measured too often wrong to train on (``EX
 So do the articles a promotion gate scores (``FP_EVAL_HOLDOUTS``), which no export writes.
 """
 
+import json
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -672,6 +674,32 @@ FP_EVAL_HOLDOUTS: dict[str, str] = {
     "a2000abd-0d61-40b0-ad55-738ce57982e5": "#154 Puma gate",
     "15415d1f-3dec-4e8d-b3a7-57802acc8519": "#154 Puma gate",
 }
+
+
+# The labeling eval case files (D036); their articles' verdicts are the owner's, so a bulk move
+# leaves them out (#227) and #430's collision report marks them
+EVAL_CASES_GLOB = "prompts/labeling/eval_cases/*.json"
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def eval_case_ids(root: Path = _REPO_ROOT) -> set[str]:
+    """Every ``article_id`` in the eval case files."""
+    found: set[str] = set()
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "article_id" and isinstance(value, str):
+                    found.add(value)
+                else:
+                    walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    for path in sorted(root.glob(EVAL_CASES_GLOB)):
+        walk(json.loads(path.read_text()))
+    return found
 
 
 class UnknownFPActionError(ValueError):
