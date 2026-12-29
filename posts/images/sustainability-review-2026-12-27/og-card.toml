@@ -1,0 +1,33 @@
+# OG-card brief generated from digest pack e6f0b21605a00397e4e88ba5498baebec878a7dd948391e79b85ed694b83ab16 (91-day trend table) by scripts/digest_issue.py card (#343, #365).
+# Regenerate rather than edit: every count in the panels is a figure the post states or derives from one.
+
+[card]
+title = ["Sportswear Sustainability", "Review · Dec 27, 2026"]
+subhead = "ESG news on about 50 sportswear and outdoor brands, Dec 14 – Dec 27, 2026"
+series_mark = "Sportswear Sustainability Review"
+
+[[panel]]
+label = "This issue"
+sublabel = "14 days"
+mono = true
+rows = [
+  ["Mentioned a tracked brand", "1830"],
+  ["About the brands", "631"],
+  ["About ESG topics", "53"],
+  ["ESG, after removing duplicates", "21"],
+  ["", ""],
+  ["", ""],
+]
+
+[[panel]]
+label = "Brands in this issue"
+sublabel = "ESG items · one per article and topic"
+mono = true
+rows = [
+  ["Adidas", "2 ESG items"],
+  ["Anta", "1 ESG item"],
+  ["Lululemon", "5 ESG items"],
+  ["Nike", "10 ESG items"],
+  ["Puma", "2 ESG items"],
+  ["and 5 more brands", ""],
+]
