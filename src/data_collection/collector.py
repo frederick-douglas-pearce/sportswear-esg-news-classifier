@@ -14,16 +14,24 @@ from .config import BLOCKED_DOMAINS, settings
 from .database import Database, db
 from .fetch_failures import SourceRunMetrics, fetch_unit
 from .models import CollectionRun
+from .text_normalize import stored_title
 from .scraper import ArticleScraper
 
 logger = logging.getLogger(__name__)
 
 
 def normalize_title(title: str | None) -> str:
-    """Normalize title for deduplication comparison."""
-    if not title:
-        return ""
-    return title.lower().strip()
+    """The in-run title dedup key: the title as a row stores it (`stored_title`), lowercased (#412).
+
+    Built from the text `Database.upsert_article` checks, so in-run and stored dedup agree up to
+    lowercasing: Python's `lower()` and PostgreSQL's can disagree on a few characters (final sigma,
+    dotted capital I, the server's locale). A pair Python lowercases alike and PostgreSQL does not
+    differs in case alone and is dropped here; a pair PostgreSQL lowercases alike and Python does
+    not passes here and is found by the database check, which is authoritative. An empty key (no
+    title, or one empty or whitespace-only once normalized) is not deduplicated in-run
+    (`filter_articles` skips it); the database check refuses a second such title.
+    """
+    return (stored_title(title) or "").lower()
 
 
 def is_blocked_domain(url: str | None, source_url: str | None) -> bool:
@@ -186,10 +194,10 @@ def save_articles(
     """Upsert `articles` in `session`, which the caller commits; the counts by upsert status.
 
     Each upsert runs in its own savepoint. One that violates a unique index (an id or a title
-    stored meanwhile, or a title that matches a stored one only once normalized) is rolled back to
-    its savepoint and counted as the duplicate the index names, so the batch goes on (D076
-    amendment §3). Any other exception, another integrity error (NOT NULL, CHECK, foreign key)
-    included, is rolled back to its savepoint too and goes to
+    stored meanwhile by another run, which `upsert_article`'s own checks cannot see) is rolled
+    back to its savepoint and counted as the duplicate the index names, so the batch goes on (D076
+    amendment §3 and its #412 amendment). Any other exception, another integrity error (NOT NULL,
+    CHECK, foreign key) included, is rolled back to its savepoint too and goes to
     `on_error`, the rest still saved, or, with no handler, propagates, so the caller can roll the
     whole batch back (D076 §3). The caller adds the counts to its stats only once its session has
     committed (D075 §10).

@@ -73,3 +73,15 @@ def normalize_text(text: str | None) -> str | None:
     text = repair_mojibake(text)
     text = _ILLEGAL_CONTROL_RE.sub("", text)
     return text
+
+
+def stored_title(title: str | None) -> str | None:
+    """The title as an article row stores it: :func:`normalize_text`, then stripped (#412).
+
+    The rule ``Database.upsert_article`` stores titles by, and checks them against stored titles
+    on (``scripts/repair_text_encoding.py`` still writes ``normalize_text`` unstripped; #430).
+    ``collector.normalize_title``, the in-run dedup key, is built from it, so in-run and stored
+    dedup read the same text. Returns ``None`` for ``None``.
+    """
+    normalized = normalize_text(title)
+    return None if normalized is None else normalized.strip()

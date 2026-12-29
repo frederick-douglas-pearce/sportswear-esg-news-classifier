@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .api_client import ArticleData
 from .config import settings
 from .fetch_failures import RUN_MODES, SourceRunMetrics, fetch_unit
-from .text_normalize import normalize_text
+from .text_normalize import normalize_text, stored_title
 from .models import (
     Article,
     ArticleChunk,
@@ -86,18 +86,29 @@ class Database:
         Returns:
             Tuple of (Article object or None, status string)
             Status is one of: "new", "duplicate_id", "duplicate_title"
+
+        The title check runs on the value the row would store (`stored_title`: normalized, then
+        stripped) and compares `lower()` in SQL on both sides, the expression of the unique index
+        `ix_articles_title_lower`, so every title the index would refuse is found here first
+        (#412, D076 amendment §3). That holds while the `title` column uses the database's default
+        collation, which `lower(:value)` also takes; the models set none. The check also matches
+        the normalized title before stripping: rows stored before #412 kept their padding, and an
+        identical padded title must still be a duplicate of one. That second key can go once
+        stored titles are rewritten to `stored_title`. A title stored meanwhile by another run is
+        still refused by the index; `collector.save_articles` counts that as `duplicate_title`.
         """
         # Check for existing article by ID
         existing = session.query(Article).filter_by(article_id=article_data.article_id).first()
         if existing:
             return existing, "duplicate_id"
 
-        # Check for existing article by title (case-insensitive)
-        if article_data.title:
-            from sqlalchemy import func
+        # Check for existing article by title (case-insensitive, on the value stored)
+        normalized = normalize_text(article_data.title)
+        title = stored_title(article_data.title)
+        if title is not None:
             existing_title = (
                 session.query(Article)
-                .filter(func.lower(Article.title) == article_data.title.lower().strip())
+                .filter(func.lower(Article.title).in_([func.lower(title), func.lower(normalized)]))
                 .first()
             )
             if existing_title:
@@ -107,7 +118,7 @@ class Database:
             article_id=article_data.article_id,
             # Normalize API-sourced text so mojibake / control characters never
             # reach the database (defense alongside scrape-time normalization).
-            title=normalize_text(article_data.title),
+            title=title,
             description=normalize_text(article_data.description),
             url=article_data.url,
             image_url=article_data.image_url,
