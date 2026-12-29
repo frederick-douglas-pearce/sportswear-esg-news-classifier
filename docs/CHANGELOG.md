@@ -4,6 +4,13 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2026
 
+### 2026-12-28: A dry run reports what rewriting stored titles would change (#430 PR 1)
+
+- `scripts/rewrite_stored_titles.py --dry-run` reads one read-only snapshot and reports every row whose title differs from `stored_title(title)` (`padded`, `not_normalized`, or both; by source), and every collision group: rows sharing PostgreSQL's `lower()` of their rewritten titles, which `ix_articles_title_lower` would refuse, so duplicates the pre-#412 check missed. The candidate is computed in Python (`str.strip()` strips all Unicode whitespace, `btrim` spaces only) and lowered in PostgreSQL, the index's expression, so the rewrite meets no group the dry run did not predict.
+- Each group lists each row's id, source (read off `raw_response`: `gdelt_gkg`, `gdelt`, `newsdata`), `published_at`, labeling status and labels, how many rows are labeled and whether their labels agree (the scorecard dedup's label guard), whether it falls in the digest's window or trend window (default: 14 and 91 days ending the most recent Sunday on or before yesterday, UTC), and any `HUMAN_RULINGS`, `FP_EVAL_HOLDOUTS` or eval-case row. Exit 1 with any group. `--dry-run` is required: the rewrite is #430's second PR.
+- Logic in `src/data_collection/title_rewrite.py`; `eval_case_ids` moved from `scripts/triage_no_brand_content.py` to `provenance.py` (re-exported).
+- Run on 2026-12-28: 424 of 20,476 rows would change (406 padded, 18 not normalized: decomposed accents ftfy composes), and no collision group, so #430 does not block #314.
+
 ### 2026-12-28: The title check runs on the value stored (#412)
 
 - `Database.upsert_article` checked an incoming title before normalizing it and stripped it in the check but not in the INSERT, so a title differing from a stored one only by an HTML entity, mojibake, decomposed accents, a ligature or a C1 control, a padded title identical to a padded stored one, or a title PostgreSQL's `lower()` matches to a stored one and Python's does not (final sigma) passed the check and hit `ix_articles_title_lower` at insert. Since #411 the savepoint counted those as duplicates; now the check finds them.
