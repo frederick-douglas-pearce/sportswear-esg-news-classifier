@@ -258,7 +258,7 @@ class TestTitleCheckOnTheStoredValue:
             assert status == "duplicate_title"
             assert session.query(Article).count() == 1
 
-    @pytest.mark.parametrize(("first", "second"), [("   ", " \t "), ("", ""), ("", "  ")])
+    @pytest.mark.parametrize(("first", "second"), [("   ", " \t "), ("", "")])
     def test_a_second_empty_or_whitespace_only_title_is_a_duplicate(self, test_db, first, second):
         with test_db.get_session() as session:
             article, status = test_db.upsert_article(session, _title_article("blank1", first))

@@ -27,7 +27,9 @@ def normalize_title(title: str | None) -> str:
     lowercasing: Python's `lower()` and PostgreSQL's can disagree on a few characters (final sigma,
     dotted capital I, the server's locale). A pair Python lowercases alike and PostgreSQL does not
     differs in case alone and is dropped here; a pair PostgreSQL lowercases alike and Python does
-    not passes here and is found by the database check, which is authoritative.
+    not passes here and is found by the database check, which is authoritative. An empty key (no
+    title, or one empty or whitespace-only once normalized) is not deduplicated in-run
+    (`filter_articles` skips it); the database check refuses a second such title.
     """
     return (stored_title(title) or "").lower()
 
