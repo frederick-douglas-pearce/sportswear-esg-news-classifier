@@ -10,7 +10,7 @@ og_card_source: posts/images/sustainability-review-2026-12-27/og-card.png
 featured: false
 enable_math: false
 humanizer_pass: v3.0.0
-claims_verified: 2026-12-29
+claims_verified: 2026-12-30
 digest_prompt_version: v0.3.1
 digest_model: claude-sonnet-5-5
 digest_trend_days: 91
@@ -24,7 +24,7 @@ There was good news as well. Skechers and AdoptAClassroom.org gave an Anaheim sc
 
 On the environmental and digital side, Anta's workshop in Jinjiang now runs smart production lines,<sup class="digest-ref"><a href="#digest-ref-a5">8</a></sup> Arc'teryx's new pop-up in Niseko repairs clothing,<sup class="digest-ref"><a href="#digest-ref-a16">9</a></sup> and Under Armour is a founding partner of the Microfiber Action Alliance.<sup class="digest-ref"><a href="#digest-ref-a8">10</a></sup>
 
-A note on how this issue was made: Claude Code drafted the title and this note for me, and I chose and edited them. Some details in the brand sections come from the full linked articles rather than the data pack, and I checked those against the articles.
+A note on how this issue was made: Claude Code drafted the title and this note for me and made the edits I asked for in the brand sections, and I chose and edited all of them. Some details in the brand sections come from the full linked articles rather than the data pack, and I checked those against the articles.
 
 <!-- digest-chart: funnel -->
 <figure class="digest-figure" id="digest-chart-funnel">
