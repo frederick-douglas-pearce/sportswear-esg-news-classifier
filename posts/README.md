@@ -149,7 +149,8 @@ source; what it can do is make an omission visible before merge instead of after
 - `humanizer_pass` — the version of the [humanizer](https://github.com/blader/humanizer) pass run
   on the post, `vX.Y.Z`, or `none`.
 - `claims_verified` — the date every claim in the post was checked against its source (for a
-  digest, the issue's data pack), `YYYY-MM-DD`, or `none`.
+  digest, the issue's data pack, and the cited article for any detail the pack does not hold),
+  `YYYY-MM-DD`, or `none`.
 
 `none` records a step deliberately declined. It keeps the post green without claiming work that
 never happened, and it stays visible in the file. There is deliberately no `predates` value.
