@@ -1,6 +1,6 @@
 ---
 layout: post
-title: "Smart production lines, school donations, layoffs and a data breach"
+title: "Smart production lines, donations for kids, layoffs and a data breach"
 date: 2026-12-29 09:00:00-0800
 description: "ESG news on sportswear and outdoor brands from Dec 14 to Dec 27, 2026, by brand, with sources."
 categories: ["sportswear-sustainability-review"]
@@ -18,11 +18,13 @@ digest_pack_sha256: e6f0b21605a00397e4e88ba5498baebec878a7dd948391e79b85ed694b83
 digest_previous_pack_sha256: none
 ---
 
-This is the first issue of the Sportswear Sustainability Review, covering December 14 to 27. Much of the fortnight's ESG news was difficult: Nike's job cuts and the end of its deal with Kevin Durant, Lululemon founder Chip Wilson's remarks, Patagonia's customer data breach and Puma's profit warning. The brand sections below cover each of those.
+This is the first issue of the Sportswear Sustainability Review, covering December 14 to 27. Much of the coverage in those two weeks was difficult: Nike's job cuts and the end of its deal with Kevin Durant, Patagonia's customer data breach, and Lululemon founder Chip Wilson's November remarks. The brand sections below cover each of those.
 
-There was good news as well. Skechers and AdoptAClassroom.org gave an Anaheim school counselor $10,000.<sup class="digest-ref"><a href="#digest-ref-a9">1</a></sup> Nike donated gear to a Pensacola track club<sup class="digest-ref"><a href="#digest-ref-a15">2</a></sup>, helped give shoes and clothes to 300 kids in Memphis<sup class="digest-ref"><a href="#digest-ref-a20">3</a></sup> and brought girls flag football into its showcase The Opening.<sup class="digest-ref"><a href="#digest-ref-a2">4</a></sup> Its Nike Grind donation supported a room at a Dougy Center location in Beaverton, OR.<sup class="digest-ref"><a href="#digest-ref-a4">5</a></sup> Lululemon backed a Vancouver task force against retail theft,<sup class="digest-ref"><a href="#digest-ref-a11">6</a></sup> and it has given $4 million toward Kwantlen Polytechnic University's School of Design.<sup class="digest-ref"><a href="#digest-ref-a6">7</a></sup> Adidas and Central Michigan University are launching NIL Locker Rooms for student-athletes.<sup class="digest-ref"><a href="#digest-ref-a3">8</a></sup>
+There was good news as well. Skechers and AdoptAClassroom.org gave an Anaheim school counselor $10,000.<sup class="digest-ref"><a href="#digest-ref-a9">1</a></sup> Nike donated gear to a Pensacola track club<sup class="digest-ref"><a href="#digest-ref-a15">2</a></sup>, helped give shoes and clothes to 300 kids in Memphis<sup class="digest-ref"><a href="#digest-ref-a20">3</a></sup> and will bring girls flag football into its showcase The Opening in 2027.<sup class="digest-ref"><a href="#digest-ref-a2">4</a></sup> Its Nike Grind donation supported a room at a Dougy Center location in Beaverton, OR.<sup class="digest-ref"><a href="#digest-ref-a4">5</a></sup> Lululemon backed a Vancouver task force against retail theft.<sup class="digest-ref"><a href="#digest-ref-a11">6</a></sup> Adidas and Central Michigan University are launching NIL Locker Rooms for student-athletes.<sup class="digest-ref"><a href="#digest-ref-a3">7</a></sup>
 
-On the environmental and digital side, Anta's workshop in Jinjiang now runs smart production lines,<sup class="digest-ref"><a href="#digest-ref-a5">9</a></sup> Arc'teryx's new pop-up in Niseko repairs clothing,<sup class="digest-ref"><a href="#digest-ref-a16">10</a></sup> and Under Armour is a founding partner of the Microfiber Action Alliance.<sup class="digest-ref"><a href="#digest-ref-a8">11</a></sup>
+On the environmental and digital side, Anta's workshop in Jinjiang now runs smart production lines,<sup class="digest-ref"><a href="#digest-ref-a5">8</a></sup> Arc'teryx's new pop-up in Niseko repairs clothing,<sup class="digest-ref"><a href="#digest-ref-a16">9</a></sup> and Under Armour is a founding partner of the Microfiber Action Alliance.<sup class="digest-ref"><a href="#digest-ref-a8">10</a></sup>
+
+A note on how this issue was made: Claude Code drafted the title and this note for me, and I chose and edited them. Some details in the brand sections come from the full linked articles rather than the data pack, and I checked those against the articles.
 
 <!-- digest-chart: funnel -->
 <figure class="digest-figure" id="digest-chart-funnel">
@@ -41,9 +43,9 @@ On the environmental and digital side, Anta's workshop in Jinjiang now runs smar
 
 _Social · positive, Digital · neutral_
 
-Adidas appointed its chief information officer, Dan Barnicle, to its executive board for a three-year term starting Jan. 1, 2027. Supervisory board chairman Nassef Sawiris said “Technology, data, and artificial intelligence are important levers of Adidas’ competitiveness.”<sup class="digest-ref"><a href="#digest-ref-a1">12</a></sup>
+Adidas named Dan Barnicle, its chief information officer, to its executive board for a three-year term starting Jan. 1, 2027. Supervisory board chairman Nassef Sawiris said “Technology, data, and artificial intelligence are important levers of Adidas’ competitiveness.”<sup class="digest-ref"><a href="#digest-ref-a1">11</a></sup>
 
-Central Michigan University and Adidas announced that they are partnering with Athletic Solutions to launch the official Adidas NIL Locker Rooms. The partnership gives Central Michigan student-athletes more NIL earning opportunities and fans one place to buy officially licensed Adidas Chippewas gear.<sup class="digest-ref"><a href="#digest-ref-a3">8</a></sup>
+Central Michigan University and Adidas announced that they are partnering with Athletic Solutions to launch the official Adidas NIL Locker Rooms. The partnership gives Central Michigan student-athletes more NIL earning opportunities and fans one place to buy officially licensed Adidas Chippewas gear.<sup class="digest-ref"><a href="#digest-ref-a3">7</a></sup>
 
 <!-- digest-chart: brand:Adidas -->
 <figure class="digest-figure" id="digest-chart-brand-adidas">
@@ -56,7 +58,7 @@ Central Michigan University and Adidas announced that they are partnering with A
 
 _Digital · positive_
 
-Smart production lines are running efficiently in Anta Sports' manufacturing workshop in Jinjiang. There, digital systems now coordinate everything from scheduling orders to delivering finished products, and a large screen gives a real-time view of order progress, fabric stock and other key figures.<sup class="digest-ref"><a href="#digest-ref-a5">9</a></sup>
+Smart production lines are running efficiently in Anta Sports' manufacturing workshop in Jinjiang. There, digital systems now coordinate everything from scheduling orders to delivering finished products, and a large screen gives a real-time view of order progress, fabric stock and other key figures.<sup class="digest-ref"><a href="#digest-ref-a5">8</a></sup>
 
 <!-- digest-chart: brand:Anta -->
 <figure class="digest-figure" id="digest-chart-brand-anta">
@@ -69,7 +71,7 @@ Smart production lines are running efficiently in Anta Sports' manufacturing wor
 
 _Environmental · positive_
 
-Arc'teryx has opened the Snow Hub Niseko, a pop-up for the season in Niseko, Hokkaido. It brings together technical outerwear, gear testing on the mountain, clothing repairs and exclusive merchandise created together with Japanese artists and craftspeople.<sup class="digest-ref"><a href="#digest-ref-a16">10</a></sup>
+Arc'teryx has opened the Snow Hub Niseko, a pop-up for the season in Niseko, Hokkaido. It brings together technical outerwear, gear testing on the mountain, clothing repairs and exclusive merchandise created together with Japanese artists and craftspeople.<sup class="digest-ref"><a href="#digest-ref-a16">9</a></sup>
 
 <!-- digest-chart: brand:Arc'teryx -->
 <figure class="digest-figure" id="digest-chart-brand-arc-teryx">
@@ -82,7 +84,7 @@ Arc'teryx has opened the Snow Hub Niseko, a pop-up for the season in Niseko, Hok
 
 _Social · negative_
 
-Converse apologized after photos from two separate ad campaigns were criticized on social media for resembling Ku Klux Klan hoods and lynching imagery. The company said it understood why the image was deeply upsetting, that it had gotten it wrong, and that it had removed it from its channels.<sup class="digest-ref"><a href="#digest-ref-a12">13</a></sup>
+Earlier in 2026, Converse apologized after photos from two separate ad campaigns were criticized on social media for resembling Ku Klux Klan hoods and lynching imagery. The company said it understood why the imagery was deeply upsetting, that it had gotten it wrong, and that it had removed it from its channels.<sup class="digest-ref"><a href="#digest-ref-a12">12</a></sup>
 
 <!-- digest-chart: brand:Converse -->
 <figure class="digest-figure" id="digest-chart-brand-converse">
@@ -95,11 +97,11 @@ Converse apologized after photos from two separate ad campaigns were criticized 
 
 _Social · negative, Social · positive, Governance · negative, Governance · neutral_
 
-Comments by Lululemon founder Chip Wilson angered customers, some of whom called for a boycott of Lululemon stores. He reportedly made disparaging comments about women at a women's leadership event in Canada on Nov. 23. Lululemon distanced itself from what he said, pointing out that he has had no operational role since he left its board in 2015. With an 8.7 percent stake, he is still its largest individual non-institutional shareholder.<sup class="digest-ref"><a href="#digest-ref-a7">14</a></sup>
+Comments by Lululemon founder Chip Wilson angered customers, some of whom called for a boycott of Lululemon stores. He reportedly made disparaging comments about women at a women's leadership event in Canada on Nov. 23. Lululemon distanced itself from what he said, pointing out that he has had no operational role since he left its board in 2015. With an 8.7 percent stake, he is still its largest individual non-institutional shareholder.<sup class="digest-ref"><a href="#digest-ref-a7">13</a></sup>
 
-In Lululemon's latest third quarter, revenue was down 9 percent from a year earlier and operating profit fell 38 percent to US$266.2 million.<sup class="digest-ref"><a href="#digest-ref-a7">14</a></sup> A law firm reminded investors who bought Lululemon securities from March 18 through September 3, 2026, inclusive, of a January 4, 2027 lead plaintiff deadline in a class action that has already been filed. The lawsuit claims the company misled investors by failing to disclose that store traffic and demand for its products were deteriorating significantly.<sup class="digest-ref"><a href="#digest-ref-a21">15</a></sup>
+In Lululemon's latest third quarter, revenue was down 9 percent from a year earlier and operating profit fell 38 percent to US$266.2 million.<sup class="digest-ref"><a href="#digest-ref-a7">13</a></sup> A law firm reminded investors who bought Lululemon securities from March 18 through September 3, 2026, inclusive, of a January 4, 2027 lead plaintiff deadline in a class action that has already been filed. The lawsuit claims the company misled investors by failing to disclose that store traffic and demand for its products were deteriorating significantly.<sup class="digest-ref"><a href="#digest-ref-a21">14</a></sup>
 
-Lululemon has backed a Vancouver retail theft task force since it began, and said its work with law enforcement has been a success.<sup class="digest-ref"><a href="#digest-ref-a11">6</a></sup> It also added $4 million to the $8 million that Chip and Summer Wilson gave in 2012 so Kwantlen Polytechnic University could create the KPU School of Design.<sup class="digest-ref"><a href="#digest-ref-a6">7</a></sup>
+Lululemon has backed a Vancouver retail theft task force since it began, and said its work with law enforcement has been a success.<sup class="digest-ref"><a href="#digest-ref-a11">6</a></sup> Lululemon's $4 million, added to the $8 million Chip and Summer Wilson gave in 2012 toward creating Kwantlen Polytechnic University's School of Design, was recalled in a Dec. 16 piece on B.C. philanthropy.<sup class="digest-ref"><a href="#digest-ref-a6">15</a></sup>
 
 <!-- digest-chart: brand:Lululemon -->
 <figure class="digest-figure" id="digest-chart-brand-lululemon">
@@ -144,7 +146,7 @@ _Social · negative, Governance · neutral_
 
 Puma recently issued a profit warning. The company said licensing partner United Legwear, which makes some of its socks and underwear sold in the US and Canada, had not met its payment obligations, prompting a €30 million impairment to the €80 million to €130 million operating losses forecast only six weeks earlier.<sup class="digest-ref"><a href="#digest-ref-a19">21</a></sup> Puma said it was too early to put a figure on the impact of the lost United Legwear business on 2027 royalties.<sup class="digest-ref"><a href="#digest-ref-a19">21</a></sup>
 
-In January, Anta Sports agreed to buy 29 percent of Puma from Artemis, the Pinault family's investment vehicle.<sup class="digest-ref"><a href="#digest-ref-a19">21</a></sup>
+Late last year, Puma said it would cut 900 office jobs. In January, Anta Sports agreed to buy 29 percent of Puma from Artemis, the Pinault family's investment vehicle.<sup class="digest-ref"><a href="#digest-ref-a19">21</a></sup>
 
 <!-- digest-chart: brand:Puma -->
 <figure class="digest-figure" id="digest-chart-brand-puma">
@@ -170,7 +172,7 @@ Skechers and AdoptAClassroom.org presented an Anaheim elementary school counselo
 
 _Environmental · positive_
 
-Under Armour is a founding partner of the Microfiber Action Alliance, which The Nature Conservancy launched in October to tackle microfiber pollution, alongside Nike, Patagonia, Lululemon, Cotopaxi and REI.<sup class="digest-ref"><a href="#digest-ref-a8">11</a></sup>
+Under Armour is a founding partner of the Microfiber Action Alliance, which The Nature Conservancy launched in October to tackle microfiber pollution, alongside Nike, Patagonia, Lululemon, Cotopaxi and REI.<sup class="digest-ref"><a href="#digest-ref-a8">10</a></sup>
 
 <!-- digest-chart: brand:Under Armour -->
 <figure class="digest-figure" id="digest-chart-brand-under-armour">
@@ -189,7 +191,6 @@ Under Armour is a founding partner of the Microfiber Action Alliance, which The 
 <li id="digest-ref-a2" style="scroll-margin-top: 66px"><a href="https://www.webwire.com/ViewPressRel.asp?aId=365514">Nike Expands The Opening Elite Football Showcase to Girls Flag Athletes in 2027</a> · webwire.com · Dec 15</li>
 <li id="digest-ref-a4" style="scroll-margin-top: 66px"><a href="https://oregonbusiness.com/nike-grind-supports-big-energy-room-at-dougy-center-wests-malcolms-house/">Nike Grind Supports Big Energy Room at Dougy Center West&#x27;s Malcolm&#x27;s House – Oregon Business</a> · oregonbusiness.com · Dec 15</li>
 <li id="digest-ref-a11" style="scroll-margin-top: 66px"><a href="https://theprovince.com/news/how-vancouver-police-battle-retail-crime-task-force/">How Vancouver police wage war against retail theft</a> · theprovince.com · Dec 19</li>
-<li id="digest-ref-a6" style="scroll-margin-top: 66px"><a href="https://www.squamishchief.com/economy-law-politics/bc-charities-benefit-from-homegrown-corporate-philanthropy-13102165">BC head offices drive local philanthropy, charitable giving</a> · squamishchief.com · Dec 16</li>
 <li id="digest-ref-a3" style="scroll-margin-top: 66px"><a href="https://cedarnews.net/newstasks/1287846/central-michigan-university-partners-athletic-solutions-launch/">Central Michigan University Partners with Athletic Solutions to Launch Official adidas NIL Locker Rooms</a> · cedarnews.net · Dec 15</li>
 <li id="digest-ref-a5" style="scroll-margin-top: 66px"><a href="https://www.prnewswire.com/news-releases/xinhua-silk-road-quanzhou-strengthens-real-economy-while-driving-manufacturing-transformation-302968987.html">Xinhua Silk Road: Quanzhou strengthens real economy while driving manufacturing transformation</a> · prnewswire.com · Dec 16</li>
 <li id="digest-ref-a16" style="scroll-margin-top: 66px"><a href="https://www.t3.com/active/outerwear/arcteryx-snow-hub-niseko-japan-1226">Arc&#x27;teryx&#x27;s latest venture in Japan combines high-performance Gore-Tex jackets with traditional Japanese craftsmanship and even has its own limited-edition sake cup</a> · t3.com · Dec 22</li>
@@ -198,6 +199,7 @@ Under Armour is a founding partner of the Microfiber Action Alliance, which The 
 <li id="digest-ref-a12" style="scroll-margin-top: 66px"><a href="https://wwd.com/footwear-news/shoe-trends/2026-biggest-shoe-moments-1239503329/">The Biggest Shoe Moments in 2026</a> · wwd.com · Dec 20</li>
 <li id="digest-ref-a7" style="scroll-margin-top: 66px"><a href="https://www.businesstimes.com.sg/opinion-features/lululemon-founders-comments-risk-compounding-its-business-woes">Lululemon founder’s comments risk compounding its business woes</a> · The Business Times · Dec 16</li>
 <li id="digest-ref-a21" style="scroll-margin-top: 66px"><a href="http://www.gazettextra.com/news/nation_world/lulu-deadline-rosen-a-longstanding-firm-encourages-lululemon-athletica-inc-investors-with/article_2000a952-8393-545e-ac85-cfc7b9f7fe86.html">LULU DEADLINE: ROSEN, A LONGSTANDING FIRM, Encourages lululemon athletica inc. Investors with ...</a> · gazettextra.com · Dec 27</li>
+<li id="digest-ref-a6" style="scroll-margin-top: 66px"><a href="https://www.squamishchief.com/economy-law-politics/bc-charities-benefit-from-homegrown-corporate-philanthropy-13102165">BC head offices drive local philanthropy, charitable giving</a> · squamishchief.com · Dec 16</li>
 <li id="digest-ref-a17" style="scroll-margin-top: 66px"><a href="https://www.retaildive.com/news/nike-kevin-durant-end-partnership-lifetime-deal/886572/">Nike ends partnership with Kevin Durant, 3 years after signing lifetime deal</a> · retaildive.com · Dec 22</li>
 <li id="digest-ref-a18" style="scroll-margin-top: 66px"><a href="https://www.thefan1075.com/2026/12/22/report-lebron-james-to-pull-support-from-futures-league/">Report: LeBron James to pull support from Futures League</a> · thefan1075.com · Dec 22</li>
 <li id="digest-ref-a14" style="scroll-margin-top: 66px"><a href="https://www.dailytidings.com/more-nike-job-cuts-could-be-coming-as-oregon-company-budgets-300-million-for-severance/">More Nike Job Cuts Could Be Coming as Oregon Company Budgets $300 Million for Severance</a> · dailytidings.com · Dec 21</li>
