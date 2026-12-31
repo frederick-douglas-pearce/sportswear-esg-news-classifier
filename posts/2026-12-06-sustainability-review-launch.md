@@ -27,6 +27,8 @@ This post explains how an issue is made, how to check one, and where the data ha
 
 **Update (2026-12-26).** Since 2026-12-19, the pipeline reads GDELT's bulk news files, matching brand names in each article's title and the names GDELT extracts, instead of searching GDELT by brand name. I've revised the collection step and the limits to match.
 
+**Update (2026-12-31).** The first issue is out, and the end of this post links it. Step 3 now says how each label's excerpts are matched to the article text.
+
 ## What it can and can't answer
 
 Out of all the news articles collected about these brands, how many report on environmental, social, governance or digital issues, and how were they covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports.
@@ -37,7 +39,7 @@ The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'
 
 1. **Collect.** Articles come from GDELT and NewsData.io, English language, with two low-quality domains blocked. The pipeline finds them by brand name, not by ESG keywords, so it isn't pre-selecting for ESG stories. The [collection notes](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/COLLECTION.md) describe how each source is read.
 2. **Filter false brand matches.** "Puma" is also an animal and "Patagonia" is also a region. A classifier and the labeling step both screen these out, along with articles that only mention a brand in passing.
-3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and supporting excerpts.
+3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and quotes supporting excerpts. Code then finds each excerpt in the stored article text, word for word where it can and otherwise by fuzzy matching combined with embedding similarity, and a cross-encoder model scores each match. The scorecard page lists each label's excerpts in order of that score.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs using similarity alone, which caught about 92% of true duplicates. The label check gives up some of that catch to avoid wrong merges, because two write-ups of the same story often get slightly different labels. On the 128 of those pairs whose articles are both still labeled, the dedup with the label check catches about two thirds of the true duplicates, and about six in seven of the pairs it merges are true duplicates. Its more common error is letting a duplicate through, which counts one story more than once.
 5. **Build a data pack.** Code counts everything and writes one JSON file per issue. The same database state, arguments and software environment give the same bytes and the same content hash.
 6. **Draft.** A pinned model with a versioned prompt writes a headline and each brand's news from the articles in the pack. It isn't given the pipeline's counts and is told not to count. Code writes the pipeline's counts, the charts and the Sources list, and I write the opening note.
@@ -81,7 +83,7 @@ AI models label the articles and draft each issue's headline and news sections f
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
-The first issue is coming soon.
+[The first issue](https://frederick-douglas-pearce.github.io/blog/2026/sustainability-review-2026-12-27/), covering December 14 to 27, 2026, is out.
 
 ---
 
