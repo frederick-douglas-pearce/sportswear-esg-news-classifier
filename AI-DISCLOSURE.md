@@ -42,8 +42,8 @@ omission visible before merge instead of after publication.
 
 How a Sportswear Sustainability Review issue is drafted is stated once, in the launch post
 ([`posts/2026-12-06-sustainability-review-launch.md`](posts/2026-12-06-sustainability-review-launch.md):
-steps 6 and 7 and "How it's made, and who stands behind it"); an issue adds a note only when it
-departs from that method (D081). This file does not restate it.
+steps 6 and 7 and "How it's made, and who stands behind it"); from issue 2 on, an issue adds a note
+only when it departs from that method (D081 §8). This file does not restate it.
 
 ## Third-party material
 

@@ -5697,7 +5697,7 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
 **Decision.**
 1. **Two tiers of claim.** *Pack-backed* claims (counts, charts, tags, quotes) come from the pack
    and can be re-derived from the repository; code checks the code-written ones and the quotes (the
-   OG card's figures are #349's), and the owner checks any other pack figure the prose states.
+   OG card's figures are the owner's to check until #349 lands), and the owner checks any other pack figure the prose states.
    *Source-backed* details (a figure, a date or another fact) come from the full text of an article the sentence cites. They **cannot be
    re-derived from the repository and no script checks them**: the full text is in the database,
    is not committed and may not be redistributed. The owner checks each against its article and
@@ -5744,7 +5744,7 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
    dated Update notes at its top and amends the D077 amendment's "its dated Update note names the
    switch" (that entry is now the 2026-12-26 revision line). A digest issue is a dated report: its
    notes go at the top (`LAYOUT` forbids text after the footer) and are never moved or removed
-   (owner, at #437's plan gate and its round-1 scope ruling). Whether a change to a published issue
+   (owner, at #437's plan gate). Whether a change to a published issue
    gets an Update or a Correction is #375's to rule (its 2026-12-30 recommendation is not yet a
    ruling).
 

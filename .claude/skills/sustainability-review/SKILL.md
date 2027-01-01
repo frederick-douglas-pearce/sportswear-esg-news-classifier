@@ -324,7 +324,7 @@ is the owner's to check against the article, and it stays only within D081 §2's
 - in a brand section, the article is one the paragraph cites and is labeled for the section's
   brand; in the owner's note, one the sentence cites and labeled for the brand the sentence credits;
 - it elaborates an item the pack holds, never a story or brand the pack does not label, and never
-  makes the prose disagree with the section's tags or charts;
+  makes the prose disagree with the tags or charts of the item it elaborates;
 - the passage is about this company, confirmed by the owner (D056);
 - a relative time phrase in the article ("this fall", "last year") is neither copied nor turned into
   a date (#439's dating rule).
@@ -371,8 +371,9 @@ close (D067 §8).
    file (the methods footer included: `check` reports any change to it as `LAYOUT`). Then, on a view-4 post: draft, for the owner, the title from the
    `<!-- HEADLINE: … -->` comment and the owner's note from the `<!-- OWNER NOTE … -->` scaffold (a
    positive item's token pasted after the sentence that cites it); the owner chooses and edits both
-   (D081 §7). A detail from a full article in the title or note, or added at any later edit, meets
-   6d's limits and goes on the source-backed list. Delete both comments (`check`
+   (D081 §7). A detail from a full article in the note, or added at any later edit, meets 6d's
+   limits and goes on the source-backed list; the title states no detail from a full article that a
+   cited sentence of the post does not also state. Delete both comments (`check`
    on a post reports either as `PLACEHOLDER`, exit 1, and the test suite fails on either). Then number the citations and write
    the Sources list and brand row: `uv run python scripts/digest_issue.py refs --pack data/digest_packs/END.json --post posts/<post>.md --write`.
 6. **Charts, after the humanizer commit** (the humanizer may touch captions). A view-4 working copy
@@ -396,18 +397,24 @@ close (D067 §8).
    `LAYOUT` for anything after `## Sources` that is not the code-written tail, `COPY` for article
    text copied without quotation marks (rewrite or drop it; there is no keep), `QUOTE` for a quote
    that dropped its excerpt's quotation marks, and `PLACEHOLDER` for a render-step comment left in.
-   Then, until #438 lands, run #438's first-version full-text copy scan on the post: copy the
+   Then, until #438 lands, run #438's first-version full-text copy scan of the post: copy the
    script from #438's body to a scratch path (never committed; it reads `DATABASE_URL`) and run
-   `PYTHONPATH=. uv run python <scratch>/fulltext_copy.py posts/<post>.md data/digest_packs/END.json 8`
+   `PYTHONPATH=. uv run python <scratch>/fulltext_copy.py <scratch>/<post>.md data/digest_packs/END.json 8`
    (8 words, as `COPY` uses), since a detail from a full article can enter at any edit up to merge.
-   It does not skip quotations, prints only the longest run per sentence, and reads only `a<n>`
-   citations (a sentence citing only `p<n>` items is not scanned). Put each run it reports, other
-   than a quotation `check` passed, to the owner as a `COPY` finding; after any rewrite, run it
-   again until it reports none outside such quotations. Record the last run's result in the PR
-   (D081 §4).
+   It does not skip quotations and prints only the longest run per sentence, so a quotation can hide
+   a shorter copied run: run it on a scratch copy of the post with every quotation deleted (marks and
+   words), the Sources list kept, never on the post itself. For each paragraph it reads the `a<n>`
+   items the paragraph cites and checks every sentence of the paragraph against them: a paragraph
+   citing no `a<n>` item is not scanned, and no `p<n>` item's article is read, so the owner reads
+   each source-backed detail cited only to a `p<n>` item against its article for copied wording.
+   Put each run it reports to the owner as a `COPY` finding (a run joining words across a deleted
+   quotation is not one). Run it again after any rewrite, and after any later edit to the post up to
+   merge, until it reports none; CI re-runs `check` on every push. Record the last run's result in
+   the PR (D081 §4).
 8. The owner checks every claim against the pack, the card's figures included, and each
    source-backed detail against its cited article, and sets `claims_verified` to that date. The PR
-   description lists each source-backed sentence with its citation key, and no article passage
+   description lists each source-backed sentence, in the post's final wording, with its citation
+   key, and no article passage
    (D081 §5; the repository is public). The charts' figures are checked by code; the owner still reads
    their captions.
 9. `npm run format:check`, then open the PR.
