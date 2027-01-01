@@ -63,7 +63,7 @@ Each brand's section also has a chart of that brand's ESG items over the last 91
 
 ## How to check an issue
 
-Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post names the pack by its hash. The counts and charts in an issue are computed by code from that file, and every quote must be word-for-word from an excerpt stored in it for the brand it is credited to. A script checks links and quotes against the pack. Other figures and details come from the articles, most as the pack gives them and some from the full text of the linked article, which the pack doesn't hold. The full text isn't in the repository, so no script checks those details: I check each against its article, and you can too by following the citation.
+Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post names the pack by its hash. The counts, the charts and each brand's category tags in an issue are computed by code from that file, and every quote must be word-for-word from an excerpt stored in it for the brand it is credited to. A script checks the charts, tags, links and quotes against the pack, and I check everything else by hand. Other figures and details come from the articles, either from the text the pack holds or from the full text of the linked article. The full text isn't in the repository, so no script can check a detail taken from it: I check each against its article, and you can too by following the citation.
 
 - [The series plan](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/ESG_DIGEST_SERIES.md)
 - [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest/v0.3.1), v0.3.1 for the format issues ship in (v0.2.3 at launch). Each issue's methods footer names the version that drafted it, and [the registry](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/prompts/digest/registry.json) names the current one.
@@ -83,8 +83,8 @@ News excerpts and quotations belong to their publishers. The prose here is CC BY
 
 - **2026-12-15.** The format changed before the first issue shipped: news by brand instead of by ESG category, a funnel chart, a chart for each brand over 91 days and a weekly chart across brands in place of the 90-day view, and no separate section for positive news.
 - **2026-12-26.** Since 2026-12-19, the pipeline reads GDELT's bulk news files, matching brand names in each article's title and the names GDELT extracts, instead of searching GDELT by brand name. The collection step and the limits describe that.
-- **2026-12-31.** The end of this post links the first issue, and step 3 says how each label's excerpts are matched to the article text.
-- **2027-01-01.** Steps 6 and 7, "How to check an issue" and the section on how the Review is made describe how issues are made since the first: Claude Code drafts the title and my opening note, and some details come from the full text of the linked articles, which I check against them.
+- **2026-12-31.** The post links the first issue, and step 3 says how each label's excerpts are matched to the article text.
+- **2027-01-01.** Steps 6 and 7, "How to check an issue" and "How it's made, and who stands behind it" describe how issues are made, starting with the first: Claude Code drafts the title and my opening note, and some details come from the full text of a linked article, which I check against that article.
 
 ---
 

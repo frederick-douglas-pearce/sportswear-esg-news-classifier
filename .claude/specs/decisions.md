@@ -5695,20 +5695,21 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
 `claims_verified` definition already covers the cited article. The method had no decision record.
 
 **Decision.**
-1. **Two tiers of claim.** *Pack-backed* claims (counts, charts, tags, quotes) are checked
-   mechanically and can be re-derived from the repository. *Source-backed* details (a figure, a
-   date, a detail) come from the full text of an article the sentence cites. They **cannot be
+1. **Two tiers of claim.** *Pack-backed* claims (counts, charts, tags, quotes) come from the pack
+   and can be re-derived from the repository; code checks the code-written ones and the quotes (the
+   OG card's figures are #349's), and the owner checks any other pack figure the prose states.
+   *Source-backed* details (a figure, a date or another fact) come from the full text of an article the sentence cites. They **cannot be
    re-derived from the repository and no script checks them**: the full text is in the database,
    is not committed and may not be redistributed. The owner checks each against its article and
    attests it under `claims_verified`; a reader re-checks it by following the citation. D052 is
    unchanged: the series' own statistics (funnel, tallies, charts, card, footer) stay pack-only and
-   code-generated. The digest prompt's "nothing from outside the input" binds the model, not the
-   owner (D3).
+   code-generated. The digest prompt's rule to write only from its input (v0.3.1: "Write only from
+   <issue>.") binds the model, not the owner (D3).
 2. **Limits on source-backed details.** In a brand section: from an article the paragraph cites,
    one labeled for that section's brand. In the owner's note: from an article the sentence cites,
    one labeled for the brand the sentence credits. In both, the detail elaborates an item the pack
-   holds and never adds a story or brand the pack does not label (or the prose disagrees with the
-   tags and charts); it follows D056's brand rule (the passage is about this company, confirmed by
+   holds, never adds a story or brand the pack does not label, and never makes the prose disagree
+   with the tags and charts; it follows D056's brand rule (the passage is about this company, confirmed by
    the owner); and it follows #439's dating rule (owner ruling D5): a relative time phrase in the
    article is neither copied nor converted to a date.
 3. **Quotes stay verbatim from pack excerpts only** (D056 unchanged): a quote from the full text
@@ -5718,16 +5719,17 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
    lands, the post PR runs #438's first-version scan (from a scratch path, not committed, with
    `DATABASE_URL`, 8-word runs as `COPY`, D070) on the post after the humanizer commit and records
    its result in the PR. The step-6b reader's full-text block is #439 item 4; until then, an
-   untraced 6b finding the owner traces to the cited article moves to the source-backed list, and
-   the rest are fixed or dropped.
+   untraced 6b finding the owner traces to the cited article, and that meets §2's limits, moves to
+   the source-backed list, and the rest are fixed or dropped.
 5. **Recording.** The post PR description and the skill's step-7 report list each source-backed
    sentence with its citation key, with no article passages.
-6. **A misleading pack item.** The prose may be corrected from the full text in this issue, the
-   correction recorded in the PR. A published post's pack is never rebuilt (its
-   `digest_pack_sha256` names the committed pack, D055), so its
-   statistics, tags and charts stand; a label ruling (#441) changes later packs only, and a
-   published post gets a Correction note only if the ruling makes its prose untrue, under #375's
-   policy as ruled.
+6. **A misleading pack item.** The prose may correct a detail from the full text in this issue,
+   with the correction recorded in the PR, but never so that it disagrees with the item's tags and
+   charts: a category or sentiment the owner finds wrong is a label question for #441, and until
+   #441 rules, the owner decides the case and the PR records the ruling. A published post's pack is
+   never rebuilt (its `digest_pack_sha256` names the committed pack, D055), so its statistics, tags
+   and charts stand; a label ruling made after publishing changes later packs only, and whether the
+   published post then gets a note is #375's policy once ruled.
 7. **Drafting.** The digest prompt proposes a headline and writes the brand sections. Claude Code,
    directed by the owner, drafts the title and the owner's note and makes the brand-section edits
    the owner asks for. The owner chooses and edits all of them.
@@ -5741,9 +5743,12 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
    line per change, oldest first; nothing at the top (owner, form (B)). This replaces the three
    dated Update notes at its top and amends the D077 amendment's "its dated Update note names the
    switch" (that entry is now the 2026-12-26 revision line). A digest issue is a dated report: its
-   notes go at the top (`LAYOUT` forbids text after the footer) and are never moved or removed, and
-   an Update and a Correction stay distinct (#375).
+   notes go at the top (`LAYOUT` forbids text after the footer) and are never moved or removed
+   (owner, at #437's plan gate and its round-1 scope ruling). Whether a change to a published issue
+   gets an Update or a Correction is #375's to rule (its 2026-12-30 recommendation is not yet a
+   ruling).
 
 **Consequences.** The launch post's steps 6 and 7, "How to check an issue" and the AI-use paragraph
-state this method; the `sustainability-review` skill's steps 6 and 7 carry §2, §4 and §5. #438 and
-#439 item 4 replace §4's interim measures when they land.
+state this method; the `sustainability-review` skill's steps 6 and 7 carry §2, §4 and §5;
+`AI-DISCLOSURE.md` points to the launch post for how a post is drafted. #438 and #439 item 4 replace
+§4's interim measures when they land.
