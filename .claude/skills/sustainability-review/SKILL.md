@@ -313,12 +313,30 @@ the first run stands (editing the working copy does not change the request), and
 refuses a file that exists, which exits 2. **Exit 0 after a removal says nothing about the paraphrase
 that replaced it**: the check cannot see paraphrases; the owner's confirmation is the check.
 
+### 6d. Details from a full article (D081)
+
+The owner may add or correct a detail (a figure, a date, a detail) from the full text of an article
+a sentence cites, which the pack does not hold (D081 §1). No script checks such a detail, so each
+is the owner's to check against the article, and it stays only within D081 §2's limits:
+
+- in a brand section, the article is one the paragraph cites and is labeled for the section's
+  brand; in the owner's note, one the sentence cites and labeled for the brand the sentence credits;
+- it elaborates an item the pack holds, never a story or brand the pack does not label;
+- the passage is about this company, confirmed by the owner (D056);
+- a relative time phrase in the article ("this fall", "last year") is neither copied nor turned into
+  a date (#439's dating rule).
+
+Quotes still come only from pack excerpts (D081 §3). Until #439 gives the 6b reader the cited
+articles' full text, a 6b untraced finding the owner traces to the cited article moves to the
+source-backed list; the rest are fixed or dropped as the owner rules. Keep the **source-backed
+list**: each such sentence with its citation key, with no article passage (D081 §5).
+
 ## Step 7: Stop, and print the post-PR checklist
 
 Report: the pack path and `content_sha256`, the raw draft and working copy paths, the predecessor
 (or none), each step's exit code, the claim-check outcome, the owner's per-quote rulings, the
-owner's ruling on each `COPY` finding (rewritten, quoted or dropped) and the owner's rulings on the
-paraphrases 6b listed. In
+owner's ruling on each `COPY` finding (rewritten, quoted or dropped), the owner's rulings on the
+paraphrases 6b listed, and 6d's source-backed list. In
 back-issue mode stop here.
 
 For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it).
@@ -366,8 +384,14 @@ close (D067 §8).
    `LAYOUT` for anything after `## Sources` that is not the code-written tail, `COPY` for article
    text copied without quotation marks (rewrite or drop it; there is no keep), `QUOTE` for a quote
    that dropped its excerpt's quotation marks, and `PLACEHOLDER` for a render-step comment left in.
-8. The owner checks every claim against the pack, the card's figures included, and sets
-   `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
+   Then, until #438 lands, run #438's first-version full-text copy scan on the post (from a scratch
+   path, never committed; it reads `DATABASE_URL`) with a minimum run of 8 words, as `COPY` uses,
+   since details from a full article mostly arrive with the note, the humanizer pass and the owner's
+   edits. Put each run it reports to the owner as a `COPY` finding, and record the scan's result in
+   the PR (D081 §4).
+8. The owner checks every claim against the pack, the card's figures included, and each
+   source-backed detail against its cited article, and sets `claims_verified` to that date. The PR
+   description lists each source-backed sentence with its citation key (D081 §5). The charts' figures are checked by code; the owner still reads
    their captions.
 9. `npm run format:check`, then open the PR.
 10. Before merging, re-run `digest_issue.py predecessor --end END` against current `main`: two

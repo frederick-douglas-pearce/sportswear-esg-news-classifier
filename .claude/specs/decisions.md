@@ -5679,3 +5679,71 @@ human sportswear ruling as judged is a D052 §2 amendment across the window, tre
 per-brand shares (#426); writing a `brand_judgments` row from `fix_label` was rejected (that table is
 the LLM reply's per-brand record, D038, and a relabel would erase a human row). Drafts built before
 1.3 must be rebuilt.
+
+## D081: The Series Method: Pack-Backed and Source-Backed Claims, and the Launch Post Is the Method's One Statement (#437)
+
+**Status:** Accepted (owner, 2026-12-30: D3 on #437; owner, 2027-01-01: D4 = option 2 and the
+revision form (B), at #437's plan gate; architect proposal on #437 2026-12-30 and review
+2027-01-01, issuecomment-8277112626, approve with changes)
+
+**Context.** The launch post described the method before the first issue: the model writes the
+headline, the owner writes the note, and every figure other than the pipeline's is "copied as the
+article's text in the pack gives it". The first issue (#314, PR #435) was made differently:
+Claude Code drafted the title and the owner's note for the owner and made the brand-section edits
+the owner asked for, and the owner checked, and added, details from the full linked articles,
+which the pack does not hold. The issue disclosed this in its note; `posts/README.md`'s
+`claims_verified` definition already covers the cited article. The method had no decision record.
+
+**Decision.**
+1. **Two tiers of claim.** *Pack-backed* claims (counts, charts, tags, quotes) are checked
+   mechanically and can be re-derived from the repository. *Source-backed* details (a figure, a
+   date, a detail) come from the full text of an article the sentence cites. They **cannot be
+   re-derived from the repository and no script checks them**: the full text is in the database,
+   is not committed and may not be redistributed. The owner checks each against its article and
+   attests it under `claims_verified`; a reader re-checks it by following the citation. D052 is
+   unchanged: the series' own statistics (funnel, tallies, charts, card, footer) stay pack-only and
+   code-generated. The digest prompt's "nothing from outside the input" binds the model, not the
+   owner (D3).
+2. **Limits on source-backed details.** In a brand section: from an article the paragraph cites,
+   one labeled for that section's brand. In the owner's note: from an article the sentence cites,
+   one labeled for the brand the sentence credits. In both, the detail elaborates an item the pack
+   holds and never adds a story or brand the pack does not label (or the prose disagrees with the
+   tags and charts); it follows D056's brand rule (the passage is about this company, confirmed by
+   the owner); and it follows #439's dating rule (owner ruling D5): a relative time phrase in the
+   article is neither copied nor converted to a date.
+3. **Quotes stay verbatim from pack excerpts only** (D056 unchanged): a quote from the full text
+   cannot be re-checked in CI. Reconsider only if #438 grows a quote mode.
+4. **Checks.** `COPY` against the full text is #438's (pre-merge only, since it reads the
+   database). Until it
+   lands, the post PR runs #438's first-version scan (from a scratch path, not committed, with
+   `DATABASE_URL`, 8-word runs as `COPY`, D070) on the post after the humanizer commit and records
+   its result in the PR. The step-6b reader's full-text block is #439 item 4; until then, an
+   untraced 6b finding the owner traces to the cited article moves to the source-backed list, and
+   the rest are fixed or dropped.
+5. **Recording.** The post PR description and the skill's step-7 report list each source-backed
+   sentence with its citation key, with no article passages.
+6. **A misleading pack item.** The prose may be corrected from the full text in this issue, the
+   correction recorded in the PR. A published post's pack is never rebuilt (its
+   `digest_pack_sha256` names the committed pack, D055), so its
+   statistics, tags and charts stand; a label ruling (#441) changes later packs only, and a
+   published post gets a Correction note only if the ruling makes its prose untrue, under #375's
+   policy as ruled.
+7. **Drafting.** The digest prompt proposes a headline and writes the brand sections. Claude Code,
+   directed by the owner, drafts the title and the owner's note and makes the brand-section edits
+   the owner asks for. The owner chooses and edits all of them.
+8. **Disclosure (D4 = option 2).** The launch post states the method. An issue's note says how the
+   issue was made only when it departs from that method (did not follow a step of it as stated on
+   the issue's date). Issue 1's "A note on how this issue was made" paragraph stays as published;
+   issue 2 on leaves it out unless the issue departs. A fixed methods-footer sentence (the
+   architect's proposal point 7) is not adopted; it may be reconsidered with #436.
+9. **Revisions, launch post only.** The launch post is a living method page: its text states the
+   current method, and a `## Revisions` section at its end, before the closing rule, holds one dated
+   line per change, oldest first; nothing at the top (owner, form (B)). This replaces the three
+   dated Update notes at its top and amends the D077 amendment's "its dated Update note names the
+   switch" (that entry is now the 2026-12-26 revision line). A digest issue is a dated report: its
+   notes go at the top (`LAYOUT` forbids text after the footer) and are never moved or removed, and
+   an Update and a Correction stay distinct (#375).
+
+**Consequences.** The launch post's steps 6 and 7, "How to check an issue" and the AI-use paragraph
+state this method; the `sustainability-review` skill's steps 6 and 7 carry §2, §4 and §5. #438 and
+#439 item 4 replace §4's interim measures when they land.

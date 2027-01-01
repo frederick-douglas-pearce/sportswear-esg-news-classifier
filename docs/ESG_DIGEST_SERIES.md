@@ -403,6 +403,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       It names no brand.
     - **Opening note** (first person, the owner's, decision 7). Positive items are mentioned here,
       sourced; the tone is measured, never tabloid. There is no separate Bright spots section.
+      D081 records who drafts the title and note, and how details from a full article are checked.
     - **Lead-in funnel chart** with three numbers: articles that mentioned a tracked brand
       (`funnel.collected`), articles about the brands (`esg_share.judged_articles`) and articles
       about ESG topics (`esg_share.labeled_judged_articles`, Digital included: the caption names

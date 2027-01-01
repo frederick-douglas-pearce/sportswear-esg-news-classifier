@@ -23,12 +23,6 @@ The Sportswear Sustainability Review is the next step. Every two weeks it takes 
 
 This post explains how an issue is made, how to check one, and where the data has its limits.
 
-**Update (2026-12-15).** The format changed before the first issue shipped. News is now arranged by brand instead of by ESG category, the funnel is a chart, the 90-day view became a chart for each brand over 91 days plus a weekly chart across brands, and there is no separate section for positive news. I've revised this post to describe the format issues ship in.
-
-**Update (2026-12-26).** Since 2026-12-19, the pipeline reads GDELT's bulk news files, matching brand names in each article's title and the names GDELT extracts, instead of searching GDELT by brand name. I've revised the collection step and the limits to match.
-
-**Update (2026-12-31).** The first issue is out, and the end of this post links it. Step 3 now says how each label's excerpts are matched to the article text.
-
 ## What it can and can't answer
 
 Out of all the news articles collected about these brands, how many report on environmental, social, governance or digital issues, and how were they covered? A news corpus can't tell you which brand is sustainable. It can tell you what journalists reported and what the pipeline made of it, and that is what the Review reports.
@@ -42,8 +36,8 @@ The Review covers 50 sportswear and outdoor brands, from Nike and Adidas to Arc'
 3. **Label per brand.** A Claude model reads each remaining article and, for each brand, assigns ESG categories (Environmental, Social, Governance, Digital), with a sentiment of positive, neutral or negative for each category, and quotes supporting excerpts. Code then finds each excerpt in the stored article text: word for word where it can, otherwise by fuzzy matching combined with embedding similarity. A cross-encoder model scores each match, and the scorecard page lists each label's excerpts in order of that score.
 4. **Deduplicate.** Near-identical stories from different outlets are collapsed using sentence embeddings, so one wire story doesn't count five times. Two articles count as duplicates when their similarity is at least 0.56 and they carry exactly the same brand and ESG category labels. I tuned the threshold on 200 hand-labeled pairs using similarity alone, which caught about 92% of true duplicates. The label check gives up some of that catch to avoid wrong merges, because two write-ups of the same story often get slightly different labels. On the 128 of those pairs whose articles are both still labeled, the dedup with the label check catches about two thirds of the true duplicates, and about six in seven of the pairs it merges are true duplicates. Its more common error is letting a duplicate through, which counts one story more than once.
 5. **Build a data pack.** Code counts everything and writes one JSON file per issue. The same database state, arguments and software environment give the same bytes and the same content hash.
-6. **Draft.** A pinned model with a versioned prompt writes a headline and each brand's news from the articles in the pack. It isn't given the pipeline's counts and is told not to count. Code writes the pipeline's counts, the charts and the Sources list, and I write the opening note.
-7. **Check.** I check every claim and quote against the pack before anything ships.
+6. **Draft.** A pinned model with a versioned prompt writes each brand's news from the articles in the pack and proposes a headline. It isn't given the pipeline's counts and is told not to count. Code writes the pipeline's counts, the charts and the Sources list. Claude Code drafts the title and my opening note and makes the edits I ask for in the brand sections, and I choose and edit all of it.
+7. **Check.** Before anything ships, I check every claim and quote against the pack, and any detail taken from the full text of a linked article against that article.
 
 Models read prose well and count badly, which is why code does all the counting, and the model is told not to.
 
@@ -69,7 +63,7 @@ Each brand's section also has a chart of that brand's ESG items over the last 91
 
 ## How to check an issue
 
-Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post names the pack by its hash. The counts and charts in an issue are computed by code from that file. Any other figure is copied as the article's text in the pack gives it, and every quote must be word-for-word from an excerpt stored for the brand it is credited to. A script checks links and quotes against the pack. I check the rest by hand.
+Every issue's data pack is committed to the repository beside the post, under `data/digest_packs/`, and the post names the pack by its hash. The counts and charts in an issue are computed by code from that file, and every quote must be word-for-word from an excerpt stored in it for the brand it is credited to. A script checks links and quotes against the pack. Other figures and details come from the articles, most as the pack gives them and some from the full text of the linked article, which the pack doesn't hold. The full text isn't in the repository, so no script checks those details: I check each against its article, and you can too by following the citation.
 
 - [The series plan](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/docs/ESG_DIGEST_SERIES.md)
 - [The drafting prompt](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/tree/main/prompts/digest/v0.3.1), v0.3.1 for the format issues ship in (v0.2.3 at launch). Each issue's methods footer names the version that drafted it, and [the registry](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/prompts/digest/registry.json) names the current one.
@@ -79,11 +73,18 @@ If you find an error, open an issue. Corrections are welcome.
 
 ## How it's made, and who stands behind it
 
-AI models label the articles and draft each issue's headline and news sections from the pack. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
+AI models label the articles and draft each issue's news sections from the pack. Claude Code drafts each issue's title and my opening note and edits the brand sections as I direct. I built the pipeline with Claude Code. I don't publish until I've checked the claims, and each post's frontmatter records two manual steps, a style pass and a claim check, which say they were done and not that they were done well. The full statement is in [AI-DISCLOSURE.md](https://github.com/frederick-douglas-pearce/sportswear-esg-news-classifier/blob/main/AI-DISCLOSURE.md).
 
 News excerpts and quotations belong to their publishers. The prose here is CC BY 4.0 and does not cover them.
 
 [The first issue](https://frederick-douglas-pearce.github.io/blog/2026/sustainability-review-2026-12-27/), covering December 14 to 27, 2026, is out.
+
+## Revisions
+
+- **2026-12-15.** The format changed before the first issue shipped: news by brand instead of by ESG category, a funnel chart, a chart for each brand over 91 days and a weekly chart across brands in place of the 90-day view, and no separate section for positive news.
+- **2026-12-26.** Since 2026-12-19, the pipeline reads GDELT's bulk news files, matching brand names in each article's title and the names GDELT extracts, instead of searching GDELT by brand name. The collection step and the limits describe that.
+- **2026-12-31.** The end of this post links the first issue, and step 3 says how each label's excerpts are matched to the article text.
+- **2027-01-01.** Steps 6 and 7, "How to check an issue" and the section on how the Review is made describe how issues are made since the first: Claude Code drafts the title and my opening note, and some details come from the full text of the linked articles, which I check against them.
 
 ---
 
