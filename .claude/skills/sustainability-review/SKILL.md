@@ -5,10 +5,12 @@ description: Produce one issue of the Sportswear Sustainability Review end to en
 
 # Sustainability Review: one issue, end to end
 
-This skill holds the **procedure** for one issue (#313, D056). The words are the digest prompt's,
-in `prompts/digest/` under the registry's `production` version; never write prompt text here or
-in the draft call. Every number in an issue comes from its data pack (D052), and every quote must
-be verbatim from an excerpt that names the brand it is credited to.
+This skill holds the **procedure** for one issue (#313, D056). The draft's words are the digest
+prompt's, in `prompts/digest/` under the registry's `production` version; never write prompt text
+here or in the draft call. The series' own numbers (counts, charts, tags, footer) come from the
+data pack (D052); a figure or detail from the full text of a cited article is source-backed and the
+owner's to check (D081, step 6d). Every quote must be verbatim from an excerpt that names the brand
+it is credited to.
 
 **It stops before the post PR.** Moving the draft into `posts/`, the OG card, the humanizer pass and
 `claims_verified` are the post PR's (step 7 prints its checklist). Nothing here commits or pushes.
@@ -278,7 +280,7 @@ the owner decides from the source article):
   governs it).
 Record the owner's ruling on each in your report.
 
-**Every edit to the working copy in step 6, from 6a, 6b or 6c, is one the owner accepted.** Never
+**Every edit to the working copy in step 6, from 6a to 6d, is one the owner accepted.** Never
 apply a finding automatically: an edit the owner did not accept would contaminate the
 raw-vs-shipped signal, and `claims_verified` is the owner's attestation. This covers 6a's link,
 unparsed and Jekyll syntax findings too: put each to the owner (remove the link or text, fix its
@@ -313,12 +315,38 @@ the first run stands (editing the working copy does not change the request), and
 refuses a file that exists, which exits 2. **Exit 0 after a removal says nothing about the paraphrase
 that replaced it**: the check cannot see paraphrases; the owner's confirmation is the check.
 
+### 6d. Details from a full article (D081)
+
+The owner may add or correct a detail (a figure, a date or another fact) from the full text of an article
+a sentence cites, which the pack does not hold (D081 §1). No script checks such a detail, so each
+is the owner's to check against the article, and it stays only within D081 §2's limits:
+
+- in a brand section, the article is one the paragraph cites and is labeled for the section's
+  brand; in the owner's note, one the sentence cites and labeled for the brand the sentence credits;
+- it elaborates an item the pack holds, never a story or brand the pack does not label, and never
+  makes the prose disagree with the tags or charts of the item it elaborates;
+- the passage is about this company, confirmed by the owner (D056);
+- a relative time phrase in the article ("this fall", "last year") is neither copied nor turned into
+  a date (#439's dating rule).
+
+Quotes still come only from pack excerpts (D081 §3). A correction never makes the prose disagree
+with the item's tags or charts: a category or sentiment the owner finds wrong is a label question
+for #441, and until #441 rules, the owner decides it and the PR records the ruling (D081 §6). Until
+#439 gives the 6b reader the cited articles' full text, a 6b untraced finding the owner traces to
+the cited article, and that meets the limits above, moves to the source-backed list; the rest are
+fixed or dropped as the owner rules. Keep the **source-backed list**: each such sentence with its
+citation key, with no article passage (D081 §5).
+
+The agent may show the owner an article's passage, but adds, changes or removes a detail only as
+the owner rules. After any 6d edit, re-run 6a's command (without `--write-input`) until it exits
+0.
+
 ## Step 7: Stop, and print the post-PR checklist
 
 Report: the pack path and `content_sha256`, the raw draft and working copy paths, the predecessor
 (or none), each step's exit code, the claim-check outcome, the owner's per-quote rulings, the
-owner's ruling on each `COPY` finding (rewritten, quoted or dropped) and the owner's rulings on the
-paraphrases 6b listed. In
+owner's ruling on each `COPY` finding (rewritten, quoted or dropped), the owner's rulings on the
+paraphrases 6b listed, and 6d's source-backed list. In
 back-issue mode stop here.
 
 For an issue, print this checklist for the post PR (#314 does the first; nothing here performs it).
@@ -340,9 +368,12 @@ close (D067 §8).
 5. Humanizer pass as its own commit; set `humanizer_pass`. On a view-4 post, tell it to leave
    every `<sup class="digest-ref">` token, `<h3 id="digest-brand-…">` heading, marker pair and the
    blocks between markers exactly as they are, and everything from `## Sources` to the end of the
-   file (the methods footer included: `check` reports any change to it as `LAYOUT`). Then, on a view-4 post: write the title from the
+   file (the methods footer included: `check` reports any change to it as `LAYOUT`). Then, on a view-4 post: draft, for the owner, the title from the
    `<!-- HEADLINE: … -->` comment and the owner's note from the `<!-- OWNER NOTE … -->` scaffold (a
-   positive item's token pasted after the sentence that cites it), and delete both comments (`check`
+   positive item's token pasted after the sentence that cites it); the owner chooses and edits both
+   (D081 §7). A detail from a full article in the note, or added at any later edit, meets 6d's
+   limits and goes on the source-backed list; the title states no detail from a full article that a
+   cited sentence of the post does not also state. Delete both comments (`check`
    on a post reports either as `PLACEHOLDER`, exit 1, and the test suite fails on either). Then number the citations and write
    the Sources list and brand row: `uv run python scripts/digest_issue.py refs --pack data/digest_packs/END.json --post posts/<post>.md --write`.
 6. **Charts, after the humanizer commit** (the humanizer may touch captions). A view-4 working copy
@@ -366,8 +397,25 @@ close (D067 §8).
    `LAYOUT` for anything after `## Sources` that is not the code-written tail, `COPY` for article
    text copied without quotation marks (rewrite or drop it; there is no keep), `QUOTE` for a quote
    that dropped its excerpt's quotation marks, and `PLACEHOLDER` for a render-step comment left in.
-8. The owner checks every claim against the pack, the card's figures included, and sets
-   `claims_verified` to that date. The charts' figures are checked by code; the owner still reads
+   Then, until #438 lands, run #438's first-version full-text copy scan of the post: copy the
+   script from #438's body to a scratch path (never committed; it reads `DATABASE_URL`) and run
+   `PYTHONPATH=. uv run python <scratch>/fulltext_copy.py <scratch>/<post>.md data/digest_packs/END.json 8`
+   (8 words, as `COPY` uses), since a detail from a full article can enter at any edit up to merge.
+   It does not skip quotations and prints only the longest run per sentence, so a quotation can hide
+   a shorter copied run: run it on a scratch copy of the post with every quotation deleted (marks and
+   words), the Sources list kept, never on the post itself. For each paragraph it reads the `a<n>`
+   items the paragraph cites and checks every sentence of the paragraph against them: a paragraph
+   citing no `a<n>` item is not scanned, and no `p<n>` item's article is read, so the owner reads
+   each source-backed detail cited only to a `p<n>` item against its article for copied wording.
+   Put each run it reports to the owner as a `COPY` finding (a run joining words across a deleted
+   quotation is not one). Run it again after any rewrite, and after any later edit to the post up to
+   merge, until it reports none; CI re-runs `check` on every push. Record the last run's result in
+   the PR (D081 §4).
+8. The owner checks every claim against the pack, the card's figures included, and each
+   source-backed detail against its cited article, and sets `claims_verified` to that date. The PR
+   description lists each source-backed sentence, in the post's final wording, with its citation
+   key, and no article passage
+   (D081 §5; the repository is public). The charts' figures are checked by code; the owner still reads
    their captions.
 9. `npm run format:check`, then open the PR.
 10. Before merging, re-run `digest_issue.py predecessor --end END` against current `main`: two

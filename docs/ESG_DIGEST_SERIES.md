@@ -202,7 +202,8 @@ scorecard rank movement read from stored snapshots, which are frozen when saved 
 the pack is recomputed over current labels. The same database state, arguments and environment (embedding model and
 library versions, `DEDUP_*`, `NOVELTY_EMBEDDING_MODEL`) give the same bytes and `content_sha256`.
 
-Why code and not prompt: every number in a post must be re-derivable, and an LLM counting rows is
+Why code and not prompt: every number the series computes must be re-derivable (a figure from a
+cited article's full text is checked by the owner instead, D081), and an LLM counting rows is
 the failure mode. The prompt receives numbers; it never computes them. This is also what makes a
 prompt change testable: the same pack under two prompt versions isolates the prompt.
 
@@ -380,7 +381,7 @@ different risk: it summarizes news, much of it negative, about named companies.
    fallback), and the note or a "bright spot" section draws from them with a citation. When the
    window has none, the note says so rather than inventing one. Under cron automation the body is
    drafted by the pinned prompt, and the note is written at PR time (by the owner, or the marketer
-   in an interactive pass), so the first-person voice stays the owner's.
+   in an interactive pass; D081 §7: Claude Code drafts it and the owner chooses and edits it), so the first-person voice stays the owner's.
 8. **Series title Sportswear Sustainability Review, category slug
    `sportswear-sustainability-review`** (owner, 2026-12-01). The site's other series use their full
    names as slugs. The skill is `sustainability-review` (build order step 4).
@@ -403,6 +404,7 @@ different risk: it summarizes news, much of it negative, about named companies.
       It names no brand.
     - **Opening note** (first person, the owner's, decision 7). Positive items are mentioned here,
       sourced; the tone is measured, never tabloid. There is no separate Bright spots section.
+      D081 records who drafts the title and note, and how details from a full article are checked.
     - **Lead-in funnel chart** with three numbers: articles that mentioned a tracked brand
       (`funnel.collected`), articles about the brands (`esg_share.judged_articles`) and articles
       about ESG topics (`esg_share.labeled_judged_articles`, Digital included: the caption names

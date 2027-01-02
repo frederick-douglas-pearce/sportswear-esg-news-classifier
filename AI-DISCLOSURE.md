@@ -40,8 +40,10 @@ The contract is in [`posts/README.md`](posts/README.md) and enforced on every CI
 *performed*. Neither asserts that the work was done *well*. What the check can do is make an
 omission visible before merge instead of after publication.
 
-How a post's text is drafted is stated in the post's own provenance, as the series adds it; this
-file does not restate a list that would go stale.
+How a Sportswear Sustainability Review issue is drafted is stated once, in the launch post
+([`posts/2026-12-06-sustainability-review-launch.md`](posts/2026-12-06-sustainability-review-launch.md):
+steps 6 and 7 and "How it's made, and who stands behind it"); from issue 2 on, an issue adds a note
+only when it departs from that method (D081 §8). This file does not restate it.
 
 ## Third-party material
 

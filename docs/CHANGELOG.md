@@ -2,6 +2,14 @@
 
 This document tracks significant changes to the ESG News Classifier pipeline, including new features, policy updates, and migrations.
 
+## 2027
+
+### 2027-01-01: The series method is recorded, and the launch post states it (#437, D081)
+
+- D081 records how an issue is made. Counts, charts, tags and quotes are pack-backed: they can be re-derived from the repository, and code checks the code-written ones other than the OG card's (#349) and the quotes. A detail the owner adds from the full text of a cited article is source-backed: the owner checks it against the article under `claims_verified`, no script checks it, and it only elaborates an item the pack holds. Quotes stay verbatim from pack excerpts. Claude Code drafts the title and the owner's note and makes the brand-section edits the owner asks for.
+- The launch post's steps 6 and 7, "How to check an issue" and the AI-use paragraph describe this method. Its three dated Update notes at the top are replaced by a `## Revisions` section at the end, one dated line per change. From issue 2 on, an issue says how it was made only when it departs from the launch post's method. `AI-DISCLOSURE.md` points to the launch post for how an issue is drafted.
+- The `sustainability-review` skill adds step 6d (details from a full article, the source-backed list), the interim full-text copy scan at checklist item 7 until #438 lands, and the cited-article check at item 8.
+
 ## 2026
 
 ### 2026-12-28: A dry run reports what rewriting stored titles would change (#430 PR 1)
