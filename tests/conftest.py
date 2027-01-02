@@ -73,6 +73,36 @@ def _isolate_agent_state(tmp_path_factory, monkeypatch):
     return state_dir
 
 
+class SourceRunsNotStubbed(RuntimeError):
+    """A test ran `run_audit`'s source-health step without supplying its runs."""
+
+
+@pytest.fixture(autouse=True)
+def _refuse_real_source_runs(monkeypatch):
+    """Keep every test out of the real `collection_runs` (#396).
+
+    `run_audit`'s source-health step opens the project database through
+    `_read_source_runs`. Tests run that workflow end to end, and a test that
+    reached the real database through it would read, and could alert on,
+    production rows (#392's leak is the precedent). So the reader is replaced
+    for every test, unconditionally, by one that raises; a test that means to
+    exercise the step patches `_read_source_runs` itself, and the loader's query
+    is tested against the test database through `query_source_runs`.
+
+    The string target imports `run_audit` on first use. That is safe here: the
+    agent state dir is redirected in `pytest_configure`, before any fixture.
+    """
+
+    def _refuse(sources, since):
+        raise SourceRunsNotStubbed(
+            "this test did not stub run_audit._read_source_runs"
+        )
+
+    monkeypatch.setattr(
+        "src.agent.workflows.run_audit._read_source_runs", _refuse
+    )
+
+
 @pytest.fixture
 def fake_embed_texts():
     """Deterministic stand-in for sentence-transformer embedding.

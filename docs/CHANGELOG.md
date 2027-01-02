@@ -4,6 +4,16 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 
 ## 2027
 
+### 2027-01-02: run_audit flags a degrading collection source (#396, D082)
+
+- `run_audit` gains `check_source_health` and `send_source_health_alerts`. Each watched source (`newsdata`, `gdelt_gkg`) is judged from its live `collection_runs` rows by `src/agent/source_health.py`: `failure_rate` (failed over attempted fetches across `AGENT_SOURCE_HEALTH_SPAN_HOURS`, above `AGENT_SOURCE_MAX_FAILURE_RATE`), `no_yield` (no terminal run that saved a new article in `AGENT_SOURCE_NO_YIELD_HOURS`, including no terminal run; always judged) and `low_yield` (new articles per successful fetch in the last 24 h below `AGENT_SOURCE_YIELD_RATIO` times the median of `AGENT_SOURCE_BASELINE_DAYS` earlier 24 h windows).
+- A terminal run is any status but `running`, so `partial` and `failed` runs count through their fetch counts. A `running` row is never a run; its count is reported. A condition without the data to judge it is listed with its reason and does not change the verdict.
+- A degraded source alerts (`notifications.send_source_health_notification`: source, conditions, observed values, thresholds) every audit window and lets the run complete. A check that cannot run makes every watched source `unknown`, sends a check-failure alert and fails the run: `run_audit` now fails during a database outage, after its archive checks have run and alerted.
+- Source verdicts use `source_health_<source>` subjects, `SOURCES_KEY` and their own `source_health_summary`; `audit_summary` stays workflows only and goes non-healthy when a source is degraded, unknown or unchecked.
+- `source_health_sources` and `source_health_retired` (code-only) must together equal `SOURCE_UNITS`. The check selects counts only and never reads `error_message`.
+- D082 amends D075's consequence for #396 (stale `running` rows, `failed` runs, a NULL source) and fixes how yield is computed (new articles per successful fetch). #80's collection half stays open.
+- Tests: `tests/conftest.py` replaces `run_audit._read_source_runs` for every test, unconditionally, with a reader that raises, so no test reaches a real database through the workflow.
+
 ### 2027-01-01: The series method is recorded, and the launch post states it (#437, D081)
 
 - D081 records how an issue is made. Counts, charts, tags and quotes are pack-backed: they can be re-derived from the repository, and code checks the code-written ones other than the OG card's (#349) and the quotes. A detail the owner adds from the full text of a cited article is source-backed: the owner checks it against the article under `claims_verified`, no script checks it, and it only elaborates an item the pack holds. Quotes stay verbatim from pack excerpts. Claude Code drafts the title and the owner's note and makes the brand-section edits the owner asks for.

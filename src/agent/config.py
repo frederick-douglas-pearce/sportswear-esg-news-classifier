@@ -4,6 +4,9 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .source_health import SETTING_DEFAULTS as SOURCE_HEALTH_DEFAULTS
+from .source_health import SETTING_VARIABLES as SOURCE_HEALTH_VARIABLES
+
 
 @dataclass
 class AgentSettings:
@@ -166,6 +169,30 @@ class AgentSettings:
     # and says nothing about it.
     consecutive_failure_threshold_raw: str = field(
         default_factory=lambda: os.getenv("AGENT_CONSECUTIVE_FAILURE_THRESHOLD", "2")
+    )
+
+    # Source health (#396, D082)
+    #
+    # Which collection sources `run_audit` judges, and which it deliberately
+    # does not, each with its reason. Code-only, like the cadence dicts above:
+    # which sources are watched is a governance decision.
+    # tests/test_agent_source_health.py::test_every_run_source_is_watched_or_retired_with_a_reason
+    # requires the two together to equal `fetch_failures.SOURCE_UNITS`, so a new
+    # source with no health check breaks CI instead of going unwatched.
+    source_health_sources: tuple[str, ...] = ("newsdata", "gdelt_gkg")
+    source_health_retired: dict[str, str] = field(
+        default_factory=lambda: {
+            "gdelt": "GDELT's DOC API client was deleted in #393 (D077); its rows stay",
+        }
+    )
+    # The thresholds, held RAW and parsed by `parse_source_health_settings` at
+    # the point of use, so a bad value fails the check that reads it rather
+    # than the import (the `consecutive_failure_threshold_raw` precedent).
+    source_health_settings_raw: dict[str, str] = field(
+        default_factory=lambda: {
+            name: os.getenv(variable, SOURCE_HEALTH_DEFAULTS[name])
+            for name, variable in SOURCE_HEALTH_VARIABLES.items()
+        }
     )
 
     # Project paths

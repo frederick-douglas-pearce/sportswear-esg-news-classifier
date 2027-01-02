@@ -601,9 +601,15 @@ def test_a_really_unreadable_archive_is_unknown_for_every_subject(audited):
     finally:
         audited.chmod(0o755)
 
+    from tests.test_agent_source_health import healthy_source_context
+
     assert result["daily_labeling_verdict"] == HealthVerdict.UNKNOWN.value
     assert result["archive_readable"] is False
-    assert isinstance(fail_on_unknown_verdict(None, result), StepFailure)
+    # Healthy sources, so the gate fails on the workflow and not on a missing
+    # source check (#396).
+    outcome = fail_on_unknown_verdict(None, {**result, **healthy_source_context()})
+    assert isinstance(outcome, StepFailure)
+    assert "daily_labeling" in outcome.error
 
 
 def test_an_unreadable_archive_is_unknown_for_every_subject(audited):
@@ -627,7 +633,9 @@ def test_a_skipped_workflow_records_its_reason(audited):
 
 def test_the_gate_lets_a_detected_stall_complete_the_run(audited):
     """A stall is a verdict, so the auditor reports it rather than failing."""
-    context = check_liveness(None, {})
+    from tests.test_agent_source_health import healthy_source_context
+
+    context = {**check_liveness(None, {}), **healthy_source_context()}
 
     outcome = fail_on_unknown_verdict(None, context)
 
@@ -640,10 +648,14 @@ def test_the_gate_fails_the_run_when_the_archive_is_unreadable(audited):
         side_effect=OSError("permission denied"),
     ):
         context = check_liveness(None, {})
+    from tests.test_agent_source_health import healthy_source_context
 
-    outcome = fail_on_unknown_verdict(None, context)
+    # Healthy sources, so the gate fails on the workflow and not on a missing
+    # source check (#396).
+    outcome = fail_on_unknown_verdict(None, {**context, **healthy_source_context()})
 
     assert isinstance(outcome, StepFailure)
+    assert "daily_labeling" in outcome.error
 
 
 def test_the_gate_fails_an_audit_configured_to_check_nothing():

@@ -294,8 +294,9 @@ prompts/labeling/
 - `alerts.py` - Webhook notifications for Slack/Discord
 
 ### Agent Orchestrator (`src/agent/`)
-- `config.py` - Agent settings (state dir, email, retries, LLM, run-audit cadence, failure-streak threshold)
+- `config.py` - Agent settings (state dir, email, retries, LLM, run-audit cadence, failure-streak threshold, source-health sources and thresholds)
 - `archive.py` - Reader over the run archive; `run_succeeded()` is the shared run classifier
+- `source_health.py` - Per-source collection health from live `collection_runs` rows, pure (#396, D082): `failure_rate`, `no_yield` (always judged, including no finished run), `low_yield` (new articles per successful fetch against a trailing median); `running` rows never count as runs
 - `state.py` - YAML-based state management with checkpointing
 - `runner.py` - Script execution wrapper with retry logic
 - `notifications.py` - Unified notifications (Resend email + webhooks)
@@ -305,7 +306,7 @@ prompts/labeling/
   - `daily_labeling.py` - Collection check → labeling → quality metrics → reports
   - `drift_monitoring.py` - FP/EP classifier drift detection (report-only; alerts only when a check produces no verdict)
   - `website_export.py` - JSON/Atom feed generation + scorecard history storage
-  - `run_audit.py` - Liveness (a workflow that stopped running) and failure streaks (one that runs and fails every time)
+  - `run_audit.py` - Liveness (a workflow that stopped running), failure streaks (one that runs and fails every time) and collection source health (#396, D082)
   - `model_training.py` - Data export → quality check → pause → comparison → promotion → deploy → experiment finalization
 - `__main__.py` - CLI entry point (run, continue, status, list, history)
 
@@ -450,6 +451,7 @@ AGENT_LLM_ANALYSIS=true  # Enable Claude analysis of labeling results
 AGENT_LLM_ERROR_THRESHOLD=0.0  # 0.0 = always run, >0 = only if error_rate exceeds
 AGENT_LLM_MODEL=claude-haiku-5-5  # Model for the daily LLM analysis only (needs a LABELING_MODELS spec, #252)
 AGENT_CONSECUTIVE_FAILURE_THRESHOLD=2  # Escalate after N consecutive failed runs; N<1 fails the check
+AGENT_SOURCE_HEALTH_SPAN_HOURS=72, AGENT_SOURCE_MAX_FAILURE_RATE=0.25, AGENT_SOURCE_NO_YIELD_HOURS=24, AGENT_SOURCE_YIELD_RATIO=0.25, AGENT_SOURCE_BASELINE_DAYS=14  # run_audit's collection source health (#396, D082); out of range fails the check
 
 # Workflow Learning
 SCREENPIPE_API_URL=http://localhost:3030  # Screenpipe REST API
@@ -584,6 +586,7 @@ Similar news stories from different sources are deduplicated before scoring usin
 For full changelog, see [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
 **Recent changes:**
+- **2027-01-02**: `run_audit` judges each collection source from its live `collection_runs` rows (#396, D082). Two new steps, `check_source_health` and `send_source_health_alerts`, flag a source whose fetch failure rate over a span is above a maximum, that saved no new article in a window (including no finished run at all), or whose new articles per successful fetch fell below a share of its trailing median (`src/agent/source_health.py`). A terminal run is any status but `running`; a `running` row is never counted and its count is reported. A degraded source alerts each window and the run completes; a check that cannot run (database, a setting out of range) makes every watched source `unknown`, alerts, and fails the run, so `run_audit` now fails during a database outage. Sources have their own keys and `source_health_summary`; `audit_summary` stays workflows only. The watched and retired source lists are code-only and must cover `SOURCE_UNITS`; the five thresholds are `AGENT_SOURCE_*` settings. The check never reads `error_message`. Tests replace `run_audit._read_source_runs` for every test, unconditionally (`tests/conftest.py`), so no test reaches a real database through the workflow. Does not close #80
 - **2027-01-01**: The series method is recorded, and the launch post states it (#437, D081). Pack-backed claims (counts, charts, tags, quotes) can be re-derived from the repository, and code checks the code-written ones other than the OG card's (#349) and the quotes; a source-backed detail from the full text of a cited article is checked by the owner against it (no script; it elaborates an item the pack holds); quotes stay verbatim from pack excerpts; Claude Code drafts the title and the owner's note. The launch post describes this, with a `## Revisions` section at its end in place of the dated Update notes at its top, and `AI-DISCLOSURE.md` points to it; from issue 2 on, an issue mentions the method only when it departs from it. The skill adds step 6d and, until #438 lands, a full-text copy scan at checklist item 7
 - **2026-12-28**: A dry run reports what rewriting stored titles to `stored_title` would change (#430 PR 1). `scripts/rewrite_stored_titles.py --dry-run` lists the rows by kind (`padded`, `not_normalized`) and source and every collision group (rows sharing PostgreSQL's `lower()` of their rewritten titles) with labels, label agreement under the dedup guard, digest window and trend window membership, and `HUMAN_RULINGS`/`FP_EVAL_HOLDOUTS`/eval-case marks (`src/data_collection/title_rewrite.py`). 2026-12-28: 424 rows would change, no collision group, so #430 does not block #314. The rewrite is PR 2
 - **2026-12-28**: The title check runs on the value stored (#412). `text_normalize.stored_title` (`normalize_text`, then stripped) is what `upsert_article` stores and checks, comparing `lower(title)` in SQL against `lower()` of it and of the normalized title before stripping (a padded row stored earlier), so the check finds what `ix_articles_title_lower` would refuse; the savepoint stays as the race backstop. New titles are stored stripped; rewriting stored titles is #430. `collector.normalize_title`, the in-run key, is `stored_title` lowercased. D076 amendment §3 amended

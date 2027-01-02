@@ -35,6 +35,7 @@ from src.agent.workflows.run_audit import (
     generate_audit_report,
 )
 from tests.test_agent_archive import history, write_archive  # noqa: F401
+from tests.test_agent_source_health import healthy_source_runs
 
 WATCHED = "daily_labeling"
 
@@ -109,6 +110,14 @@ def _audit_pass(directory, run_at=None, channels=None, dry_run=False) -> dict:
     ), patch(
         "src.agent.workflows.run_audit.send_check_failure_notification",
         return_value={"email": True},
+    ), patch(
+        # Every watched source healthy (#396), so these tests read the archive
+        # checks alone; tests/test_agent_source_health.py covers the sources.
+        "src.agent.workflows.run_audit._read_source_runs",
+        side_effect=healthy_source_runs,
+    ), patch(
+        "src.agent.workflows.run_audit.send_source_health_notification",
+        return_value={"email": True},
     ):
         for step in RunAuditWorkflow.steps:
             if dry_run and step.skip_on_dry_run:
@@ -161,6 +170,8 @@ def test_the_registered_step_order_is_the_one_the_dedupe_depends_on():
         "send_stale_alerts",
         "check_failure_streaks",
         "send_failure_escalations",
+        "check_source_health",
+        "send_source_health_alerts",
         "generate_audit_report",
         "fail_on_unknown_verdict",
     ]
@@ -175,19 +186,24 @@ def test_only_the_alerting_steps_are_skipped_on_a_dry_run():
 
     assert flags["check_failure_streaks"] is False
     assert flags["send_failure_escalations"] is True
+    assert flags["check_source_health"] is False
+    assert flags["send_source_health_alerts"] is True
     assert flags["generate_audit_report"] is False
     assert flags["fail_on_unknown_verdict"] is False
 
 
 def test_the_workflow_runs_end_to_end_over_its_registered_steps(audited, tmp_path):
-    """The six steps compose through the real runner, not only as loose handlers."""
+    """The registered steps compose through the real runner, not only as loose handlers."""
     _live_failing_twice(audited)
     manager = StateManager(state_file=tmp_path / "state.yaml")
 
     with patch(
         "src.agent.workflows.run_audit.send_consecutive_failure_notification",
         return_value={"email": True},
-    ), patch("src.agent.workflows.run_audit.send_stale_workflow_notification"):
+    ), patch("src.agent.workflows.run_audit.send_stale_workflow_notification"), patch(
+        "src.agent.workflows.run_audit._read_source_runs",
+        side_effect=healthy_source_runs,
+    ):
         result = RunAuditWorkflow(state_manager=manager).run()
 
     assert result.context["failure_escalations_due"] == [WATCHED]
@@ -625,8 +641,9 @@ def test_a_clean_audit_still_reports_no_action_needed(audited):
     report = generate_audit_report(None, context)
 
     assert report["audit_summary"]["all_checked_healthy"] is True
-    assert report["recommendation"] == (
-        "No action needed - every audited workflow is running."
+    assert report["recommendation"].startswith(
+        "No action needed - every audited workflow is running and every watched "
+        "collection source is healthy."
     )
 
 
