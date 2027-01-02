@@ -175,9 +175,10 @@ class AgentSettings:
     #
     # Which collection sources `run_audit` judges, and which it deliberately
     # does not, each with its reason. Code-only, like the cadence dicts above:
-    # which sources are watched is a governance decision. A test requires the
-    # two together to equal `fetch_failures.SOURCE_UNITS`, so a new source with
-    # no health check breaks CI instead of going unwatched.
+    # which sources are watched is a governance decision.
+    # tests/test_agent_source_health.py::test_every_run_source_is_watched_or_retired_with_a_reason
+    # requires the two together to equal `fetch_failures.SOURCE_UNITS`, so a new
+    # source with no health check breaks CI instead of going unwatched.
     source_health_sources: tuple[str, ...] = ("newsdata", "gdelt_gkg")
     source_health_retired: dict[str, str] = field(
         default_factory=lambda: {

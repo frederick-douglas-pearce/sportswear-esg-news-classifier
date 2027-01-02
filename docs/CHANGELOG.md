@@ -11,8 +11,8 @@ This document tracks significant changes to the ESG News Classifier pipeline, in
 - A degraded source alerts (`notifications.send_source_health_notification`: source, conditions, observed values, thresholds) every audit window and lets the run complete. A check that cannot run makes every watched source `unknown`, sends a check-failure alert and fails the run: `run_audit` now fails during a database outage, after its archive checks have run and alerted.
 - Source verdicts use `source_health_<source>` subjects, `SOURCES_KEY` and their own `source_health_summary`; `audit_summary` stays workflows only and goes non-healthy when a source is degraded, unknown or unchecked.
 - `source_health_sources` and `source_health_retired` (code-only) must together equal `SOURCE_UNITS`. The check selects counts only and never reads `error_message`.
-- D082 amends three of D075's consequences for #396 (stale `running` rows, `failed` runs, yield normalization). #80's collection half stays open.
-- Tests: `tests/conftest.py` replaces `run_audit._read_source_runs` for every test with a reader that raises, so no test reaches a real database through the workflow.
+- D082 amends D075's consequence for #396 (stale `running` rows, `failed` runs, a NULL source) and fixes how yield is computed (new articles per successful fetch). #80's collection half stays open.
+- Tests: `tests/conftest.py` replaces `run_audit._read_source_runs` for every test, unconditionally, with a reader that raises, so no test reaches a real database through the workflow.
 
 ### 2027-01-01: The series method is recorded, and the launch post states it (#437, D081)
 

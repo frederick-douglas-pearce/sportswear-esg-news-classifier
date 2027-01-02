@@ -610,7 +610,7 @@ def query_source_runs(session: Any, sources: list[str], since: datetime) -> list
     """The live `collection_runs` rows of the watched sources since ``since``.
 
     Selects counts only, **never `error_message`**: an older row's message can
-    quote a request URL, and before #402 NewsData's key travelled in the URL
+    quote a request URL, and before #402 NewsData's key traveled in the URL
     (#400). What the check does not read, no alert or archive can carry (D082).
 
     A row with a NULL source is left out by the ``IN`` filter; none can be
@@ -651,11 +651,13 @@ def query_source_runs(session: Any, sources: list[str], since: datetime) -> list
 def _read_source_runs(sources: list[str], since: datetime) -> list[SourceRun]:
     """Open a session and read the runs.
 
-    The database module is imported here, not at module scope (the
-    `website_export` precedent): importing it builds an engine, and the auditor's
-    archive checks must not depend on that. The test suite replaces this
-    function (tests/conftest.py), so no test reaches a real database through the
-    workflow.
+    The database module is imported here rather than at module scope (the
+    `website_export` precedent), as module hygiene only: `workflows/__init__`
+    already imports it through `daily_labeling`, so a malformed database URL
+    stops the agent at import, before any step runs. What this step turns into
+    ``unknown`` is a failure at connect or query time. The test suite replaces
+    this function for every test (`tests/conftest.py::_refuse_real_source_runs`),
+    so no test reaches a real database through the workflow.
     """
     from src.data_collection.database import db
 
@@ -681,8 +683,9 @@ def check_source_health(
     * a source that was judged -> ``healthy`` or ``degraded`` (a degraded source
       alerts and lets the run complete, the D012 reading of a real detection);
     * the check could not run -- the database could not be reached or queried,
-      or a setting would not parse -> ``unknown`` for every watched source, and
-      the terminal gate fails the run;
+      a setting would not parse, the watched and retired source lists are
+      unusable (empty, or overlapping), or the rows could not be judged ->
+      ``unknown`` for every watched source, and the terminal gate fails the run;
     * a retired source -> ``skipped``, with its reason.
 
     **It does not short-circuit on the liveness step's config error or on an
@@ -731,20 +734,28 @@ def check_source_health(
     try:
         runs = _read_source_runs(watched, now - thresholds.lookback())
     except Exception as exc:  # noqa: BLE001 -- any failure to read is "cannot tell"
-        # Broad on purpose: SQLAlchemy's errors are not OSError, and an import
-        # or connect failure is as much "cannot tell" as a failed query.
+        # Broad on purpose: SQLAlchemy's errors are not OSError, and a connect
+        # failure is as much "cannot tell" as a failed query.
         return cannot_run(f"could not read collection_runs: {_describe_error(exc)}")
 
-    outcomes = evaluate_sources(runs, watched, now, thresholds)
-    for source, outcome in outcomes.items():
-        key = source_subject(source)
-        result[f"{key}_verdict"] = outcome["verdict"]
-        result[f"{key}_conditions"] = outcome["conditions"]
-        result[f"{key}_not_judged"] = outcome["not_judged"]
-        result[f"{key}_observed"] = outcome["observed"]
-        if outcome["conditions"]:
-            result[f"{key}_error"] = describe_conditions(outcome)
-            result["degraded_sources"].append(source)
+    try:
+        outcomes = evaluate_sources(runs, watched, now, thresholds)
+        judged: dict[str, Any] = {}
+        degraded: list[str] = []
+        for source, outcome in outcomes.items():
+            key = source_subject(source)
+            judged[f"{key}_verdict"] = outcome["verdict"]
+            judged[f"{key}_conditions"] = outcome["conditions"]
+            judged[f"{key}_not_judged"] = outcome["not_judged"]
+            judged[f"{key}_observed"] = outcome["observed"]
+            if outcome["conditions"]:
+                judged[f"{key}_error"] = describe_conditions(outcome)
+                degraded.append(source)
+    except Exception as exc:  # noqa: BLE001 -- a row it cannot judge is "cannot tell"
+        # Raised here, the step would abort the loop: no alert, report or gate.
+        return cannot_run(f"could not judge collection_runs: {_describe_error(exc)}")
+    result.update(judged)
+    result["degraded_sources"] = degraded
     return result
 
 
@@ -801,6 +812,16 @@ def _source_health_clause(context: dict[str, Any]) -> tuple[str, dict[str, Any]]
         summarize({name: context.get(f"{name}_verdict") for name in subjects})
     )
     prefix = source_subject("")
+    if not summary["checked"]:
+        error = context.get("source_health_error")
+        summary["all_checked_healthy"] = False
+        if subjects:
+            return (
+                " No collection source was checked"
+                + (f" ({error})" if error else "")
+                + ", so nothing is watching the collection sources.",
+                summary,
+            )
     if not subjects:
         summary["all_checked_healthy"] = False
         return (
@@ -944,8 +965,9 @@ def generate_audit_report(workflow: Workflow, context: dict[str, Any]) -> dict[s
             + ". These workflows are currently unmonitored."
         )
     else:
-        # Every liveness check passed and the streak check is what made the
-        # summary non-healthy. Without this branch the `unknown` join above
+        # Every liveness check passed, and the streak check or the source-health
+        # check is what made the summary non-healthy; the source clause appended
+        # below says which source. Without this branch the `unknown` join above
         # rendered an empty list.
         recommendation = "Every audited workflow is running on schedule."
 
@@ -983,8 +1005,8 @@ def fail_on_unknown_verdict(
         )
     sources = context.get(SOURCES_KEY) or []
     if not sources:
-        # The source-health step writes its subjects on every path, the failed
-        # ones included, so an absent list means it did not run at all.
+        # An empty or absent list means the step judged nothing: it did not run,
+        # or it was configured with no watched and no retired source.
         return StepFailure(
             error=(
                 "the source-health check recorded no sources, so the collection "

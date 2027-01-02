@@ -85,26 +85,22 @@ def _refuse_real_source_runs(monkeypatch):
     `_read_source_runs`. Tests run that workflow end to end, and a test that
     reached the real database through it would read, and could alert on,
     production rows (#392's leak is the precedent). So the reader is replaced
-    for every test by one that raises; a test that means to exercise the step
-    patches `_read_source_runs` itself, and the loader's query is tested
-    against the test database through `query_source_runs`.
+    for every test, unconditionally, by one that raises; a test that means to
+    exercise the step patches `_read_source_runs` itself, and the loader's query
+    is tested against the test database through `query_source_runs`.
 
-    Patched only once a test module has imported `run_audit`, so the suite's
-    other tests do not import the agent workflows for nothing. Test modules are
-    imported at collection, before any fixture runs.
+    The string target imports `run_audit` on first use. That is safe here: the
+    agent state dir is redirected in `pytest_configure`, before any fixture.
     """
-    import sys
-
-    module = sys.modules.get("src.agent.workflows.run_audit")
-    if module is None:
-        return
 
     def _refuse(sources, since):
         raise SourceRunsNotStubbed(
             "this test did not stub run_audit._read_source_runs"
         )
 
-    monkeypatch.setattr(module, "_read_source_runs", _refuse)
+    monkeypatch.setattr(
+        "src.agent.workflows.run_audit._read_source_runs", _refuse
+    )
 
 
 @pytest.fixture

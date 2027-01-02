@@ -5758,8 +5758,8 @@ state this method; the `sustainability-review` skill's steps 6 and 7 carry §2, 
 **Status:** Accepted (owner, 2027-01-02, at #396's plan gate; architect review 2027-01-02,
 #396 issuecomment-8303839019, approve with changes)
 
-**Context.** A run's exit code misses a slow decline: GDELT's DOC API failed more and more for
-months while most runs still had some successful calls (#387, #388). The collection crons are not
+**Context.** A run's exit code misses a slow decline: a source can fail a growing share of its calls
+while each run still has some successful ones (#387, #388). The collection crons are not
 agent workflows, so `run_audit`'s liveness and failure-streak checks, which read the run archive,
 never see them. D075 gave `collection_runs` per-source fetch metrics for this check and stated, in
 its Consequences, how #396 would read them. D077 §2 left the rule for stale `running` rows to #396.
@@ -5772,7 +5772,11 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
    plain records; the step supplies them from one query.
 2. **The auditor reads a second source.** D014.1's "two checks over one data source" now holds for
    the archive checks only. `run_audit` depends on the database, so a database outage fails its
-   run; the archive checks run and alert first, because `StepFailure` does not halt the step loop.
+   run. The archive checks run and alert first, because they come first in the step order; since
+   `StepFailure` does not halt the step loop, the check-failure alert, the report and the gate still
+   run after the source check fails. A malformed database URL is different: `workflows/__init__`
+   imports the database module through `daily_labeling`, so it stops every agent workflow at import
+   (the shape of #211 and #260, out of scope here).
 3. **Three conditions per watched source, over live runs** (`run_mode = 'live'`):
    `failure_rate` (failed over attempted fetches across a span, above a maximum; not judged below a
    minimum fetch count), `no_yield` (no terminal run that saved a new article in a window, which
@@ -5780,7 +5784,7 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
    fetch in the current 24 h window below a ratio times the median of the earlier windows).
 4. **A terminal run is any status but `running`.** A run whose every call failed is stored
    `partial`, so reading "terminal" as `success` would leave out the runs that carry the failures.
-5. **Amends D075's Consequences for #396, three bullets:**
+5. **Amends D075's Consequences bullet for #396, in four clauses:**
    - (a) A stale `running` row is never counted as a run (D075: counted as a failed run). It is
      inferred stopped, not known to be (D077 §2), and it has no counts. Its count is reported in the
      observed values. A source whose every run is killed reaches `no_yield` with no terminal run. No
@@ -5789,12 +5793,14 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
    - (b) A `failed` run counts only through its fetch counts (D075: a failure whatever its counts
      say). `no_yield` backstops a source whose runs raise before saving; a run that raises after
      saving did yield. Observed values report run counts by status.
-   - (c) Yield is new articles (`articles_fetched`) per successful fetch, as D075 directs, summed
-     within each window, so hours the host was off do not read as a drop. NewsData's
-     `articles_returned` is its page size and carries no yield signal.
-   D075's other #396 bullets stand: a NULL source is excluded by the source filter (none can be
-   written after migration 010, since `create_collection_run` requires one), the scrape columns
-   are not read as source health, and the source list drops `gdelt`.
+   - (c) Yield is per fetch, as D075 said; this fixes it as new articles (`articles_fetched`) per
+     successful fetch, summed within each window, so hours the host was off do not read as a drop.
+     NewsData's `articles_returned` counts the results each page returned, before filters and
+     dedup, so it does not measure new articles.
+   - (d) A NULL source is left out by the source filter (D075: treated as unknown); none can be
+     written after migration 010, since `create_collection_run` requires one.
+   D075's other #396 clauses stand: the scrape columns are not read as source health, and the
+   source list drops `gdelt`.
 6. **Windows.** Disjoint 24 h windows anchored at the time of the check: the current one is the
    last 24 h, the baseline the `baseline_days` windows before it. A baseline window with no
    successful fetch is excluded from the median and from the history floor (half the windows).
@@ -5805,9 +5811,10 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
 7. **Not judged is not `unknown`.** A condition without the data to judge it is recorded in the
    source's `not_judged` with its reason, shown in the report, and does not change the verdict.
    That is safe only because `no_yield` has no floor, so a `healthy` verdict always rests on
-   positive evidence (a test pins it). `unknown` is kept for a check that could not run: the
-   database could not be reached or queried, a setting would not parse, or the source lists are
-   unusable. Then every watched source is `unknown`, a check-failure alert is sent, and the terminal
+   positive evidence (`tests/test_agent_source_health.py::test_no_yield_is_judged_on_a_history_too_thin_for_the_others`
+   pins it). `unknown` is kept for a check that could not run: the database could not be reached
+   or queried, a setting would not parse (including one too large to look back over), the source
+   lists are unusable, or a row could not be judged. Then every watched source is `unknown`, a check-failure alert is sent, and the terminal
    gate fails the run.
 8. **Degraded alerts and completes, every window.** A degraded source is a real detection (D012):
    `send_source_health_notification` names the source, each condition and its observed values, and
@@ -5820,11 +5827,12 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
    unknown or unchecked. The terminal gate reads both subject lists. The step does not stop on the
    liveness config error or an unreadable archive: it reads neither.
 10. **Never `error_message`.** The query selects counts only. An older row's message can quote a
-    request URL, and before #402 NewsData's key travelled in the URL (#400). What the check does not
+    request URL, and before #402 NewsData's key traveled in the URL (#400). What the check does not
     read, no alert or archived context can carry.
 11. **Governance.** `source_health_sources` (watched) and `source_health_retired` (with a reason
-    each) are code-only, like the cadence dicts; a test requires them to cover `SOURCE_UNITS`
-    exactly, so a new source with no health check breaks CI. The five thresholds are environment
+    each) are code-only, like the cadence dicts;
+    `tests/test_agent_source_health.py::test_every_run_source_is_watched_or_retired_with_a_reason`
+    requires them to cover `SOURCE_UNITS` exactly, so a new source with no health check breaks CI. The five thresholds are environment
     settings (`AGENT_SOURCE_HEALTH_SPAN_HOURS` 72, `AGENT_SOURCE_MAX_FAILURE_RATE` 0.25,
     `AGENT_SOURCE_NO_YIELD_HOURS` 24, `AGENT_SOURCE_YIELD_RATIO` 0.25, `AGENT_SOURCE_BASELINE_DAYS`
     14), held raw and parsed at the point of use, refused and never clamped out of range; the
@@ -5836,6 +5844,6 @@ its Consequences, how #396 would read them. D077 §2 left the rule for stale `ru
     exit code, and the backup half is #80's; the comment on #80 offers to amend its collection
     criterion to this span-level check.
 
-**Consequences.** Tests replace `run_audit._read_source_runs` for every test with a reader that
-raises (`tests/conftest.py`), so no test reaches a real database through the workflow; the query is
+**Consequences.** Tests replace `run_audit._read_source_runs` for every test, unconditionally,
+with a reader that raises (`tests/conftest.py::_refuse_real_source_runs`), so no test reaches a real database through the workflow; the query is
 tested against the test database through `query_source_runs`.

@@ -1,7 +1,7 @@
 """Per-source collection health, judged from `collection_runs` (#396, D082).
 
-A run's exit code misses a slow decline: GDELT's DOC API failed more and more
-for months while most runs still had some successful calls (#387, #388). The
+A run's exit code misses a slow decline: a source can fail a growing share of
+its calls while each run still has some successful ones (#387, #388). The
 collection crons are not agent workflows, so `run_audit`'s liveness and
 failure-streak checks never see them. This module judges each watched source
 from its live runs, and `run_audit` hosts it.
@@ -48,7 +48,7 @@ import math
 import statistics
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .health import HealthVerdict
@@ -204,6 +204,23 @@ def parse_source_health_settings(
     if baseline_days < 2:
         return None, f"{variable} must be at least 2; got {values['baseline_days']!r}"
 
+    # A finite value in range can still be too large for a datetime: refuse it
+    # here, naming the variable, rather than let the lookback overflow inside
+    # the database read, where it would be reported as a database error.
+    now = datetime.now(timezone.utc)
+    for name, span in (
+        ("span_hours", lambda: timedelta(hours=span_hours)),
+        ("no_yield_hours", lambda: timedelta(hours=no_yield_hours)),
+        ("baseline_days", lambda: timedelta(days=baseline_days + 1)),
+    ):
+        try:
+            now - span()
+        except (OverflowError, ValueError):
+            return None, (
+                f"{SETTING_VARIABLES[name]} is too large to look back over: "
+                f"{values[name]!r}"
+            )
+
     return (
         SourceHealthSettings(
             span_hours=span_hours,
@@ -241,7 +258,9 @@ def evaluate_source(
     in_span = [run for run in runs if run.started_at >= span_start]
     by_status: dict[str, int] = {}
     for run in in_span:
-        by_status[run.status] = by_status.get(run.status, 0) + 1
+        # str(): the column is nullable, and a None key would not sort.
+        status = str(run.status)
+        by_status[status] = by_status.get(status, 0) + 1
 
     fired: list[str] = []
     not_judged: dict[str, str] = {}

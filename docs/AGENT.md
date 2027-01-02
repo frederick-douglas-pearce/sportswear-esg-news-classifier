@@ -467,8 +467,9 @@ minimum-expected-cell floor would remove the dead reading and that detection tog
 ### Run Audit
 
 **Schedule**: Every 6 hours
-**Purpose**: Two questions over one data source — has a scheduled workflow *stopped running*,
-and is one *running and failing every time*.
+**Purpose**: Has a scheduled workflow *stopped running*, is one *running and failing every
+time* (both from the run archive), and is a collection source degrading (from
+`collection_runs`, #396).
 
 Liveness is the only such net in the system, and it covers a gap none of the other mechanisms
 can. #73 makes a failed step fail its run and #74 makes an unresolved check fail its run — both
@@ -488,8 +489,10 @@ a green light just the same.
 | 2. `send_stale_alerts` | Notify on stalls, an unreadable archive, or an unusable config |
 | 3. `check_failure_streaks` | Count each watched workflow's trailing failed runs (#75) |
 | 4. `send_failure_escalations` | Escalate a workflow that has failed N runs in a row |
-| 5. `generate_audit_report` | Summarize from recorded verdicts rather than inferred health |
-| 6. `fail_on_unknown_verdict` | Fail the run if any audited subject produced no verdict |
+| 5. `check_source_health` | Judge each watched collection source from its live runs (#396) |
+| 6. `send_source_health_alerts` | Alert on a degraded source, or on a source check that could not run |
+| 7. `generate_audit_report` | Summarize from recorded verdicts rather than inferred health |
+| 8. `fail_on_unknown_verdict` | Fail the run if any audited workflow or watched source produced no verdict |
 
 **Alerting exactly once** (D014, corrected by D015). Each pass records a per-workflow
 high-water mark — the newest run id it has alerted for — in this workflow's own archived
@@ -555,8 +558,8 @@ same reason the auditor is in its own skip set.
 agent workflows, so they write no archive and the two checks above never see them. Two more steps,
 `check_source_health` and `send_source_health_alerts`, judge each watched source from its live
 `collection_runs` rows (`src/agent/source_health.py`). A terminal run is any run whose status is
-not `running`, so a `partial` run (every call failed, or a file failed) and a `failed` run count
-through their fetch counts. A `running` row is never counted as a run, because it is inferred
+not `running`, so a `partial` run (one that recorded run errors, such as every call failing or a
+file failing) and a `failed` run count through their fetch counts. A `running` row is never counted as a run, because it is inferred
 stopped, not known to be (D077 §2); its count is reported.
 
 | Condition | Flags when | Not judged when |
@@ -566,8 +569,8 @@ stopped, not known to be (D077 §2); its count is reported.
 | `low_yield` | new articles per successful fetch in the last 24 h is below the ratio × the median of the earlier 24 h windows | no successful fetch in the last 24 h; fewer than half the baseline windows hold one; the median is 0 |
 
 Yield is `articles_fetched` (new articles saved), per successful fetch, so hours the host was off
-do not read as a drop. NewsData's `articles_returned` is its page size, so it carries no yield
-signal. A trailing median catches a step drop, not a slow drift (a drop lasting past about half
+do not read as a drop. NewsData's `articles_returned` counts the results each page returned, before filters and dedup,
+so it does not measure new articles. A trailing median catches a step drop, not a slow drift (a drop lasting past about half
 the baseline becomes the median); a slow decline is `failure_rate`'s to catch. A NewsData article
 GDELT saved first counts as a NewsData duplicate, so a shift in that split can read as NewsData's
 yield falling (an accepted residual).
@@ -575,18 +578,23 @@ yield falling (an accepted residual).
 A degraded source alerts (`send_source_health_notification`, naming the source, each condition and
 its observed values) and lets the run complete, re-alerted each window while it lasts, as a stall
 is. A condition not judged is listed in the report with its reason and does not change the verdict;
-that is safe because `no_yield` is always judged, so `healthy` always rests on evidence. When the
+that is safe because `no_yield` is always judged, so `healthy` always rests on evidence
+(`test_no_yield_is_judged_on_a_history_too_thin_for_the_others` pins it). When the
 check cannot run (the database cannot be reached or queried, a setting will not parse, the source
-lists are unusable), every watched source is `unknown`, a check-failure alert is sent, and the
+lists are unusable, or a row cannot be judged), every watched source is `unknown`, a check-failure alert is sent, and the
 terminal gate fails the run. **So `run_audit` now fails during a database outage**; its archive
-checks still run and alert first. The check never reads `error_message`, so no alert or archived
+checks come first in the step order, so they still run and alert. A malformed database URL is
+different: `workflows/__init__` imports the database module through `daily_labeling`, so it stops
+every agent workflow at import, before any step. The check never reads `error_message`, so no alert or archived
 context carries it.
 
 Sources have their own subjects (`source_health_<source>`), their own key (`SOURCES_KEY`) and their
 own `source_health_summary`; `audit_summary` still lists workflows only, and goes non-healthy when
 a source is degraded, unknown or unchecked. Which sources are watched is code-only
 (`source_health_sources`), with each retired source and its reason in `source_health_retired`
-(`gdelt`, the deleted DOC API); a test requires the two to cover `SOURCE_UNITS`. The thresholds are
+(`gdelt`, the deleted DOC API);
+`tests/test_agent_source_health.py::test_every_run_source_is_watched_or_retired_with_a_reason`
+requires the two to cover `SOURCE_UNITS`. The thresholds are
 raw strings parsed at the point of use and refused, never clamped, out of range:
 
 | Setting | Env | Meaning | Default |

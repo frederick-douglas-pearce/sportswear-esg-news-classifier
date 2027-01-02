@@ -132,9 +132,12 @@ def test_the_defaults_parse():
         ("baseline_days", "1"),
         ("baseline_days", "7.5"),
         ("baseline_days", ""),
+        ("baseline_days", "1000000000"),
+        ("span_hours", "1e9"),
+        ("no_yield_hours", "1e300"),
     ],
 )
-def test_a_setting_out_of_range_is_refused_naming_its_variable(name, raw):
+def test_a_bad_setting_is_refused_naming_its_variable(name, raw):
     parsed, error = parse_source_health_settings({name: raw})
 
     assert parsed is None
@@ -221,12 +224,44 @@ def test_a_failure_rate_over_too_few_fetches_is_not_judged_and_says_so():
 def test_fetches_outside_the_span_do_not_count():
     history = healthy_history() + [run(80, attempted=100, succeeded=0)]
 
-    result = evaluate_source(history, NOW, settings_from(span_hours="72"))
+    short = evaluate_source(history, NOW, settings_from(span_hours="72", max_failure_rate="0.1"))
+    long = evaluate_source(history, NOW, settings_from(span_hours="96", max_failure_rate="0.1"))
 
+    assert "failure_rate" not in short["conditions"]
+    assert short["observed"]["failure_rate"]["fetches_attempted"] == 12 * 7
+    assert "failure_rate" in long["conditions"]
+    assert long["observed"]["failure_rate"]["fetches_attempted"] == 16 * 7 + 100
+
+
+def test_the_failure_rate_fires_only_above_the_maximum():
+    """Strictly above: at a maximum of 0 a source with no failed fetch is healthy."""
+    result = evaluate_source(healthy_history(), NOW, settings_from(max_failure_rate="0"))
+
+    assert result["observed"]["failure_rate"]["fetches_failed"] == 0
     assert "failure_rate" not in result["conditions"]
 
 
-def test_no_new_articles_in_the_span_flags_no_yield():
+def test_exactly_the_minimum_fetch_count_is_judged():
+    history = [run(2, attempted=MIN_FETCHES_FOR_RATE, succeeded=0, new=1)]
+    below = [run(2, attempted=MIN_FETCHES_FOR_RATE - 1, succeeded=0, new=1)]
+
+    assert "failure_rate" in evaluate_source(history, NOW, settings_from())["conditions"]
+    assert "failure_rate" in evaluate_source(below, NOW, settings_from())["not_judged"]
+
+
+def test_a_failed_run_counts_through_its_fetch_counts_only():
+    """D082 §5(b): a `failed` run whose fetches all succeeded adds no failed fetch,
+    and one that saved articles counts as yield."""
+    history = [run(2, status="failed", attempted=7, succeeded=7, new=3)]
+
+    result = evaluate_source(history, NOW, settings_from())
+
+    assert result["observed"]["failure_rate"]["fetches_failed"] == 0
+    assert "no_yield" not in result["conditions"]
+    assert result["observed"]["no_yield"]["runs_with_new_articles"] == 1
+
+
+def test_no_new_articles_in_the_window_flags_no_yield():
     history = healthy_history()
     history = [r for r in history if r.started_at < NOW - timedelta(hours=24)]
     history += [run(h, new=0) for h in (1, 7, 13, 19)]
@@ -236,6 +271,19 @@ def test_no_new_articles_in_the_span_flags_no_yield():
     assert "no_yield" in result["conditions"]
     assert result["observed"]["no_yield"]["terminal_runs"] == 4
     assert result["observed"]["no_yield"]["runs_with_new_articles"] == 0
+
+
+def test_the_no_yield_window_is_the_setting():
+    """Nothing new in the last 20 h: flagged over 12 h, not over 48 h."""
+    history = [r for r in healthy_history() if r.started_at < NOW - timedelta(hours=20)]
+    history += [run(h, new=0) for h in (1, 7, 13, 19)]
+
+    assert "no_yield" in evaluate_source(history, NOW, settings_from(no_yield_hours="12"))[
+        "conditions"
+    ]
+    assert "no_yield" not in evaluate_source(
+        history, NOW, settings_from(no_yield_hours="48")
+    )["conditions"]
 
 
 def test_a_source_with_no_records_is_flagged_not_healthy():
@@ -280,7 +328,7 @@ def test_a_running_row_with_counts_is_still_not_counted():
 
 
 def test_no_yield_is_judged_on_a_history_too_thin_for_the_others():
-    """It has no floor, so `healthy` always rests on positive evidence (I5)."""
+    """It has no floor, so `healthy` always rests on positive evidence (D082 §7)."""
     history = [run(2, attempted=1, succeeded=1, new=1)]
 
     result = evaluate_source(history, NOW, settings_from())
@@ -305,24 +353,65 @@ def test_a_yield_drop_against_the_baseline_flags_low_yield():
 
 
 def test_yield_is_per_successful_fetch_so_downtime_is_not_a_drop():
-    """Half the runs in the current window (the host was off) is not a yield drop."""
+    """One run in four in the current window (the host was off) is not a yield drop.
+
+    Absolute yield would be 5 against 0.5 x 20 and would flag.
+    """
     history = [r for r in healthy_history() if r.started_at < NOW - timedelta(hours=24)]
     history += [run(1)]
 
-    result = evaluate_source(history, NOW, settings_from())
+    result = evaluate_source(history, NOW, settings_from(yield_ratio="0.5"))
 
+    assert "low_yield" not in result["not_judged"]
+    assert "low_yield" not in result["conditions"]
+    assert result["observed"]["low_yield"]["current_per_fetch"] == round(5 / 7, 4)
+
+
+def test_low_yield_fires_only_below_the_ratio():
+    """Strictly below: at a ratio of 1 a steady source is healthy."""
+    result = evaluate_source(healthy_history(), NOW, settings_from(yield_ratio="1"))
+
+    assert "low_yield" not in result["not_judged"]
     assert "low_yield" not in result["conditions"]
 
 
 def test_the_baseline_windows_are_disjoint_days_before_the_current_one():
-    """A drop inside the current 24 h is not in the baseline it is compared with."""
-    history = [run(h, new=0) for h in (1, 7, 13, 19)] + [run(23.5, new=0)]
-    history += [run(24 * k + 3, new=5) for k in range(1, 15)]
+    """The current 24 h is not in the baseline it is compared with.
 
-    result = evaluate_source(history, NOW, settings_from())
+    Baseline days 1-3 only, so a leaked current window would be a fourth window
+    and, at 0 per fetch, would move the median. A run exactly 24 h ago belongs to
+    the current window, not to day 1.
+    """
+    history = [run(h, new=0) for h in (1, 7, 13, 19)] + [run(24, new=0)]
+    history += [run(24 * k + 3, new=5) for k in range(1, 4)]
 
-    assert result["observed"]["low_yield"]["baseline_windows_used"] == 14
-    assert result["observed"]["low_yield"]["baseline_median_per_fetch"] == round(5 / 7, 4)
+    result = evaluate_source(history, NOW, settings_from(baseline_days="4"))
+
+    observed = result["observed"]["low_yield"]
+    assert observed["baseline_windows_used"] == 3
+    assert observed["baseline_median_per_fetch"] == round(5 / 7, 4)
+    assert observed["current_successful_fetches"] == 35
+
+
+def test_the_baseline_length_is_the_setting():
+    """Four baseline days with a successful fetch: judged at 4 days, not at 14."""
+    history = [run(h) for h in (1, 7)] + [run(24 * k + 3) for k in range(1, 5)]
+
+    assert "low_yield" not in evaluate_source(history, NOW, settings_from(baseline_days="4"))[
+        "not_judged"
+    ]
+    assert "low_yield" in evaluate_source(history, NOW, settings_from(baseline_days="14"))[
+        "not_judged"
+    ]
+
+
+def test_exactly_half_the_baseline_windows_is_judged():
+    history = [run(1)] + [run(24 * k + 3) for k in range(1, 8)]
+
+    result = evaluate_source(history, NOW, settings_from(baseline_days="14"))
+
+    assert result["observed"]["low_yield"]["baseline_windows_used"] == 7
+    assert "low_yield" not in result["not_judged"]
 
 
 def test_low_yield_is_not_judged_without_a_current_fetch():
@@ -351,6 +440,14 @@ def test_low_yield_is_not_judged_on_a_zero_baseline():
 
     assert "low_yield" in result["not_judged"]
     assert "0" in result["not_judged"]["low_yield"]
+
+
+def test_a_run_with_no_status_is_judged_not_raised():
+    history = healthy_history() + [run(2, status=None)]
+
+    result = evaluate_source(history, NOW, settings_from())
+
+    assert result["observed"]["runs_by_status"]["None"] == 1
 
 
 def test_terminal_rows_missing_counts_are_reported_and_left_out():
@@ -517,6 +614,8 @@ def test_the_notification_names_source_condition_and_values():
     assert "no new articles in the last 24h" in notification.message
     assert notification.details["conditions"] == ["no_yield"]
     assert notification.details["observed"] == {"no_yield": {"terminal_runs": 0}}
+    assert notification.details["thresholds"] == {"no_yield_hours": 24.0}
+    assert notification.notification_type.value == "check_failed"
     assert notification.severity == "error"
 
 
@@ -543,8 +642,59 @@ def test_a_check_that_could_not_run_sends_a_check_failure_alert():
     assert result["source_alert_reason"] == "source_health_unchecked"
 
 
+def test_the_query_selects_counts_and_never_error_message():
+    """D082 §10, pinned at the selection: the columns handed to `session.query`."""
+    from src.agent.workflows.run_audit import query_source_runs
+
+    session = MagicMock()
+    session.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
+
+    query_source_runs(session, ["newsdata"], NOW)
+
+    selected = {column.key for column in session.query.call_args.args}
+    assert selected == {
+        "source",
+        "started_at",
+        "status",
+        "fetches_attempted",
+        "fetches_succeeded",
+        "articles_fetched",
+    }
+
+
+def test_a_row_the_evaluator_cannot_judge_is_unknown_not_a_crash():
+    """Raised from the step, it would abort the loop: no alert, report or gate."""
+    with (
+        patch(
+            "src.agent.workflows.run_audit._read_source_runs",
+            side_effect=healthy_source_runs,
+        ),
+        patch(
+            "src.agent.workflows.run_audit.evaluate_sources",
+            side_effect=TypeError("cannot compare"),
+        ),
+    ):
+        outcome = check_source_health(None, {})
+
+    assert isinstance(outcome, StepFailure)
+    assert "could not judge" in outcome.context["source_health_error"]
+    for source in agent_settings.source_health_sources:
+        assert outcome.context[f"{subject(source)}_verdict"] == HealthVerdict.UNKNOWN.value
+
+
+def test_a_degraded_source_is_alerted_again_every_pass():
+    """D082 §8: no high-water mark, so each audit window alerts."""
+    notifier = MagicMock(return_value={"email": True})
+    with patch("src.agent.workflows.run_audit.send_source_health_notification", notifier):
+        for _ in range(2):
+            send_source_health_alerts(None, _degraded_context())
+
+    assert notifier.call_count == 2
+    assert [c.kwargs["source"] for c in notifier.call_args_list] == ["newsdata", "newsdata"]
+
+
 def test_no_error_message_reaches_the_context_or_the_alert():
-    """I3: the check never reads `collection_runs.error_message`."""
+    """D082 §10: the check never reads `collection_runs.error_message`."""
     import dataclasses
 
     assert "error_message" not in {f.name for f in dataclasses.fields(SourceRun)}
@@ -574,11 +724,21 @@ def one_workflow(tmp_path):
         yield
 
 
+def _archive_checks() -> dict:
+    """Liveness and the streak check, both clean, as the registered steps run them."""
+    from src.agent.workflows.run_audit import check_failure_streaks
+
+    liveness = check_liveness(None, {})
+    return {**liveness, **check_failure_streaks(None, liveness)}
+
+
 def test_source_subjects_stay_out_of_the_workflow_summary(one_workflow):
-    """I1: a degraded source is not called a stalled workflow."""
-    context = {**check_liveness(None, {}), **_degraded_context()}
+    """D082 §9: a degraded source is not called a stalled workflow."""
+    context = {**_archive_checks(), **_degraded_context()}
 
     report = generate_audit_report(None, context)
+
+    assert "No action needed" not in report["recommendation"]
 
     assert report["audit_summary"]["checked"] == ["daily_labeling"]
     assert report["audit_summary"]["all_checked_healthy"] is False
@@ -590,14 +750,7 @@ def test_source_subjects_stay_out_of_the_workflow_summary(one_workflow):
 
 
 def test_a_clean_audit_names_the_sources_healthy(one_workflow):
-    from src.agent.workflows.run_audit import check_failure_streaks
-
-    liveness = check_liveness(None, {})
-    context = {
-        **liveness,
-        **check_failure_streaks(None, liveness),
-        **healthy_source_context(),
-    }
+    context = {**_archive_checks(), **healthy_source_context()}
 
     report = generate_audit_report(None, context)
 
@@ -619,8 +772,34 @@ def test_the_report_names_conditions_not_judged(one_workflow):
     assert "not judged: failure_rate" in report["recommendation"]
 
 
+def test_an_unknown_source_makes_the_summary_non_healthy(one_workflow):
+    with patch("src.agent.workflows.run_audit._read_source_runs",
+               side_effect=RuntimeError("down")):
+        outcome = check_source_health(None, {})
+    context = {**_archive_checks(), **outcome.context}
+
+    report = generate_audit_report(None, context)
+
+    assert report["audit_summary"]["all_checked_healthy"] is False
+    assert report["audit_summary"]["unknown"] == []
+    assert "No action needed" not in report["recommendation"]
+    assert "newsdata: unknown" in report["recommendation"]
+
+
+def test_a_check_with_every_source_skipped_says_why(one_workflow):
+    with patch.object(agent_settings, "source_health_sources", ()):
+        outcome = check_source_health(None, {})
+    context = {**_archive_checks(), **outcome.context}
+
+    report = generate_audit_report(None, context)
+
+    assert report["audit_summary"]["all_checked_healthy"] is False
+    assert "No collection source was checked" in report["recommendation"]
+    assert "no collection source is watched" in report["recommendation"]
+
+
 def test_an_absent_source_check_does_not_read_as_healthy(one_workflow):
-    context = check_liveness(None, {})
+    context = _archive_checks()
 
     report = generate_audit_report(None, context)
     gate = fail_on_unknown_verdict(None, context)
@@ -731,13 +910,24 @@ def test_the_query_reads_live_rows_of_the_watched_sources_in_the_window():
         row("gdelt", "live", 1),
     ]
     ids = [r.id for r in seeded]
+    from sqlalchemy import event
+
+    statements: list[str] = []
+
+    def record(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
     try:
         with database.get_session() as session:
             session.add_all(seeded)
-        with database.get_session() as session:
-            runs = query_source_runs(
-                session, ["newsdata", "gdelt_gkg"], now - timedelta(hours=48)
-            )
+        event.listen(database.engine, "before_cursor_execute", record)
+        try:
+            with database.get_session() as session:
+                runs = query_source_runs(
+                    session, ["newsdata", "gdelt_gkg"], now - timedelta(hours=48)
+                )
+        finally:
+            event.remove(database.engine, "before_cursor_execute", record)
     finally:
         with database.get_session() as session:
             session.query(CollectionRun).filter(CollectionRun.id.in_(ids)).delete(
@@ -749,4 +939,6 @@ def test_the_query_reads_live_rows_of_the_watched_sources_in_the_window():
         ("newsdata", "success"),
     ]
     assert all(r.fetches_attempted == 7 and r.articles_fetched == 3 for r in runs)
-    assert "SECRET" not in repr(runs)
+    selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    assert selects
+    assert not any("error_message" in s for s in selects)
