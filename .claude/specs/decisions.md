@@ -5752,3 +5752,90 @@ which the pack does not hold. The issue disclosed this in its note; `posts/READM
 state this method; the `sustainability-review` skill's steps 6 and 7 carry §2, §4 and §5;
 `AI-DISCLOSURE.md` points to the launch post for how a post is drafted. #438 and #439 item 4 replace
 §4's interim measures when they land.
+
+## D082: run_audit Judges Each Collection Source From Its Live Runs, With Terminal Runs Defined and Running Rows Never Counted (#396, for #388)
+
+**Status:** Accepted (owner, 2027-01-02, at #396's plan gate; architect review 2027-01-02,
+#396 issuecomment-8303839019, approve with changes)
+
+**Context.** A run's exit code misses a slow decline: GDELT's DOC API failed more and more for
+months while most runs still had some successful calls (#387, #388). The collection crons are not
+agent workflows, so `run_audit`'s liveness and failure-streak checks, which read the run archive,
+never see them. D075 gave `collection_runs` per-source fetch metrics for this check and stated, in
+its Consequences, how #396 would read them. D077 §2 left the rule for stale `running` rows to #396.
+
+**Decision.**
+1. **Host: two steps in `run_audit`** (`check_source_health`, `send_source_health_alerts`), after
+   the failure-streak steps. Not a new `source_health` workflow on its own cron (a cron entry and up
+   to a day's latency for one check), and not a `daily_labeling` step (collection failures would
+   become labeling failure streaks). The rules live in `src/agent/source_health.py`, pure, reading
+   plain records; the step supplies them from one query.
+2. **The auditor reads a second source.** D014.1's "two checks over one data source" now holds for
+   the archive checks only. `run_audit` depends on the database, so a database outage fails its
+   run; the archive checks run and alert first, because `StepFailure` does not halt the step loop.
+3. **Three conditions per watched source, over live runs** (`run_mode = 'live'`):
+   `failure_rate` (failed over attempted fetches across a span, above a maximum; not judged below a
+   minimum fetch count), `no_yield` (no terminal run that saved a new article in a window, which
+   includes no terminal run at all; always judged) and `low_yield` (new articles per successful
+   fetch in the current 24 h window below a ratio times the median of the earlier windows).
+4. **A terminal run is any status but `running`.** A run whose every call failed is stored
+   `partial`, so reading "terminal" as `success` would leave out the runs that carry the failures.
+5. **Amends D075's Consequences for #396, three bullets:**
+   - (a) A stale `running` row is never counted as a run (D075: counted as a failed run). It is
+     inferred stopped, not known to be (D077 §2), and it has no counts. Its count is reported in the
+     observed values. A source whose every run is killed reaches `no_yield` with no terminal run. No
+     migration, and no cron-or-person marker (deferred by #393). Accepted residual: runs killed
+     part of the time while the rest still yield raise no alert.
+   - (b) A `failed` run counts only through its fetch counts (D075: a failure whatever its counts
+     say). `no_yield` backstops a source whose runs raise before saving; a run that raises after
+     saving did yield. Observed values report run counts by status.
+   - (c) Yield is new articles (`articles_fetched`) per successful fetch, as D075 directs, summed
+     within each window, so hours the host was off do not read as a drop. NewsData's
+     `articles_returned` is its page size and carries no yield signal.
+   D075's other #396 bullets stand: a NULL source is excluded by the source filter (none can be
+   written after migration 010, since `create_collection_run` requires one), the scrape columns
+   are not read as source health, and the source list drops `gdelt`.
+6. **Windows.** Disjoint 24 h windows anchored at the time of the check: the current one is the
+   last 24 h, the baseline the `baseline_days` windows before it. A baseline window with no
+   successful fetch is excluded from the median and from the history floor (half the windows).
+   `low_yield` is not judged when the current window has no successful fetch (`no_yield` and
+   `failure_rate` own that case), below the floor, or on a zero median. A trailing median catches a
+   step drop, not a slow drift: a drop that outlasts about half the baseline becomes the median. A
+   slow decline is `failure_rate`'s to catch.
+7. **Not judged is not `unknown`.** A condition without the data to judge it is recorded in the
+   source's `not_judged` with its reason, shown in the report, and does not change the verdict.
+   That is safe only because `no_yield` has no floor, so a `healthy` verdict always rests on
+   positive evidence (a test pins it). `unknown` is kept for a check that could not run: the
+   database could not be reached or queried, a setting would not parse, or the source lists are
+   unusable. Then every watched source is `unknown`, a check-failure alert is sent, and the terminal
+   gate fails the run.
+8. **Degraded alerts and completes, every window.** A degraded source is a real detection (D012):
+   `send_source_health_notification` names the source, each condition and its observed values, and
+   the run completes. It repeats every audit window while the condition lasts, with no high-water
+   mark (the `send_stale_alerts` precedent); the auditor's read-back of its own archive is unchanged.
+9. **Separate subjects.** Source verdicts are `source_health_<source>` subjects under their own
+   `SOURCES_KEY`, with their own `source_health_summary`. `AUDITED_KEY` and `audit_summary` (the
+   typed shape #77/#78/#79 bind to) stay workflows only, so a degraded source is never reported as
+   a stalled workflow; `audit_summary.all_checked_healthy` goes false when a source is degraded,
+   unknown or unchecked. The terminal gate reads both subject lists. The step does not stop on the
+   liveness config error or an unreadable archive: it reads neither.
+10. **Never `error_message`.** The query selects counts only. An older row's message can quote a
+    request URL, and before #402 NewsData's key travelled in the URL (#400). What the check does not
+    read, no alert or archived context can carry.
+11. **Governance.** `source_health_sources` (watched) and `source_health_retired` (with a reason
+    each) are code-only, like the cadence dicts; a test requires them to cover `SOURCE_UNITS`
+    exactly, so a new source with no health check breaks CI. The five thresholds are environment
+    settings (`AGENT_SOURCE_HEALTH_SPAN_HOURS` 72, `AGENT_SOURCE_MAX_FAILURE_RATE` 0.25,
+    `AGENT_SOURCE_NO_YIELD_HOURS` 24, `AGENT_SOURCE_YIELD_RATIO` 0.25, `AGENT_SOURCE_BASELINE_DAYS`
+    14), held raw and parsed at the point of use, refused and never clamped out of range; the
+    minimum fetch count and the history floor are code constants. #410 keeps measuring the bulk
+    path in operation.
+12. **Accepted residual: cross-source dedupe.** A NewsData article GDELT saved first counts as a
+    NewsData duplicate, so a shift in that split can read as NewsData's yield falling.
+13. **#80 stays open.** A single run that filters every article is still not distinguishable by
+    exit code, and the backup half is #80's; the comment on #80 offers to amend its collection
+    criterion to this span-level check.
+
+**Consequences.** Tests replace `run_audit._read_source_runs` for every test with a reader that
+raises (`tests/conftest.py`), so no test reaches a real database through the workflow; the query is
+tested against the test database through `query_source_runs`.

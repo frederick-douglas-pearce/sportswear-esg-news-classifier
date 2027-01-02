@@ -627,7 +627,9 @@ def test_a_skipped_workflow_records_its_reason(audited):
 
 def test_the_gate_lets_a_detected_stall_complete_the_run(audited):
     """A stall is a verdict, so the auditor reports it rather than failing."""
-    context = check_liveness(None, {})
+    from tests.test_agent_source_health import healthy_source_context
+
+    context = {**check_liveness(None, {}), **healthy_source_context()}
 
     outcome = fail_on_unknown_verdict(None, context)
 

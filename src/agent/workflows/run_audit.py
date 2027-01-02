@@ -1,4 +1,11 @@
-"""Run-archive audit: detect a scheduled workflow that has stopped running.
+"""Run audit: detect scheduled work that has stopped, or keeps failing.
+
+It reads two sources. The run archive, for the agent workflows (liveness, #76;
+failure streaks, #75). And `collection_runs`, for the collection sources, whose
+crons are not agent workflows and write no archive (source health, #396, D082;
+the rules are in `src/agent/source_health.py`). The second makes the auditor
+depend on the database: a database outage fails its run, after the archive
+checks have run and alerted.
 
 This is the Class-B half of #76, and the only liveness net in the system.
 #73 makes a failed step fail its run, #74 makes an unresolved check fail its
@@ -61,8 +68,16 @@ from ..notifications import (
     delivered,
     send_check_failure_notification,
     send_consecutive_failure_notification,
+    send_source_health_notification,
     send_stale_workflow_notification,
 )
+from ..source_health import (
+    SourceRun,
+    describe_conditions,
+    evaluate_sources,
+    parse_source_health_settings,
+)
+from ..source_health import subject as source_subject
 from .base import (
     StepDefinition,
     StepFailure,
@@ -76,6 +91,12 @@ logger = logging.getLogger(__name__)
 #: Context key holding every subject this run audited, so that the terminal
 #: gate can build itself over the same set the check step actually used.
 AUDITED_KEY = "audited_workflows"
+
+#: Context key holding every source subject the source-health check used (#396).
+#: Kept apart from `AUDITED_KEY`, so `audit_summary` -- the typed shape
+#: #77/#78/#79 bind to -- still lists workflows only, and a degraded source is
+#: never reported as a stalled workflow (D082).
+SOURCES_KEY = "source_health_subjects"
 
 #: This workflow's own name, bound once. The escalation dedupe below reads this
 #: workflow's *previous* archived run, so the name is used as data and not only
@@ -585,6 +606,227 @@ def send_failure_escalations(
     return result
 
 
+def query_source_runs(session: Any, sources: list[str], since: datetime) -> list[SourceRun]:
+    """The live `collection_runs` rows of the watched sources since ``since``.
+
+    Selects counts only, **never `error_message`**: an older row's message can
+    quote a request URL, and before #402 NewsData's key travelled in the URL
+    (#400). What the check does not read, no alert or archive can carry (D082).
+
+    A row with a NULL source is left out by the ``IN`` filter; none can be
+    written after migration 010, since `create_collection_run` requires one.
+    """
+    from src.data_collection.models import CollectionRun
+
+    rows = (
+        session.query(
+            CollectionRun.source,
+            CollectionRun.started_at,
+            CollectionRun.status,
+            CollectionRun.fetches_attempted,
+            CollectionRun.fetches_succeeded,
+            CollectionRun.articles_fetched,
+        )
+        .filter(
+            CollectionRun.source.in_(sources),
+            CollectionRun.run_mode == "live",
+            CollectionRun.started_at >= since,
+        )
+        .order_by(CollectionRun.started_at)
+        .all()
+    )
+    return [
+        SourceRun(
+            source=row.source,
+            started_at=row.started_at,
+            status=row.status,
+            fetches_attempted=row.fetches_attempted,
+            fetches_succeeded=row.fetches_succeeded,
+            articles_fetched=row.articles_fetched,
+        )
+        for row in rows
+    ]
+
+
+def _read_source_runs(sources: list[str], since: datetime) -> list[SourceRun]:
+    """Open a session and read the runs.
+
+    The database module is imported here, not at module scope (the
+    `website_export` precedent): importing it builds an engine, and the auditor's
+    archive checks must not depend on that. The test suite replaces this
+    function (tests/conftest.py), so no test reaches a real database through the
+    workflow.
+    """
+    from src.data_collection.database import db
+
+    with db.get_session() as session:
+        return query_source_runs(session, sources, since)
+
+
+def _describe_error(exc: BaseException) -> str:
+    """The exception's type and first line, bounded for an alert."""
+    first = str(exc).strip().splitlines()[0] if str(exc).strip() else ""
+    text = f"{type(exc).__name__}: {first}" if first else type(exc).__name__
+    return text if len(text) <= 300 else text[:297] + "..."
+
+
+def check_source_health(
+    workflow: Workflow, context: dict[str, Any]
+) -> dict[str, Any] | StepFailure:
+    """Judge each watched collection source from its live runs (#396, D082).
+
+    The conditions and their rules are `source_health`'s. This step supplies the
+    runs and maps the outcome onto the context:
+
+    * a source that was judged -> ``healthy`` or ``degraded`` (a degraded source
+      alerts and lets the run complete, the D012 reading of a real detection);
+    * the check could not run -- the database could not be reached or queried,
+      or a setting would not parse -> ``unknown`` for every watched source, and
+      the terminal gate fails the run;
+    * a retired source -> ``skipped``, with its reason.
+
+    **It does not short-circuit on the liveness step's config error or on an
+    unreadable archive:** it reads neither.
+    """
+    settings = agent_settings
+    watched = list(settings.source_health_sources)
+    retired = dict(settings.source_health_retired)
+    now = datetime.now(timezone.utc)
+
+    subjects = sorted(source_subject(s) for s in set(watched) | set(retired))
+    result: dict[str, Any] = {
+        SOURCES_KEY: subjects,
+        "source_health_checked_at": now.isoformat(),
+        "degraded_sources": [],
+    }
+    for source, reason in sorted(retired.items()):
+        result[f"{source_subject(source)}_verdict"] = HealthVerdict.SKIPPED.value
+        result[f"{source_subject(source)}_skip_reason"] = reason
+
+    def cannot_run(error: str) -> StepFailure:
+        logger.error(f"source health check could not run: {error}")
+        for source in watched:
+            result[f"{source_subject(source)}_verdict"] = HealthVerdict.UNKNOWN.value
+            result[f"{source_subject(source)}_error"] = error
+        result["source_health_error"] = error
+        return StepFailure(error=error, context=result)
+
+    overlap = sorted(set(watched) & set(retired))
+    if overlap:
+        return cannot_run(
+            "these sources are configured as both watched and retired, so their "
+            "verdict is ambiguous: " + ", ".join(overlap)
+        )
+    if not watched:
+        return cannot_run(
+            "no collection source is watched, so this check would judge nothing "
+            "and report success; an empty check is not a healthy one"
+        )
+
+    thresholds, error = parse_source_health_settings(settings.source_health_settings_raw)
+    if error is not None:
+        return cannot_run(error)
+    result["source_health_thresholds"] = thresholds.as_dict()
+
+    try:
+        runs = _read_source_runs(watched, now - thresholds.lookback())
+    except Exception as exc:  # noqa: BLE001 -- any failure to read is "cannot tell"
+        # Broad on purpose: SQLAlchemy's errors are not OSError, and an import
+        # or connect failure is as much "cannot tell" as a failed query.
+        return cannot_run(f"could not read collection_runs: {_describe_error(exc)}")
+
+    outcomes = evaluate_sources(runs, watched, now, thresholds)
+    for source, outcome in outcomes.items():
+        key = source_subject(source)
+        result[f"{key}_verdict"] = outcome["verdict"]
+        result[f"{key}_conditions"] = outcome["conditions"]
+        result[f"{key}_not_judged"] = outcome["not_judged"]
+        result[f"{key}_observed"] = outcome["observed"]
+        if outcome["conditions"]:
+            result[f"{key}_error"] = describe_conditions(outcome)
+            result["degraded_sources"].append(source)
+    return result
+
+
+def send_source_health_alerts(
+    workflow: Workflow, context: dict[str, Any]
+) -> dict[str, Any]:
+    """Alert on every degraded source, or on a check that could not run.
+
+    Repeats every audit window while the condition lasts, with no high-water
+    mark: the `send_stale_alerts` precedent (D082).
+    """
+    sent: list[dict[str, Any]] = []
+
+    error = context.get("source_health_error")
+    if error:
+        channels = send_check_failure_notification(
+            check_name="collection source health", reason=str(error)
+        )
+        sent.append(
+            {
+                "subject": "collection source health",
+                "channels": channels,
+                "delivered": delivered(channels),
+            }
+        )
+        return {
+            "source_alerts_sent": sent,
+            "source_alerts_delivered": any(a["delivered"] for a in sent),
+            "source_alert_reason": "source_health_unchecked",
+        }
+
+    for source in context.get("degraded_sources") or []:
+        key = source_subject(source)
+        channels = send_source_health_notification(
+            source=source,
+            conditions=list(context.get(f"{key}_conditions") or []),
+            description=str(context.get(f"{key}_error") or ""),
+            observed=dict(context.get(f"{key}_observed") or {}),
+            thresholds=dict(context.get("source_health_thresholds") or {}),
+        )
+        sent.append({"subject": source, "channels": channels, "delivered": delivered(channels)})
+
+    return {
+        "source_alerts_sent": sent,
+        "source_alerts_delivered": any(a["delivered"] for a in sent),
+        "source_alert_reason": "degraded_sources_reported" if sent else "nothing_to_report",
+    }
+
+
+def _source_health_clause(context: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The report's source-health sentence and its typed summary."""
+    subjects = context.get(SOURCES_KEY) or []
+    summary = dict(
+        summarize({name: context.get(f"{name}_verdict") for name in subjects})
+    )
+    prefix = source_subject("")
+    if not subjects:
+        summary["all_checked_healthy"] = False
+        return (
+            " The source-health check did not run, so nothing is watching the "
+            "collection sources.",
+            summary,
+        )
+
+    lines = []
+    for name in summary["checked"]:
+        source = name[len(prefix):]
+        verdict = context.get(f"{name}_verdict")
+        not_judged = context.get(f"{name}_not_judged") or {}
+        line = f"{source}: {verdict}"
+        if verdict == HealthVerdict.DEGRADED.value:
+            line += f" ({context.get(f'{name}_error')})"
+        elif verdict == HealthVerdict.UNKNOWN.value:
+            line += f" ({context.get(f'{name}_error') or 'no verdict'})"
+        if not_judged:
+            line += "; not judged: " + ", ".join(
+                f"{condition} ({reason})" for condition, reason in sorted(not_judged.items())
+            )
+        lines.append(line)
+    return " Collection sources - " + "; ".join(lines) + ".", summary
+
+
 def _repeatedly_failing(context: dict[str, Any], subjects: list[str]) -> list[str]:
     """Audited subjects whose trailing failure streak has reached the threshold.
 
@@ -668,6 +910,13 @@ def generate_audit_report(workflow: Workflow, context: dict[str, Any]) -> dict[s
         summary["all_checked_healthy"] = False
     summary["failing_repeatedly"] = failing
 
+    # Sources have their own typed summary (D082): `summary` stays workflows
+    # only, but it must not claim every check passed while a source is degraded,
+    # unknown, or unchecked -- the same two-surface rule as the streak above.
+    source_clause, source_summary = _source_health_clause(context)
+    if not source_summary["all_checked_healthy"]:
+        summary["all_checked_healthy"] = False
+
     if not subjects:
         # No subjects means `check_liveness` rejected the cadence config; the
         # summary is already non-healthy (`summarize` refuses vacuous truth),
@@ -679,7 +928,10 @@ def generate_audit_report(workflow: Workflow, context: dict[str, Any]) -> dict[s
             "no workflow has a liveness detector."
         )
     elif summary["all_checked_healthy"]:
-        recommendation = "No action needed - every audited workflow is running."
+        recommendation = (
+            "No action needed - every audited workflow is running and every "
+            "watched collection source is healthy."
+        )
     elif summary["degraded"]:
         recommendation = (
             "Stalled: " + ", ".join(summary["degraded"]) + ". Check cron and the "
@@ -699,8 +951,9 @@ def generate_audit_report(workflow: Workflow, context: dict[str, Any]) -> dict[s
 
     return {
         "audit_summary": summary,
-        "recommendation": recommendation + streak_clause,
+        "recommendation": recommendation + streak_clause + source_clause,
         "workflows_failing_repeatedly": failing,
+        "source_health_summary": source_summary,
     }
 
 
@@ -728,7 +981,18 @@ def fail_on_unknown_verdict(
             ),
             context={AUDITED_KEY: []},
         )
-    gate = fail_on_unresolved_verdicts(sorted(subjects))
+    sources = context.get(SOURCES_KEY) or []
+    if not sources:
+        # The source-health step writes its subjects on every path, the failed
+        # ones included, so an absent list means it did not run at all.
+        return StepFailure(
+            error=(
+                "the source-health check recorded no sources, so the collection "
+                "sources were not watched; an empty check is not a healthy one"
+            ),
+            context={SOURCES_KEY: []},
+        )
+    gate = fail_on_unresolved_verdicts(sorted(subjects) + sorted(sources))
     return gate(workflow, context)
 
 
@@ -741,12 +1005,19 @@ class RunAuditWorkflow(Workflow):
     2. Alert on anything stalled, an unreadable archive, or an unusable config
     3. Count each watched workflow's trailing failures (#75)
     4. Escalate any workflow whose streak has crossed the threshold (#75)
-    5. Generate a summary report
-    6. Fail the workflow if any audited subject produced no verdict
+    5. Judge each watched collection source from its live runs (#396)
+    6. Alert on a degraded source, or on a source check that could not run (#396)
+    7. Generate a summary report
+    8. Fail the workflow if any audited workflow or watched source produced no
+       verdict
 
-    Liveness and the failure streak are two checks over one data source serving
+    Liveness and the failure streak are two checks over the run archive serving
     one purpose -- surfacing scheduled work that is silently not being done. One
-    asks *did it run*, the other *did it keep succeeding* (D014).
+    asks *did it run*, the other *did it keep succeeding* (D014). Source health
+    serves the same purpose over a second data source, `collection_runs`: the
+    collection crons are not agent workflows, so the archive never sees them
+    (D082). It makes the auditor depend on the database, so a database outage
+    fails its run; the archive checks still run and alert first.
     """
 
     name = AUDIT_WORKFLOW_NAME
@@ -775,6 +1046,18 @@ class RunAuditWorkflow(Workflow):
             name="send_failure_escalations",
             description="Escalate workflows failing N runs in a row",
             handler=send_failure_escalations,
+            skip_on_dry_run=True,
+        ),
+        StepDefinition(
+            name="check_source_health",
+            description="Judge each watched collection source from its live runs",
+            handler=check_source_health,
+            # Not skip_on_dry_run: a dry run still computes and reports.
+        ),
+        StepDefinition(
+            name="send_source_health_alerts",
+            description="Alert on degraded sources or an unrunnable check",
+            handler=send_source_health_alerts,
             skip_on_dry_run=True,
         ),
         StepDefinition(

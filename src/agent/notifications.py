@@ -825,3 +825,50 @@ def send_consecutive_failure_notification(
 
     manager = NotificationManager()
     return manager.send(notification)
+
+
+def send_source_health_notification(
+    source: str,
+    conditions: list[str],
+    description: str,
+    observed: dict[str, Any],
+    thresholds: dict[str, Any],
+) -> dict[str, bool]:
+    """Send notification that a collection source is degrading (#396, D082).
+
+    The collection crons are not agent workflows, so no liveness or
+    failure-streak alert reaches them; this is the one that does. It carries
+    `NotificationType.CHECK_FAILED`, as its three siblings do, on the precedent
+    `send_stale_workflow_notification` states.
+
+    It never carries a run's `error_message`: the check does not read it, and an
+    older row's message could quote a URL with a credential in it (#400, #402).
+
+    Args:
+        source: The collection source, as `collection_runs.source` names it.
+        conditions: The conditions that fired (`source_health.CONDITIONS`).
+        description: One line naming each condition and what it observed.
+        observed: The observed values, by condition.
+        thresholds: The settings the conditions were judged against.
+
+    Returns:
+        Dict of channel results.
+    """
+    notification = Notification(
+        notification_type=NotificationType.CHECK_FAILED,
+        subject=f"Collection Source Degrading: {source}",
+        message=(
+            f"The {source} collection source is degrading: {description}. "
+            f"Check its cron log and the source itself; the digest reads what it collects."
+        ),
+        details={
+            "source": source,
+            "conditions": list(conditions),
+            "observed": observed,
+            "thresholds": thresholds,
+        },
+        severity="error",
+    )
+
+    manager = NotificationManager()
+    return manager.send(notification)
